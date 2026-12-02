@@ -12,6 +12,8 @@ using Instella.Core.Utilities;
 using Instella.Core.Wire;
 using Instella.Installer.Runtime.AppUpgrade;
 using Instella.Installer.Runtime.Builders;
+using Instella.Installer.Runtime.Installation.BuiltIn;
+using Instella.Installer.Runtime.Installation.ExternalFiles;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Runtime.Core.Processes;
 using Instella.Installer.Runtime.Core.Services;
@@ -26,8 +28,10 @@ namespace Instella.Installer.Runtime.Core.Update;
 /// </summary>
 /// <remarks>
 /// Pipeline: recover → load installed state → resolve and verify the release → plan per
-/// file → stop the installation's services and close the app → stage (patch or download, every file hashed against the release)
-/// → commit (installed manifest last) → start the services again → complete and restart.
+/// file → read the release's external-files declaration and download its files → stop the installation's
+/// services and close the app → stage (patch or download, every file hashed against the release)
+/// → swap the external files in → commit (installed manifest last) → start the services again → complete,
+/// delete the previous external files, and restart.
 /// </remarks>
 internal sealed class UpdaterEngine
 {
@@ -44,6 +48,8 @@ internal sealed class UpdaterEngine
     private ZipArchive? _fullBuild;
     private InstallationServices? _services;
     private IReadOnlyList<string> _stoppedServices = [];
+    private UpdaterExternalFiles? _external;
+    private byte[]? _externalDeclaration;
 
     public event EventHandler<UpdaterState>? StateChanged;
     public event EventHandler<UpdaterProgress>? ProgressChanged;
@@ -136,6 +142,13 @@ internal sealed class UpdaterEngine
             var plan = await PlanAsync(installed, release, token);
             Log($"Plan: {plan.Unchanged} unchanged, {plan.Patch.Count} patch, {plan.Download.Count} download, {plan.Delete.Count} delete");
 
+            // 4b. External files: the target release's declaration, verified against the release, then
+            // every file that is missing or changed downloaded while the app still runs.
+            var declared = await ReadExternalDeclarationAsync(release, token);
+            _external = await UpdaterExternalFiles.PlanAsync(_fs, _args.AppPath, installed, release.Version, declared,
+                KnownFolders ?? KnownFolderResolver.Host, _args.Repair, Log, token);
+            await DownloadExternalFilesAsync(_external, token);
+
             // 5. Stop the installation's services, then close the app. The app that launched the
             // updater exits on its own once the updater is running (the SDK passes its PID): wait
             // for that first.
@@ -160,14 +173,17 @@ internal sealed class UpdaterEngine
             await ServicesRunningFile.WriteAsync(_fs, txn, _stoppedServices, token);
             await StageAsync(txn, installed, release, plan, token);
 
+            // 6b. The external files go in now that the app is closed; every rollback below reverses it.
+            await _external.SwapAsync();
+
             // 7. Commit: from here on the operation ignores cancellation. With an upgrade program the
             // commit is held until it succeeds, so a crash while it runs rolls the files back.
             SetState(UpdaterState.Finalizing);
             _committing = true;
-            var declared = release.Files.Any(f => string.Equals(f.Path, AppUpgradeContract.DeclarationFileName, StringComparison.OrdinalIgnoreCase));
+            var upgradeDeclared = release.Files.Any(f => string.Equals(f.Path, AppUpgradeContract.DeclarationFileName, StringComparison.OrdinalIgnoreCase));
             try
             {
-                await txn.CommitAsync(hold: declared);
+                await txn.CommitAsync(hold: upgradeDeclared);
             }
             catch (Exception commitEx)
             {
@@ -177,6 +193,7 @@ internal sealed class UpdaterEngine
                 {
                     await txn.RollbackAsync();
                     await txn.CompleteAsync();
+                    await _external.RevertAsync();
                     SetState(UpdaterState.Failed);
                     return Fail(UpdateFailure.RolledBack, $"{commitEx.Message} (rolled back)");
                 }
@@ -189,12 +206,12 @@ internal sealed class UpdaterEngine
             }
 
             // 7b. The app's upgrade program, on the new files, while the commit can still roll back.
-            if (declared && await UpgradeAppDataAsync(txn, installed, release) is { } upgradeFailure)
+            if (upgradeDeclared && await UpgradeAppDataAsync(txn, installed, release) is { } upgradeFailure)
                 return upgradeFailure;
 
             // 7c. Start again the services that were running, on the new files, while the backup
             // can still put the previous version back.
-            if (await StartServicesAsync(txn, declared) is { } serviceFailure)
+            if (await StartServicesAsync(txn, upgradeDeclared) is { } serviceFailure)
                 return serviceFailure;
 
             // 8. Complete, then leave the post-update marker. The caller restarts the app (the
@@ -202,6 +219,7 @@ internal sealed class UpdaterEngine
             await txn.CompleteAsync();
             SetState(UpdaterState.Completed);
             Log(_args.Repair ? "Repair completed" : "Update completed");
+            await _external.FinishAsync();
             await UpdateInstalledAppsEntryAsync(installed, release);
             if (!_args.Repair && !AppVersions.Equal(installed.Version, release.Version))
                 await WritePostUpdateMarkerAsync(installed, release);
@@ -218,6 +236,11 @@ internal sealed class UpdaterEngine
         {
             await AbandonAsync(txn);
             return Fail(UpdateFailure.Unreachable, $"server unreachable: {ex.Message}");
+        }
+        catch (ExternalFileUpdateException ex) when (!_committing)
+        {
+            await AbandonAsync(txn);
+            return Fail(ex.Unreachable ? UpdateFailure.Unreachable : UpdateFailure.BeforeCommit, ex.Message);
         }
         catch (UnsupportedJournalException ex)
         {
@@ -361,7 +384,13 @@ internal sealed class UpdaterEngine
         {
             ct.ThrowIfCancellationRequested();
             Report(UpdaterState.Downloading, Math.Min(++done, total), total, file.Path);
-            if (release.Zip is { } zip)
+            if (_externalDeclaration is { } declaration
+                && string.Equals(file.Path, ExternalFilesDeclarations.FileName, StringComparison.OrdinalIgnoreCase))
+            {
+                // Already fetched and verified before the app was closed.
+                await txn.StageFileAsync(file.Path, new MemoryStream(declaration), file.Sha256, file.Size, file.Executable, ct);
+            }
+            else if (release.Zip is { } zip)
             {
                 var entry = zip.Entries.First(e => SafePath.TryNormalizeRelative(e.FullName, out var p, out _) && p == file.Path);
                 await using var s = entry.Open();
@@ -389,6 +418,10 @@ internal sealed class UpdaterEngine
             // An app that checks another channel on purpose and updates from it now follows that
             // channel (InstellaInfo.Channel, later checks). A repair keeps the recorded one.
             Channel = _args.Repair ? installed.Channel : release.Channel,
+            // When the files were written: external-files recovery compares it with its journal's time.
+            InstalledAt = DateTime.UtcNow,
+            // What the target declares (none: no record); the uninstaller and the next update read it.
+            ExternalFiles = _external?.Record,
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(updated, InstalledManifestJsonContext.Default.InstalledManifest);
         await txn.StageOwnedFileAsync(InstellaOwnedPaths.InstalledManifest, new MemoryStream(json), executable: false, ct);
@@ -511,6 +544,7 @@ internal sealed class UpdaterEngine
         {
             await txn.RollbackAsync();
             await txn.CompleteAsync();
+            if (_external is { } external) await external.RevertAsync();
             SetState(UpdaterState.Failed);
             return Fail(failure, $"{message} (rolled back)");
         }
@@ -674,17 +708,116 @@ internal sealed class UpdaterEngine
     private async Task AbandonAsync(InstallTransaction? txn)
     {
         // A committed transaction is the new version; never undo it here.
-        if (txn is null || txn.State == TxnState.Committed) return;
-        try
+        if (txn is not null && txn.State == TxnState.Committed) return;
+        if (txn is not null)
         {
-            await txn.RollbackAsync();
-            await txn.CompleteAsync();
+            try
+            {
+                await txn.RollbackAsync();
+                await txn.CompleteAsync();
+            }
+            catch (Exception ex)
+            {
+                // The external files stay as they are: recovery decides from the installed manifest.
+                Log($"Could not clean up the staged update ({ex.Message}); it is removed on the next run");
+                return;
+            }
         }
-        catch (Exception ex)
-        {
-            Log($"Could not clean up the staged update ({ex.Message}); it is removed on the next run");
-        }
+        if (_external is { } external) await external.RevertAsync();
     }
+
+    /// <summary>
+    /// The target release's <c>instella-external.json</c>, verified against the release's entry (size and
+    /// SHA-256) and parsed; empty when the release has none. The bytes come from the release (the full build
+    /// without signatures), or from the installed copy when its bytes already match the entry. A refused
+    /// declaration (one newer than this updater reads, say) throws, so the update fails before anything changes.
+    /// </summary>
+    private async Task<IReadOnlyList<ExternalFileEntry>> ReadExternalDeclarationAsync(TargetRelease release, CancellationToken ct)
+    {
+        var file = release.Files.FirstOrDefault(f =>
+            string.Equals(f.Path, ExternalFilesDeclarations.FileName, StringComparison.OrdinalIgnoreCase));
+        if (file is null) return [];
+
+        byte[]? bytes = null;
+        if (release.Zip is { } zip)
+        {
+            var entry = zip.Entries.First(e => SafePath.TryNormalizeRelative(e.FullName, out var p, out _) && p == file.Path);
+            await using var s = entry.Open();
+            bytes = await ReadBoundedAsync(s, file.Size, ct);
+        }
+        else
+        {
+            var live = SafePath.Combine(_args.AppPath, file.Path);
+            if (_fs.Exists(live) && _fs.GetFileSize(live) == file.Size
+                && (await _fs.ReadAllBytesAsync(live, ct)) is { Success: true, Value: { } local }
+                && Matches(local, file))
+                bytes = local;
+            else
+            {
+                await using var s = await _downloader.DownloadFileAsync(file.Path, ct);
+                bytes = await ReadBoundedAsync(s, file.Size, ct);
+            }
+        }
+        if (!Matches(bytes, file))
+            throw new UpdateTrustException($"{ExternalFilesDeclarations.FileName} does not match the release");
+        _externalDeclaration = bytes;
+
+        return ExternalFilesDeclarations.Parse(bytes) switch
+        {
+            ExternalFilesDeclarationRead.Valid valid => valid.Declaration.Files,
+            ExternalFilesDeclarationRead.Refused refused => throw new InvalidDataException(refused.Reason),
+            _ => [],
+        };
+
+        static bool Matches(byte[] data, ReleaseFile f) =>
+            data.LongLength == f.Size
+            && string.Equals(Convert.ToHexStringLower(SHA256.HashData(data)), f.Sha256, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Reads at most <paramref name="size"/> + 1 bytes: one more than the release allows is enough to refuse it.</summary>
+    private static async Task<byte[]> ReadBoundedAsync(Stream s, long size, CancellationToken ct)
+    {
+        var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await s.ReadAsync(chunk, ct)) > 0)
+        {
+            buffer.Write(chunk, 0, read);
+            if (buffer.Length > size) break;
+        }
+        return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Downloads the external files the update needs, before the app is closed. The window shows
+    /// "Downloading {name}… (x of y)" with the bytes received over every file.
+    /// </summary>
+    private async Task DownloadExternalFilesAsync(UpdaterExternalFiles external, CancellationToken ct)
+    {
+        if (external.Downloads.Count == 0) return;
+        SetState(UpdaterState.Downloading);
+        var total = Math.Max(1, external.TotalBytes);
+        await external.DownloadAsync(ExternalDownloader ?? HttpExternalFileDownloader.Shared, ExternalStallTimeout,
+            (entry, received, overall) => ProgressChanged?.Invoke(this, new UpdaterProgress
+            {
+                State = UpdaterState.Downloading,
+                Percentage = overall * 100.0 / total,
+                StatusText = ExternalFilesStep.Status(entry, received),
+                BytesDownloaded = overall,
+                TotalBytes = total,
+                CurrentFile = entry.Name,
+            }),
+            ct);
+    }
+
+    /// <summary>Where external files' known folders are; null uses the host's.</summary>
+    internal KnownFolderResolver? KnownFolders { get; init; }
+
+    /// <summary>Fetches external files; null uses plain HTTP (<see cref="HttpExternalFileDownloader.Shared"/>).</summary>
+    internal IExternalFileDownloader? ExternalDownloader { get; init; }
+
+    /// <summary>How long an external-file download may receive nothing before it fails.</summary>
+    internal TimeSpan ExternalStallTimeout { get; init; } = ExternalFileDownload.DefaultStallTimeout;
 
     private UpdateResult Fail(UpdateFailure failure, string message)
     {
