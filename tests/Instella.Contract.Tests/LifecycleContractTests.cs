@@ -32,6 +32,11 @@ public class LifecycleContractTests
     private static readonly Version V1 = new(1, 0, 0);
     private static readonly Version V2 = new(1, 1, 0);
 
+    // The walk publishes for the host platform: the lite installer (ServerPayloadDownloader) always
+    // asks the server for the build of the platform and architecture it runs on.
+    private static readonly TargetPlatform Os = PlatformDetector.Current;
+    private static readonly Architecture Arch = ArchitectureExtensions.Current;
+
     private ContractServer _server = null!;
     private string _apiKey = null!;
     private string _work = null!;
@@ -57,7 +62,7 @@ public class LifecycleContractTests
     }
 
     private TrustPolicy Policy(Version? newerThan = null, Version? equal = null) =>
-        new([_publicKey], PackageId, "windows", "x64", newerThan, equal);
+        new([_publicKey], PackageId, PlatformStrings.Os(Os), PlatformStrings.Arch(Arch), newerThan, equal);
 
     [Test]
     public async Task FullProtocolWalk()
@@ -111,7 +116,7 @@ public class LifecycleContractTests
         using (var http = _server.CreateClient())
         {
             var raw = await http.GetFromJsonAsync(
-                ApiRoutes.ForCheckUpdate(new Uri(_server.BaseUrl), PackageId, V1, TargetPlatform.Windows, Architecture.X64, "stable"),
+                ApiRoutes.ForCheckUpdate(new Uri(_server.BaseUrl), PackageId, V1, Os, Arch, "stable"),
                 WireJsonContext.Default.CheckUpdateResponse);
             var embedded = ReleaseVerifier.Verify(raw!.Release!, Policy(newerThan: V1));
             Assert.That(embedded.Version, Is.EqualTo(V2));
@@ -122,7 +127,7 @@ public class LifecycleContractTests
 
             // The release endpoint relays the exact signed bytes.
             var fromEndpoint = await http.GetFromJsonAsync(
-                ApiRoutes.ForRelease(new Uri(_server.BaseUrl), PackageId, V2, TargetPlatform.Windows, Architecture.X64),
+                ApiRoutes.ForRelease(new Uri(_server.BaseUrl), PackageId, V2, Os, Arch),
                 WireJsonContext.Default.SignedRelease);
             Assert.That(fromEndpoint, Is.EqualTo(raw.Release));
         }
@@ -134,7 +139,7 @@ public class LifecycleContractTests
         // --- Updater: patch manifest, patch archive entries, single files, full build -----
         using (var downloader = new HttpUpdateDownloader(
                    _server.CreateClient(), ownsHttp: true, _server.BaseUrl, PackageId, V1, V2,
-                   TargetPlatform.Windows, Architecture.X64))
+                   Os, Arch))
         {
             var manifest = (await downloader.DownloadPatchManifestAsync(CancellationToken.None))!;
             Assert.That(manifest.FromVersion, Is.EqualTo(V1));
@@ -168,13 +173,13 @@ public class LifecycleContractTests
         var appDir = InstallV1(dirV1);
         using (var downloader = new HttpUpdateDownloader(
                    _server.CreateClient(), ownsHttp: true, _server.BaseUrl, PackageId, V1, V2,
-                   TargetPlatform.Windows, Architecture.X64))
+                   Os, Arch))
         {
             var engine = new UpdaterEngine(new UpdaterArgs
             {
                 AppPath = appDir, AppExecutable = "App.exe",
                 FromVersion = V1, ToVersion = V2, UsePatch = true, Restart = false, GracefulTimeout = TimeSpan.Zero,
-            }, downloader, new NoOpPlatformServices(TargetPlatform.Windows), RealFileSystem.Instance, BsDiffEngine.Instance);
+            }, downloader, new NoOpPlatformServices(Os), RealFileSystem.Instance, BsDiffEngine.Instance);
             var updated = await engine.RunAsync(CancellationToken.None);
             Assert.That(updated.Success, Is.True, updated.Error);
         }
@@ -204,7 +209,7 @@ public class LifecycleContractTests
             Assert.That(versions.IsSuccess, Is.True, versions.Error);
             Assert.That(versions.Data!.Select(v => v.VersionString), Is.EquivalentTo(new[] { "1.0.0", "1.1.0" }));
             Assert.That(versions.Data!.SelectMany(v => v.Builds).Select(b => (b.Os, b.Arch)).Distinct(),
-                Is.EquivalentTo(new[] { ("windows", "x64") }));
+                Is.EquivalentTo(new[] { (PlatformStrings.Os(Os), PlatformStrings.Arch(Arch)) }));
         }
 
         // --- Tamper: a modified blob on the server is caught by the lite installer --------
@@ -294,7 +299,7 @@ public class LifecycleContractTests
     private Instella.Sdk.InstellaInfo SdkInfo(Version installed) => new()
     {
         AppName = "Contract", AppId = PackageId, Version = installed, InstallRoot = _work,
-        ServerUrl = _server.BaseUrl, Architecture = Architecture.X64, Platform = TargetPlatform.Windows,
+        ServerUrl = _server.BaseUrl, Architecture = Arch, Platform = Os,
         TrustedKeys = [_publicKey],
     };
 
@@ -313,8 +318,8 @@ public class LifecycleContractTests
             Version = version,
             SourceDirectory = dir,
             Channel = "stable",
-            Platform = TargetPlatform.Windows,
-            Architecture = Architecture.X64,
+            Platform = Os,
+            Architecture = Arch,
             Changelog = $"release {version}",
             SigningKey = key,
         });
@@ -351,8 +356,8 @@ public class LifecycleContractTests
         var manifest = new InstalledManifest
         {
             AppName = "Contract", AppId = PackageId, Version = V1, InstallDirectory = appDir,
-            ExecutableName = "App.exe", InstalledAt = DateTime.UtcNow, Platform = TargetPlatform.Windows,
-            Architecture = Architecture.X64, ServerUrl = _server.BaseUrl, TrustedKeys = [_publicKey], Files = files,
+            ExecutableName = "App.exe", InstalledAt = DateTime.UtcNow, Platform = Os,
+            Architecture = Arch, ServerUrl = _server.BaseUrl, TrustedKeys = [_publicKey], Files = files,
         };
         new InstallManifestWriter(RealFileSystem.Instance).WriteAsync(appDir, manifest, CancellationToken.None).GetAwaiter().GetResult();
         return appDir;
