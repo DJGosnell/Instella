@@ -144,6 +144,12 @@ public sealed record InstalledManifest
     public IReadOnlyList<string>? GrantedLogonRights { get; init; }
 
     /// <summary>
+    /// Files the installation downloaded and placed outside its folder, from the app's
+    /// <c>instella-external.json</c>; null or empty when it has none. Additive: the manifest version stays 4.
+    /// </summary>
+    public IReadOnlyList<ManifestExternalFile>? ExternalFiles { get; init; }
+
+    /// <summary>
     /// Properties this version does not know, kept so a read–modify–write (the updater's
     /// manifest refresh) never drops a field a newer installer wrote: a stub is never replaced,
     /// so it meets manifests from later 1.x installers (docs/compatibility.md).
@@ -205,6 +211,29 @@ public sealed record ManifestService(string Name, string ExecutablePath, string?
 
     /// <summary>Never starts.</summary>
     public const string Disabled = "disabled";
+}
+
+/// <summary>
+/// A file an installation placed outside its folder (an external file of <c>instella-external.json</c>),
+/// persisted inside <c>.instella-manifest.json</c>. Its identity across versions is
+/// <paramref name="Folder"/> and <paramref name="Path"/>, compared without case.
+/// </summary>
+/// <param name="Name">The display name.</param>
+/// <param name="Folder"><see cref="LocalAppData"/>, <see cref="RoamingAppData"/> or <see cref="ProgramData"/>.</param>
+/// <param name="Path">The file under the folder, with forward slashes.</param>
+/// <param name="Sha256">The file's SHA-256, 64 lower-case hex characters.</param>
+/// <param name="Size">The file's size in bytes.</param>
+/// <param name="Shared">Other apps may use the file: it is never deleted when a later version drops it.</param>
+public sealed record ManifestExternalFile(string Name, string Folder, string Path, string Sha256, long Size, bool Shared)
+{
+    /// <summary>The current user's local application data folder.</summary>
+    public const string LocalAppData = "LocalAppData";
+
+    /// <summary>The current user's roaming application data folder.</summary>
+    public const string RoamingAppData = "RoamingAppData";
+
+    /// <summary>The machine's application data folder (ProgramData).</summary>
+    public const string ProgramData = "ProgramData";
 }
 
 /// <summary>A mutation a custom step tracked, replayed in reverse by uninstall.</summary>
@@ -314,6 +343,7 @@ internal sealed class InstallManifestWriter
 [JsonSerializable(typeof(ManifestTrackedItem))]
 [JsonSerializable(typeof(ManifestAdoptedItem))]
 [JsonSerializable(typeof(ManifestService))]
+[JsonSerializable(typeof(ManifestExternalFile))]
 [JsonSerializable(typeof(ManifestCliFlag))]
 [JsonSerializable(typeof(ManifestLoggingConfig))]
 [JsonSerializable(typeof(PublisherKey))]

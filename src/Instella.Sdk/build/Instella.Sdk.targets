@@ -2,8 +2,9 @@
 <Project>
   <!--
     Instella.Sdk.targets: generates instella-upgrade.json from the InstellaUpgrade* properties
-    (see Instella.Sdk.props) and copies it to the output and publish folders, at the root.
-    Nothing happens while InstellaUpgradeProgram is empty.
+    and instella-external.json from InstellaExternalFile items (see Instella.Sdk.props), and copies
+    them to the output and publish folders, at the root. Nothing happens while
+    InstellaUpgradeProgram is empty and there are no InstellaExternalFile items.
   -->
 
   <PropertyGroup>
@@ -78,5 +79,224 @@
     <Warning Code="INSTELLA0304"
              Condition="!Exists('$(PublishDir)$(_InstellaUpgradeProgramBase)') and !Exists('$(PublishDir)$(_InstellaUpgradeProgramBase).exe')"
              Text="InstellaUpgradeProgram '$(InstellaUpgradeProgram)' is not in the publish output ($(PublishDir)). Every install and update of this release will fail until it is: reference the upgrade project from the app, or publish it into the same folder." />
+  </Target>
+  <!--
+    External files (docs/external-files.md): InstellaExternalFile items generate instella-external.json,
+    copied to the output and publish folders at the root. Nothing happens without items. The task is
+    inline so it needs no assembly beside these files; it checks what the installer's reader checks.
+  -->
+  <UsingTask TaskName="InstellaWriteExternalFiles"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <OutputFile ParameterType="System.String" Required="true" />
+      <ContractVersion ParameterType="System.Int32" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Class" Language="cs"><![CDATA[
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Microsoft.Build.Framework;
+using Microsoft.Build.Utilities;
+
+public sealed class InstellaWriteExternalFiles : Task
+{
+    [Required] public ITaskItem[] Files { get; set; }
+    [Required] public string OutputFile { get; set; }
+    [Required] public int ContractVersion { get; set; }
+
+    private static readonly string[] Folders = { "LocalAppData", "RoamingAppData", "ProgramData" };
+
+    public override bool Execute()
+    {
+        var entries = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in Files)
+        {
+            var include = item.ItemSpec;
+            var url = item.GetMetadata("Url").Trim();
+            var sha = item.GetMetadata("Sha256").Trim();
+            var sizeText = item.GetMetadata("Size").Trim();
+            var folderText = item.GetMetadata("Folder").Trim();
+            var name = item.GetMetadata("Name");
+            var sharedText = item.GetMetadata("Shared").Trim();
+
+            var missing = new List<string>();
+            if (url.Length == 0) missing.Add("Url");
+            if (sha.Length == 0) missing.Add("Sha256");
+            if (sizeText.Length == 0) missing.Add("Size");
+            if (folderText.Length == 0) missing.Add("Folder");
+            if (missing.Count > 0)
+            {
+                Error("INSTELLA0305", "InstellaExternalFile '" + include + "' has no " + string.Join(", ", missing) + " metadata; Url, Sha256, Size and Folder are required.");
+                continue;
+            }
+
+            var urlProblem = UrlProblem(url);
+            if (urlProblem != null)
+                Error("INSTELLA0306", "InstellaExternalFile '" + include + "' has Url '" + url + "', which " + urlProblem + ".");
+
+            if (sha.Length != 64 || !sha.All(Uri.IsHexDigit))
+                Error("INSTELLA0307", "InstellaExternalFile '" + include + "' has Sha256 '" + sha + "', which is not 64 hex characters.");
+
+            long size;
+            if (!long.TryParse(sizeText, NumberStyles.None, CultureInfo.InvariantCulture, out size) || size <= 0)
+                Error("INSTELLA0308", "InstellaExternalFile '" + include + "' has Size '" + sizeText + "', which is not a whole number of bytes greater than zero.");
+
+            var folder = Folders.FirstOrDefault(f => string.Equals(f, folderText, StringComparison.OrdinalIgnoreCase));
+            if (folder == null)
+                Error("INSTELLA0309", "InstellaExternalFile '" + include + "' has Folder '" + folderText + "', which is not LocalAppData, RoamingAppData or ProgramData.");
+
+            string path, why;
+            if (!TryNormalize(include, out path, out why))
+                Error("INSTELLA0310", "InstellaExternalFile '" + include + "' is not a safe relative path: it " + why + ".");
+            else if (path.Split('/').Length < 2)
+            {
+                Error("INSTELLA0310", "InstellaExternalFile '" + include + "' needs at least one folder before the file name, so the file has its own folder.");
+                path = null;
+            }
+
+            bool shared = false;
+            if (sharedText.Length > 0 && !bool.TryParse(sharedText, out shared))
+                Error("INSTELLA0311", "InstellaExternalFile '" + include + "' has Shared '" + sharedText + "', which is not true or false.");
+
+            if (folder != null && path != null && !seen.Add(folder + "/" + path))
+                Error("INSTELLA0312", "InstellaExternalFile '" + include + "' names folder " + folder + " and path '" + path + "' again (compared without case).");
+
+            if (Log.HasLoggedErrors) continue;
+            if (string.IsNullOrWhiteSpace(name)) name = path.Substring(path.LastIndexOf('/') + 1);
+
+            entries.Add("    {" +
+                " \"name\": " + Json(name) + "," +
+                " \"url\": " + Json(url) + "," +
+                " \"sha256\": " + Json(sha.ToLowerInvariant()) + "," +
+                " \"size\": " + size.ToString(CultureInfo.InvariantCulture) + "," +
+                " \"folder\": " + Json(folder) + "," +
+                " \"path\": " + Json(path) + "," +
+                " \"shared\": " + (shared ? "true" : "false") + " }");
+        }
+        if (Log.HasLoggedErrors) return false;
+
+        var text = new StringBuilder();
+        text.Append("{\n");
+        text.Append("  \"contractVersion\": ").Append(ContractVersion.ToString(CultureInfo.InvariantCulture)).Append(",\n");
+        text.Append("  \"files\": [\n");
+        text.Append(string.Join(",\n", entries));
+        if (entries.Count > 0) text.Append('\n');
+        text.Append("  ]\n}\n");
+        var content = text.ToString();
+
+        var dir = Path.GetDirectoryName(Path.GetFullPath(OutputFile));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (!File.Exists(OutputFile) || File.ReadAllText(OutputFile) != content)
+            File.WriteAllText(OutputFile, content, new UTF8Encoding(false));
+        return true;
+    }
+
+    private void Error(string code, string message)
+    {
+        Log.LogError(null, code, null, BuildEngine.ProjectFileOfTaskNode, 0, 0, 0, 0, message);
+    }
+
+    private static string UrlProblem(string url)
+    {
+        Uri uri;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || string.IsNullOrEmpty(uri.Host)) return "is not an absolute URL";
+        if (!string.IsNullOrEmpty(uri.UserInfo)) return "carries credentials";
+        if (uri.Scheme == Uri.UriSchemeHttps) return null;
+        if (uri.Scheme == Uri.UriSchemeHttp) return uri.IsLoopback ? null : "is not https (http is allowed only to a loopback host)";
+        return "is not https";
+    }
+
+    // The rules of Instella.Core's SafePath.TryNormalizeRelative, which the installer applies.
+    private static bool TryNormalize(string relative, out string normalized, out string reason)
+    {
+        normalized = null;
+        reason = null;
+        if (string.IsNullOrWhiteSpace(relative)) { reason = "is empty"; return false; }
+        if (relative.IndexOf('\0') >= 0) { reason = "contains NUL"; return false; }
+        var p = relative.Replace('\\', '/');
+        if (p.StartsWith("/", StringComparison.Ordinal) || Path.IsPathRooted(p) || (p.Length >= 2 && p[1] == ':'))
+        { reason = "is absolute"; return false; }
+        var segments = p.Split('/');
+        foreach (var s in segments)
+        {
+            if (s.Length == 0 || s == "." || s == "..") { reason = "has the illegal segment '" + s + "'"; return false; }
+            if (s.IndexOf(':') >= 0) { reason = "contains ':'"; return false; }
+            if (s.Any(char.IsControl)) { reason = "contains a control character"; return false; }
+            if (IsReserved(s)) { reason = "uses the reserved device name '" + s + "'"; return false; }
+            if (s.EndsWith(".", StringComparison.Ordinal) || s.EndsWith(" ", StringComparison.Ordinal)) { reason = "has the segment '" + s + "', which ends in '.' or ' '"; return false; }
+        }
+        normalized = string.Join("/", segments);
+        return true;
+    }
+
+    private static bool IsReserved(string segment)
+    {
+        var stem = segment.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+        if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" || stem == "CONIN$" || stem == "CONOUT$") return true;
+        return stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && ((stem[3] >= '0' && stem[3] <= '9') || stem[3] == '¹' || stem[3] == '²' || stem[3] == '³');
+    }
+
+    private static string Json(string value)
+    {
+        var sb = new StringBuilder("\"");
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c < ' ') sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        return sb.Append('"').ToString();
+    }
+}
+]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="InstellaGenerateExternalFilesDeclaration"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'@(InstellaExternalFile)' != ''">
+    <!-- Set here, not at evaluation: this file may be imported before IntermediateOutputPath is defined. -->
+    <PropertyGroup>
+      <_InstellaExternalDeclarationPath>$(IntermediateOutputPath)instella-external.json</_InstellaExternalDeclarationPath>
+    </PropertyGroup>
+    <InstellaWriteExternalFiles Files="@(InstellaExternalFile)"
+                                OutputFile="$(_InstellaExternalDeclarationPath)"
+                                ContractVersion="$(InstellaExternalContractVersion)" />
+    <ItemGroup>
+      <FileWrites Include="$(_InstellaExternalDeclarationPath)" />
+      <None Include="$(_InstellaExternalDeclarationPath)" Link="instella-external.json"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Items and a hand-written instella-external.json in the same output: one would silently replace the other. -->
+  <Target Name="InstellaCheckExternalFilesDeclaration"
+          AfterTargets="AssignTargetPaths"
+          Condition="'@(InstellaExternalFile)' != ''">
+    <ItemGroup>
+      <_InstellaExternalConflict Include="@(ContentWithTargetPath)" Condition="'%(ContentWithTargetPath.TargetPath)' == 'instella-external.json' and (('%(ContentWithTargetPath.CopyToOutputDirectory)' != '' and '%(ContentWithTargetPath.CopyToOutputDirectory)' != 'Never') or ('%(ContentWithTargetPath.CopyToPublishDirectory)' != '' and '%(ContentWithTargetPath.CopyToPublishDirectory)' != 'Never'))" />
+      <_InstellaExternalConflict Include="@(_NoneWithTargetPath)" Condition="'%(_NoneWithTargetPath.TargetPath)' == 'instella-external.json' and (('%(_NoneWithTargetPath.CopyToOutputDirectory)' != '' and '%(_NoneWithTargetPath.CopyToOutputDirectory)' != 'Never') or ('%(_NoneWithTargetPath.CopyToPublishDirectory)' != '' and '%(_NoneWithTargetPath.CopyToPublishDirectory)' != 'Never'))" />
+      <_InstellaExternalConflict Remove="$(_InstellaExternalDeclarationPath)" />
+    </ItemGroup>
+    <Error Code="INSTELLA0313"
+           Condition="'@(_InstellaExternalConflict)' != ''"
+           Text="The project has InstellaExternalFile items and also copies its own instella-external.json (@(_InstellaExternalConflict)) to the output. Use one or the other: remove the items, or the file." />
   </Target>
 </Project>
