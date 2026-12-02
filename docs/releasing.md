@@ -49,14 +49,14 @@ missing, holds nothing but headings and comments, or its heading is not `# <comp
 `.github/workflows/release.yml` runs on every pull request, every push to `master` and by hand
 (`workflow_dispatch`; on `master` a manual run releases like a push).
 
-| Job | Runner | What |
+| Job (name in the Actions run) | Runner | What |
 |---|---|---|
-| `plan` | ubuntu | `scripts/Get-PendingReleases.ps1`: the pending components and their versions. On a pull request also `scripts/Test-VersionBumps.ps1` (below). |
-| `verify-packages` | windows | `verify.ps1 -Stage Build,Test,Audit,Pack -NoSkip`; when the packages are being released also Signing, Aot and E2E, then `scripts/Invoke-ComponentPack.ps1 -Component packages` |
-| `verify-cli` | windows | the CLI tests and `Invoke-ComponentPack.ps1 -Component cli` |
-| `verify-server` | ubuntu | the server tests and `verify.ps1 -Stage Migrations,Docker -NoSkip` |
-| `contract` | ubuntu | `tests/Instella.Contract.Tests` (clients against the server) |
-| `release` | ubuntu | per pending component, in this order: packages (nuget.org push of the five packages and their symbols, tag, release page), cli (nuget.org push of `instella-cli`, tag, release page), server (the image to ghcr.io, tag, release page) |
+| `plan` (Plan: what will be released) | ubuntu | `scripts/Get-PendingReleases.ps1`: the pending components and their versions. On a pull request also `scripts/Test-VersionBumps.ps1` (below). |
+| `verify-packages` (Verify packages (Windows)) | windows | `verify.ps1 -Stage Build,Test,Audit,Pack -NoSkip`; when the packages are being released also Signing, Aot and E2E, then `scripts/Invoke-ComponentPack.ps1 -Component packages` |
+| `verify-cli` (Verify CLI (Windows)) | windows | the CLI tests and `Invoke-ComponentPack.ps1 -Component cli` |
+| `verify-server` (Verify server (Linux, Docker)) | ubuntu | the server tests and `verify.ps1 -Stage Migrations,Docker -NoSkip` |
+| `contract` (Contract tests) | ubuntu | `tests/Instella.Contract.Tests` (clients against the server) |
+| `release` (Release) | ubuntu | per pending component, in this order: packages (nuget.org push of the five packages and their symbols, tag, release page), cli (nuget.org push of `instella-cli`, tag, release page), server (the image to ghcr.io, tag, release page) |
 
 The `release` job runs only on `master`, only when a component is pending, and only after a reviewer
 approves it once in the `release` environment. It needs `plan` and `contract` to pass, and the verify
