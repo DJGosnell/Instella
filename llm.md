@@ -35,7 +35,7 @@ finals before the tag), tag + release page last via `gh release create --target`
 local rehearsal `scripts/release.ps1 -Component <packages|cli|server>`. **Every user-facing change adds
 a bullet under `## [Unreleased]` in the right changelog**: `CHANGELOG.md` (packages),
 `src/Instella.CLI/CHANGELOG.md`, `src/Instella.Server/CHANGELOG.md`; a release page is that
-component's `## [<version>]` section and a release fails without it (a final's heading needs a date).
+component's `## [<version>]` section and a release fails without it (headings carry no date).
 The CLI embeds the packages version (`AssemblyMetadata InstellaPackagesVersion`): `init` writes it
 into Runtime/Build references (`ProjectTemplate.PackageVersion`), `ci init` installs the CLI's own
 version (`ProjectTemplate.CliVersion`).

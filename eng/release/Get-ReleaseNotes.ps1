@@ -3,9 +3,9 @@
     Prints (or writes) a component's release notes: its changelog's "## [<version>]" section.
 
 .DESCRIPTION
-    Fails when the section is missing or empty, or when a final release's heading has no date
-    ("## [0.2.0] - 2026-12-01"). Each release job runs it before publishing anything, so a
-    release without notes stops before nuget.org or ghcr.io sees it.
+    Fails when the section is missing or empty. Headings carry no date ("## [0.2.0]"). Each
+    release job runs it before publishing anything, so a release without notes stops before
+    nuget.org or ghcr.io sees it.
 
 .EXAMPLE
     ./eng/release/Get-ReleaseNotes.ps1 -Component server

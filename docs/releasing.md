@@ -32,13 +32,12 @@ request that should ship it.
 
 Every user-facing change adds a bullet to the changelog of the component it changes, under
 `## [Unreleased]` (a change to Instella.Core may need a bullet in more than one). The pull request that
-bumps a version renames `## [Unreleased]` to `## [<version>] - <date>` (a pre-release heading may leave
-out the date) and starts a new empty `## [Unreleased]` above it, plus the link line at the end of the
+bumps a version renames `## [Unreleased]` to `## [<version>]` (no date: git records when the tag was
+created) and starts a new empty `## [Unreleased]` above it, plus the link line at the end of the
 file.
 
 The release page's text is that section, read by `eng/release/Get-ReleaseNotes.ps1`. A release fails
-before it publishes anything when the section is missing or empty, or when a final release's heading
-has no date.
+before it publishes anything when the section is missing or empty.
 
 ## What the workflow does
 
