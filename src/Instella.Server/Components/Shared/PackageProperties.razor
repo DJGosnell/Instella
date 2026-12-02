@@ -2,6 +2,7 @@
 @using Instella.Server.Data.Entities
 @inject PackageService PackageService
 @inject DownloadTokenService DownloadTokens
+@inject PackageTagService TagService
 @inject ReleaseApprovalService Approvals
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IJSRuntime JS
@@ -72,6 +73,44 @@
             {
                 <p><small>Private packages have no public download page; the installer links need an API key.</small></p>
             }
+        </div>
+
+        <div class="info-section">
+            <h4>Tags</h4>
+            <small>
+                Download links (Links page) serve every package that has one of their tags, whatever its download access.
+            </small>
+            @if (!string.IsNullOrEmpty(_tagError))
+            {
+                <div class="error">@_tagError</div>
+            }
+            @if (_tags.Count == 0)
+            {
+                <p>No tags.</p>
+            }
+            else
+            {
+                <ul class="tag-list">
+                    @foreach (var tag in _tags)
+                    {
+                        <li class="tag-chip">
+                            <span>@tag</span>
+                            <button type="button" class="tag-remove" title="Remove tag @tag" aria-label="Remove tag @tag"
+                                    @onclick="() => HandleRemoveTag(tag)">×</button>
+                        </li>
+                    }
+                </ul>
+            }
+            <div class="tag-add">
+                <input id="new-tag" class="form-control" placeholder="e.g. partner-a" list="package-known-tags" @bind="_newTag" />
+                <datalist id="package-known-tags">
+                    @foreach (var tag in _knownTags.Except(_tags))
+                    {
+                        <option value="@tag"></option>
+                    }
+                </datalist>
+                <button type="button" class="btn-secondary" @onclick="HandleAddTag">Add tag</button>
+            </div>
         </div>
 
         <div class="info-section">
@@ -423,6 +462,10 @@
     private string? _newKey;
     private string? _newKeyLabel;
     private string? _keyError;
+    private List<string> _tags = [];
+    private List<string> _knownTags = [];
+    private string? _newTag;
+    private string? _tagError;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -438,6 +481,46 @@
         _approval = Package?.ReleaseApproval ?? ReleaseApproval.Automatic;
         _delayMinutes = Package?.ReleaseDelayMinutes ?? ReleaseApprovalService.DefaultDelayMinutes;
         _unpublished = Package != null && !IsNew ? await Approvals.ListUnpublishedAsync(Package.Id) : [];
+        _tagError = null;
+        _newTag = null;
+        await LoadTagsAsync();
+    }
+
+    private async Task LoadTagsAsync()
+    {
+        _tags = Package != null && !IsNew ? await TagService.GetTagsAsync(Package.Id) : [];
+        _knownTags = Package != null && !IsNew ? await TagService.GetAllTagNamesAsync() : [];
+    }
+
+    private async Task HandleAddTag()
+    {
+        _tagError = null;
+        if (Package == null) return;
+        try
+        {
+            var names = LinkUi.ParseTags(_newTag);
+            if (names.Count == 0)
+            {
+                _tagError = "Type a tag first";
+                return;
+            }
+            foreach (var name in names)
+                await TagService.AddTagAsync(Package.Id, name);
+            _newTag = null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _tagError = LinkUi.ErrorText(ex);
+        }
+        await LoadTagsAsync();
+    }
+
+    private async Task HandleRemoveTag(string tag)
+    {
+        _tagError = null;
+        if (Package == null) return;
+        await TagService.RemoveTagAsync(Package.Id, tag);
+        await LoadTagsAsync();
     }
 
     private async Task HandleCreateToken()
