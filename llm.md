@@ -259,6 +259,7 @@ platform pattern-matches the closed `Widget` hierarchy (no per-widget renderer i
 --force               Install into a non-empty folder with no installed manifest
 --force-close         Close programs using the app's files without asking (silent upgrade/repair: else exit 24; uninstall: else exit 32)
 --remove-app-data     With --uninstall only (other modes → 40): tell the uninstall handler to remove the app's data (WithUninstallDataChoice; else ignored, logged); interactive: starts the box checked
+--keep-external-files / --remove-external-files   With --uninstall only (other modes → 40; both → 40): keep / remove every external file (default: remove unshared, keep shared); ignored (logged) without externalFiles; interactive: set the boxes' starting state
 --no-newer-check      Do not offer a newer version (WithNewerVersionPrompt); added to the handed-over installer
 --list-versions       (WithVersionSelection) print installable versions + changelogs for --channel (default WithChannel)
 --app-version <v|latest>  (WithVersionSelection) install that version; works with --silent
@@ -623,6 +624,16 @@ not run: previous record kept). All failures exit 10. Harness: `AnswerDownload(u
 `Downloads`, `DownloadStallTimeout` (200 ms), `Builder.WithKnownFoldersAt(root)` (share known folders across
 harnesses); unanswered → fails.
 
+Uninstall (issue #12, `Runners/UninstallPage.ExternalFiles.cs`): after recovery, `UninstallExternalFiles.Resolve`
+(manifest scope, `UninstallModeRunner.KnownFolders` ?? host, `ExternalFileTargets.Resolve`) → one
+`UninstallExternalFile` per record (choice id `external-file-{index}`, label "name (size) - resolved path",
+default `RemoveByDefault` = `--remove-external-files` || (!`--keep-external-files` && !shared)). Rows are added
+by `UninstallPage.Choices(config, dispatch, externals)`; non-empty → the page instead of the Yes/No box. Silent:
+the defaults. `UninstallExternalFiles.RemoveAsync` runs after the owned files are deleted (before the cleanup
+tombstone): deletes final + `.instella-partial`/`.instella-old`, `ExternalFilesJournal.RemoveEmptyParentsAsync`
+up to the known folder; missing → Info; refused/undeletable → warning, listed in an `IUserMessages.Info` notice
+when interactive, exit code unchanged, never in the tombstone.
+
 ### Transactions (`Runtime/Core/Transactions/InstallTransaction.cs`)
 
 One component for first install, upgrade, repair and update. Layout under the install root:
@@ -744,7 +755,8 @@ Uninstall: recover → read installed manifest (missing → 31) → confirm (int
 `WithUninstallDataChoice` the one-page uninstall window `UninstallPage`: one check box per `UninstallChoice`
 row, Cancel → 1; asked only in the process that runs the uninstall, i.e. the elevated child, which gets
 `--remove-app-data` forwarded by `ElevationGate.ForwardArgs`; window not available → Yes/No box, data kept,
-warning) →
+warning; also shown when the manifest has `externalFiles`: one row per file, checked unless shared,
+`--keep-external-files`/`--remove-external-files` forwarded likewise) →
 programs using the app's files (`RunningAppGate`): interactive asks (Cancel → 1), silent without
 `--force-close` → 32 with nothing changed → stop (dependents first, stuck `StopPending` → process ended)
 and delete every recorded service (`RemoveServicesAsync`; failure → restart the stopped ones, **33**,
@@ -754,7 +766,8 @@ needed, exit 0) → the app's uninstall handler (`--instella-uninstall`, when `h
 point into the install folder) → remove shortcuts/associations/PATH/auto-start/ARP/registry values (then
 created keys if empty) and `trackedItems` → delete recorded files (one still locked, e.g. a DLL
 loaded by Explorer: moved to `.instella/pending-delete/{guid}-{name}`, which a loaded DLL allows;
-exit 32) → delete owned files. What it cannot delete (its own running stub, locked files) goes into
+exit 32) → delete owned files → remove the chosen external files (see External files; failures are warnings,
+never exit codes, never in the tombstone). What it cannot delete (its own running stub, locked files) goes into
 `.instella/uninstall.tombstone` (`appId, installRoot, nonce, createdAt, remaining[]`); the stub
 copies itself to `%TEMP%\Instella\cleanup\{nonce}.exe` and starts
 `--cleanup --path {root} --token {nonce} --parent-pid {pid}`. No `cmd.exe` trampoline.

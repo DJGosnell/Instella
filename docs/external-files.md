@@ -6,8 +6,8 @@ external files in `instella-external.json` at the root of its files. The declara
 so it is signed with the app's other files, and both the installer and the in-app updater read it from
 the version being installed.
 
-> Status: the declaration, its generation, the install step and the installed-manifest record are in place.
-> The in-app updater and uninstall do not act on external files yet (issues #11 and #12).
+> Status: the declaration, its generation, the install step, the installed-manifest record and uninstall
+> are in place. The in-app updater does not act on external files yet (issue #11).
 
 ## The declaration: `instella-external.json`
 
@@ -145,6 +145,40 @@ written) fails the install with exit code 10 and a message naming the file, and 
 
 The wizard shows the step as "Downloading {name}… (x MB of y MB)". `--preview` lists the step and downloads
 nothing.
+
+## At uninstall
+
+Uninstall first finishes or reverses an interrupted swap (the journal above), so it acts on the files that
+are actually in place. Each recorded file is then resolved for the installation's scope with the same
+safety rules as at install time; a per-user folder resolves for the user running the uninstall.
+
+**Interactive (Windows).** When the installation records external files, the uninstall shows its one-page
+window instead of the Yes/No message box: the heading "Uninstall {app}", the "Are you sure?" question, one
+check box per file labelled with its name, size and resolved path, and the buttons Uninstall and Cancel.
+A box starts checked exactly when the file is not `shared`. Cancel, or closing the window, exits 1 with
+nothing changed; Uninstall removes exactly the checked files. The same window carries the
+`WithUninstallDataChoice` box when the app offers it. The manage window's Uninstall shows the same page.
+An installation without external files (or with an empty list) and no data choice keeps the message box.
+For a machine-wide installation the page is shown only by the elevated copy.
+
+**Silent.** Files that are not `shared` are removed and shared ones are kept, unless:
+
+| Flag | Effect |
+|---|---|
+| `--keep-external-files` | Keep every external file. |
+| `--remove-external-files` | Remove every external file, shared ones too. |
+
+Both together exit 40 before anything changes; either one with a mode other than `--uninstall` exits 40 too.
+They are ignored, with a log line, when the installation records no external files. Interactively they set
+the boxes' starting state.
+
+**Removal.** It runs after the app's own files and integrations are deleted. For each chosen file it deletes
+the recorded file at `{known folder}/{path}`, any leftover `{path}.instella-partial` or `{path}.instella-old`,
+then the empty folders above it up to, not including, the known folder. Nothing else is deleted and nothing
+outside the install folder is ever deleted recursively. A file that is not there is skipped (logged at Info).
+A file that cannot be deleted (in use, access denied) or that the safety rules refuse is a logged warning and,
+on an interactive run, is listed in a notice at the end of the uninstall. It does not change the exit code
+and is not handed to the `--cleanup` run, which only ever deletes inside the install folder.
 
 ### Testing
 

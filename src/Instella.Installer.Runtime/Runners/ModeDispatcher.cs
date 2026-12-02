@@ -23,6 +23,10 @@ namespace Instella.Installer.Runtime.Runners;
 /// <item><c>--recover</c> → <see cref="InstallerMode.Recover"/>.</item>
 /// <item><c>--remove-app-data</c> with any mode but <see cref="InstallerMode.Uninstall"/> → <see cref="DispatchKind.Invalid"/>.</item>
 /// <item>
+///   <c>--keep-external-files</c> / <c>--remove-external-files</c> with any mode but
+///   <see cref="InstallerMode.Uninstall"/>, or both together → <see cref="DispatchKind.Invalid"/>.
+/// </item>
+/// <item>
 ///   No mode flag: if a sibling <c>.instella-manifest.json</c> is present
 ///   (binary staged inside an install dir after a successful first install),
 ///   default to <see cref="InstallerMode.Manage"/>. Otherwise default to
@@ -36,6 +40,12 @@ internal static class ModeDispatcher
 
     /// <summary>Uninstall: also remove the app's data (<c>WithUninstallDataChoice</c>).</summary>
     public const string RemoveAppDataFlag = "--remove-app-data";
+
+    /// <summary>Uninstall: keep every external file (issue #12).</summary>
+    public const string KeepExternalFilesFlag = "--keep-external-files";
+
+    /// <summary>Uninstall: remove every external file, shared ones too (issue #12).</summary>
+    public const string RemoveExternalFilesFlag = "--remove-external-files";
 
     /// <summary>
     /// Parse <paramref name="args"/> and resolve the dispatch decision.
@@ -66,6 +76,8 @@ internal static class ModeDispatcher
         var forceClose = false;
         var elevatedChild = false;
         var removeAppData = false;
+        var keepExternalFiles = false;
+        var removeExternalFiles = false;
         string? scope = null;
         InstallerMode? explicitMode = null;
 
@@ -112,6 +124,12 @@ internal static class ModeDispatcher
                 case RemoveAppDataFlag:
                     removeAppData = true;
                     break;
+                case KeepExternalFilesFlag:
+                    keepExternalFiles = true;
+                    break;
+                case RemoveExternalFilesFlag:
+                    removeExternalFiles = true;
+                    break;
                 case "--scope":
                     if (i + 1 < own.Length) scope = own[++i];
                     break;
@@ -147,10 +165,17 @@ internal static class ModeDispatcher
         if (removeAppData && mode != InstallerMode.Uninstall)
             return new DispatchResult(DispatchKind.Invalid, mode, null,
                 Problem: $"{RemoveAppDataFlag} can only be used with --uninstall");
+        if ((keepExternalFiles || removeExternalFiles) && mode != InstallerMode.Uninstall)
+            return new DispatchResult(DispatchKind.Invalid, mode, null,
+                Problem: $"{(keepExternalFiles ? KeepExternalFilesFlag : RemoveExternalFilesFlag)} can only be used with --uninstall");
+        if (keepExternalFiles && removeExternalFiles)
+            return new DispatchResult(DispatchKind.Invalid, mode, null,
+                Problem: $"{KeepExternalFilesFlag} and {RemoveExternalFilesFlag} cannot be used together");
 
         return new DispatchResult(DispatchKind.Mode, mode, explicitPath, IsSilent: isSilent,
             AllowDowngrade: allowDowngrade, Force: force, ForceClose: forceClose,
-            ScopeArgument: scope, ElevatedChild: elevatedChild, RemoveAppData: removeAppData);
+            ScopeArgument: scope, ElevatedChild: elevatedChild, RemoveAppData: removeAppData,
+            KeepExternalFiles: keepExternalFiles, RemoveExternalFiles: removeExternalFiles);
     }
 
     private static bool ProbeSiblingManifest()
@@ -209,6 +234,8 @@ internal enum DispatchKind
 /// <param name="Existing">The installation of this app the install targets (upgrade or repair in place).</param>
 /// <param name="Installations">Several installations found and none chosen yet: the scope page chooses.</param>
 /// <param name="RemoveAppData"><c>--remove-app-data</c>: uninstall only; the app's uninstall handler is told to remove its data.</param>
+/// <param name="KeepExternalFiles"><c>--keep-external-files</c>: uninstall only; every external file stays.</param>
+/// <param name="RemoveExternalFiles"><c>--remove-external-files</c>: uninstall only; every external file goes, shared ones too.</param>
 internal readonly record struct DispatchResult(
     DispatchKind Kind,
     InstallerMode Mode,
@@ -224,7 +251,9 @@ internal readonly record struct DispatchResult(
     string? Problem = null,
     ExistingInstallation? Existing = null,
     System.Collections.Generic.IReadOnlyList<ExistingInstallation>? Installations = null,
-    bool RemoveAppData = false)
+    bool RemoveAppData = false,
+    bool KeepExternalFiles = false,
+    bool RemoveExternalFiles = false)
 {
     /// <summary><see cref="Cli"/>, or no flags.</summary>
     public Builders.CliArgs CliOrEmpty => Cli ?? Builders.CliArgs.Empty;

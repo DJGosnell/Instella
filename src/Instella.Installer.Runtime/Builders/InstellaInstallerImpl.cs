@@ -486,6 +486,9 @@ internal sealed class InstellaInstallerImpl : IInstellaInstaller
               --force-close       Close programs using the app's files without asking.
               --remove-app-data   With --uninstall: also remove the app's data, when the app offers that choice
                                   (kept by default).
+              --keep-external-files    With --uninstall: keep every file the app placed outside its folder.
+              --remove-external-files  With --uninstall: remove every such file, shared ones too
+                                  (default: remove the files not marked shared).
               --no-newer-check    Install this version without offering a newer one.
               --scope user|machine  Install for the current user (default) or all users (needs administrator).
               --log-level <name>  Trace|Debug|Info|Warn|Error|Critical.

@@ -46,14 +46,19 @@ internal static class UninstallPage
 
     /// <summary>
     /// The rows for this uninstall, in display order: the app-data choice when the app offers it
-    /// (pre-checked by <c>--remove-app-data</c>). Empty means the page is not shown.
+    /// (pre-checked by <c>--remove-app-data</c>), then one row per external file the installation
+    /// recorded (<see cref="UninstallExternalFile.Label"/>; checked unless the file is shared, or as
+    /// <c>--keep-external-files</c> / <c>--remove-external-files</c> say). Empty means the page is not shown.
     /// </summary>
-    public static IReadOnlyList<UninstallChoice> Choices(FrozenConfig config, DispatchResult dispatch)
+    public static IReadOnlyList<UninstallChoice> Choices(FrozenConfig config, DispatchResult dispatch,
+        IReadOnlyList<UninstallExternalFile>? externalFiles = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         var rows = new List<UninstallChoice>();
         if (config.UninstallDataChoiceLabel is { } label)
             rows.Add(new UninstallChoice(RemoveAppDataId, label, dispatch.RemoveAppData));
+        foreach (var file in externalFiles ?? [])
+            rows.Add(new UninstallChoice(file.ChoiceId, file.Label, file.RemoveByDefault(dispatch)));
         return rows;
     }
 
