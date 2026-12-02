@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using Instella.Core.Trust;
 using Instella.Core.Utilities;
@@ -10,7 +9,6 @@ using Instella.Server.Extensions;
 using Instella.Server.Services;
 using Instella.Server.Storage;
 using Microsoft.AspNetCore.Authorization;
-using Instella.Core.FileSystem;
 using Instella.Server.Auth;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -27,7 +25,8 @@ public class DownloadController(
     ContentStorageService contentStorage,
     StorageSettingsService storageSettingsService,
     IStorageProvider storage,
-    DownloadAccess downloadAccess) : ControllerBase
+    DownloadAccess downloadAccess,
+    BuildArchiveService buildArchive) : ControllerBase
 {
     /// <summary>
     /// Download full build as ZIP archive.
@@ -59,36 +58,7 @@ public class DownloadController(
         var userAgent = Request.Headers.UserAgent.ToString();
         await packageService.IncrementDownloadCountAsync(build.Id, false, ipHash, userAgent, ct);
 
-        // Every blob must exist before a single response byte is written: a ZIP that stops
-        // half-way looks like a network error to the client. Entry names pass
-        // through SafePath again, as defence in depth for rows older than upload validation.
-        foreach (var file in build.Files)
-        {
-            if (!SafePath.TryNormalizeRelative(file.RelativePath, out var normalized, out _) || normalized != file.RelativePath)
-                return StatusCode(500, new ApiError { Error = $"Build contains an unsafe path '{file.RelativePath}'" });
-            if (!await contentStorage.ExistsAsync(file.ContentHash, ct))
-                return StatusCode(500, new ApiError { Error = $"Content for '{file.RelativePath}' is missing from storage" });
-        }
-
-        // Stream the archive straight into the response; ZIP creation supports non-seekable output.
-        // An entry's writer stream disposes synchronously and flushes its final deflate block
-        // with a blocking Write, so this one response allows synchronous IO for that small tail.
-        if (HttpContext.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpBodyControlFeature>() is { } bodyControl)
-            bodyControl.AllowSynchronousIO = true;
-        Response.ContentType = "application/zip";
-        Response.Headers.ContentDisposition = $"attachment; filename=\"{packageId}-{version}-{os}-{arch}.zip\"";
-        await using (var archive = await ZipArchive.CreateAsync(Response.Body, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, ct))
-        {
-            foreach (var file in build.Files)
-            {
-                await using var stream = await contentStorage.RetrieveAsync(file.ContentHash, ct)
-                    ?? throw new InvalidOperationException($"Content for '{file.RelativePath}' disappeared during the download");
-                var entry = archive.CreateEntry(file.RelativePath, CompressionLevel.Fastest);
-                await using var entryStream = await entry.OpenAsync(ct);
-                await stream.CopyToAsync(entryStream, ct);
-            }
-        }
-        return new EmptyResult();
+        return await buildArchive.WriteZipAsync(HttpContext, build, $"{packageId}-{version}-{os}-{arch}.zip", ct);
     }
 
     /// <summary>

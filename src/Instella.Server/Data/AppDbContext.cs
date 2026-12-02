@@ -25,6 +25,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<UploadSessionFile> UploadSessionFiles => Set<UploadSessionFile>();
     public DbSet<UploadSessionInstaller> UploadSessionInstallers => Set<UploadSessionInstaller>();
     public DbSet<BuildInstaller> BuildInstallers => Set<BuildInstaller>();
+    public DbSet<PackageTag> PackageTags => Set<PackageTag>();
+    public DbSet<DownloadLink> DownloadLinks => Set<DownloadLink>();
+    public DbSet<DownloadLinkTag> DownloadLinkTags => Set<DownloadLinkTag>();
+    public DbSet<RetiredDownloadLinkKey> RetiredDownloadLinkKeys => Set<RetiredDownloadLinkKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -295,6 +299,57 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasIndex(e => new { e.Status, e.NextAttemptAt });
             entity.Property(e => e.LastError).HasMaxLength(2000);
             entity.Property(e => e.RowVersion).IsConcurrencyToken();
+        });
+
+        // PackageTag
+        modelBuilder.Entity<PackageTag>(entity =>
+        {
+            entity.HasOne(e => e.Package)
+                .WithMany(p => p.Tags)
+                .HasForeignKey(e => e.PackageId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.PackageId, e.Name }).IsUnique();
+            entity.HasIndex(e => e.Name);
+            entity.Property(e => e.Name).HasMaxLength(Instella.Core.Wire.ChannelNames.MaxLength);
+        });
+
+        // DownloadLink
+        modelBuilder.Entity<DownloadLink>(entity =>
+        {
+            entity.HasIndex(e => e.KeyHash).IsUnique();
+            entity.HasIndex(e => e.Alias).IsUnique();
+            entity.Property(e => e.Name).HasMaxLength(100);
+            entity.Property(e => e.KeyHash).HasMaxLength(64);
+            entity.Property(e => e.KeyProtected).HasMaxLength(1000);
+            entity.Property(e => e.Alias).HasMaxLength(Instella.Core.Wire.ChannelNames.MaxLength);
+            entity.Property(e => e.Channel).HasMaxLength(Instella.Core.Wire.ChannelNames.MaxLength)
+                .HasDefaultValue(Instella.Core.Wire.ChannelNames.Stable);
+            entity.Property(e => e.PasswordHash).HasMaxLength(500);
+            entity.Property(e => e.KeyGeneration).HasDefaultValue(1);
+            entity.Property(e => e.PasswordGeneration).HasDefaultValue(1);
+        });
+
+        modelBuilder.Entity<DownloadLinkTag>(entity =>
+        {
+            entity.HasOne(e => e.Link)
+                .WithMany(l => l.Tags)
+                .HasForeignKey(e => e.LinkId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => new { e.LinkId, e.Name }).IsUnique();
+            entity.Property(e => e.Name).HasMaxLength(Instella.Core.Wire.ChannelNames.MaxLength);
+        });
+
+        modelBuilder.Entity<RetiredDownloadLinkKey>(entity =>
+        {
+            entity.HasOne(e => e.Link)
+                .WithMany()
+                .HasForeignKey(e => e.LinkId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasIndex(e => e.KeyHash).IsUnique();
+            entity.Property(e => e.KeyHash).HasMaxLength(64);
         });
 
         // SecurityEvent
