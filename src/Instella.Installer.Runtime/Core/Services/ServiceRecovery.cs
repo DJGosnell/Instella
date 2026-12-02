@@ -69,8 +69,9 @@ internal static class ServicesRunningFile
 }
 
 /// <summary>
-/// <see cref="InstallTransaction.RecoverAsync"/>, then the services the interrupted operation had
-/// stopped are started again on the now consistent files.
+/// <see cref="InstallTransaction.RecoverAsync"/>, then the external files an interrupted run was
+/// replacing (<see cref="Installation.ExternalFiles.ExternalFilesRecovery"/>), then the services the
+/// interrupted operation had stopped are started again on the now consistent files.
 /// </summary>
 internal static class ServiceRecovery
 {
@@ -86,6 +87,8 @@ internal static class ServiceRecovery
     {
         var listed = await ServicesRunningFile.ReadAllAsync(fs, installRoot, log, ct);
         var rolledBack = await InstallTransaction.RecoverAsync(fs, installRoot, ct, log, retryDelays);
+        // On the now consistent installed manifest: committed or not decides external files' fate.
+        await Installation.ExternalFiles.ExternalFilesRecovery.RecoverAsync(fs, installRoot, log, ct);
         if (listed.Count == 0) return rolledBack;
 
         try

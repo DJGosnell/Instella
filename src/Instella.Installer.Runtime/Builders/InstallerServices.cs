@@ -58,6 +58,22 @@ internal sealed record InstallerServices(
     /// </summary>
     public System.TimeSpan? ServiceDeletionWait { get; init; }
 
+    /// <summary>
+    /// Fetches external files (<c>instella-external.json</c>); null uses plain HTTP without the update
+    /// server's token. The harness answers from memory, so a test run never reaches the network.
+    /// </summary>
+    public Installation.ExternalFiles.IExternalFileDownloader? ExternalDownloads { get; init; }
+
+    /// <summary>How long an external-file download may receive nothing before it fails; null is 2 minutes.</summary>
+    public System.TimeSpan? ExternalDownloadStallTimeout { get; init; }
+
+    /// <summary>Gives <paramref name="context"/> the external-file download seam of these services.</summary>
+    internal void ApplyExternalDownloads(Installation.InstallContext context)
+    {
+        context.ExternalDownloader = ExternalDownloads;
+        if (ExternalDownloadStallTimeout is { } stall) context.ExternalStallTimeout = stall;
+    }
+
     /// <summary><see cref="StubDirectory"/>, or the folder of the running process.</summary>
     public string? StubDirectoryOrDefault() => (StubDirectory ?? Runners.InstallPaths.StubDirectory)();
 

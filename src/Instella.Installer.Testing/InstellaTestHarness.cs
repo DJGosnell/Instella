@@ -58,7 +58,7 @@ public sealed class InstellaTestHarness : IAsyncDisposable
     // the fake profile the known folders of install migrations live in.
     private byte[]? _payload;
     private readonly HarnessProcesses _processes;
-    private readonly string _knownFolderRoot = Path.Combine(Path.GetTempPath(), "instella-harness-folders", Guid.NewGuid().ToString("N"));
+    private string _knownFolderRoot = Path.Combine(Path.GetTempPath(), "instella-harness-folders", Guid.NewGuid().ToString("N"));
 
     /// <summary>
     /// Where <paramref name="folder"/> is for install migrations during <see cref="RunFullAsync"/>:
@@ -98,6 +98,40 @@ public sealed class InstellaTestHarness : IAsyncDisposable
     public IReadOnlyList<ProgramRun> ProgramRuns => _programs.Runs;
 
     private readonly HarnessProgramRunner _programs = new();
+
+    /// <summary>
+    /// Answers the download of the external file at <paramref name="url"/> (as declared in
+    /// <c>instella-external.json</c>) during <see cref="RunFullAsync"/>: its bytes, a failure, or a stall.
+    /// A download without an answer fails the install. Nothing is ever fetched from the network.
+    /// </summary>
+    public void AnswerDownload(string url, DownloadAnswer answer)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(url);
+        ArgumentNullException.ThrowIfNull(answer);
+        _downloads.Set(url, answer);
+    }
+
+    /// <summary>The external-file downloads the runs requested, in order (answered or not).</summary>
+    public IReadOnlyList<Uri> Downloads => _downloads.Requests;
+
+    /// <summary>
+    /// How long an external-file download may deliver nothing before the installer fails it during
+    /// <see cref="RunFullAsync"/>. Default 200 ms (the installer's own is 2 minutes), so a
+    /// <see cref="DownloadAnswer.Stall"/> fails quickly.
+    /// </summary>
+    public TimeSpan DownloadStallTimeout
+    {
+        get => _downloadStallTimeout;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, TimeSpan.Zero);
+            _downloadStallTimeout = value;
+            Context.ExternalStallTimeout = value;
+        }
+    }
+
+    private readonly HarnessDownloader _downloads = new();
+    private TimeSpan _downloadStallTimeout = TimeSpan.FromMilliseconds(200);
 
     private string? FakeKnownFolders(KnownFolder folder, bool machine)
     {
@@ -238,6 +272,8 @@ public sealed class InstellaTestHarness : IAsyncDisposable
                 Credentials: PlatformServices.Credentials)
             {
                 ServiceDeletionWait = TimeSpan.Zero,
+                ExternalDownloads = _downloads,
+                ExternalDownloadStallTimeout = _downloadStallTimeout,
             }, cancellationToken);
         return _installer.RunAsync(argv, cancellationToken);
     }
@@ -298,6 +334,20 @@ public sealed class InstellaTestHarness : IAsyncDisposable
         private string _serverUrl = "https://updates.example.test";
         private string _channel = "stable";
         private Dictionary<string, string>? _payloadFiles;
+        private string? _knownFoldersAt;
+
+        /// <summary>
+        /// Puts the fake profile that holds the known folders (<see cref="KnownFolderPath"/>) under
+        /// <paramref name="root"/> instead of a new folder per harness, so several harnesses on one
+        /// <see cref="WithFileSystem">file system</see> (an install, then an upgrade) see the same
+        /// <c>%LOCALAPPDATA%</c> and <c>%PROGRAMDATA%</c>.
+        /// </summary>
+        public Builder WithKnownFoldersAt(string root)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(root);
+            _knownFoldersAt = root;
+            return this;
+        }
 
         /// <summary>
         /// The app files <see cref="RunFullAsync"/> installs (relative path → text),
@@ -494,6 +544,9 @@ public sealed class InstellaTestHarness : IAsyncDisposable
                 _cliArgs,
                 _elevationService);
             if (_payloadFiles is not null) harness._payload = Zip(_payloadFiles);
+            if (_knownFoldersAt is not null) harness._knownFolderRoot = _knownFoldersAt;
+            context.ExternalDownloader = harness._downloads;
+            context.ExternalStallTimeout = harness._downloadStallTimeout;
             return harness;
         }
 
