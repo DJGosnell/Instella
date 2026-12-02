@@ -94,7 +94,7 @@ request. Nothing is published from a pull request: PR runs only verify, with rea
 `.github/workflows/server-image.yml` builds a one-off `:edge` server image when run by hand
 ([server-deployment.md](server-deployment.md#getting-the-image)).
 
-Versions, changelogs, the release jobs, nuget.org trusted publishing and the local rehearsal
+Versions, changelogs, the release job, nuget.org trusted publishing and the local rehearsal
 (`scripts/release.ps1 -Component <packages|cli|server>`) are described in [releasing.md](releasing.md).
 The Pack stage expects every package at `InstellaPackagesVersion` and `instella-cli` at
 `InstellaCliVersion` (`Version.props`); a pre-release is just a version with a suffix there.
