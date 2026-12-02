@@ -278,10 +278,27 @@ public static class ProjectTemplate
     }
 
     /// <summary>
-    /// Instella package version referenced by generated projects: the CLI's own version,
-    /// so a scaffolded project always matches the tool that created it.
+    /// Version of the Instella.Installer.Runtime and Instella.Installer.Build packages referenced by
+    /// generated projects: the packages version this CLI was built with (InstellaPackagesVersion in
+    /// Version.props, embedded as assembly metadata). The CLI has its own version, <see cref="CliVersion"/>.
     /// </summary>
     internal static string PackageVersion
+    {
+        get
+        {
+            var embedded = typeof(ProjectTemplate).Assembly
+                .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+                .OfType<System.Reflection.AssemblyMetadataAttribute>()
+                .FirstOrDefault(a => a.Key == "InstellaPackagesVersion")?.Value;
+            return string.IsNullOrEmpty(embedded) ? "0.1.0" : embedded;
+        }
+    }
+
+    /// <summary>
+    /// The CLI's own version (InstellaCliVersion in Version.props), without build metadata: what a
+    /// generated CI workflow installs with <c>dotnet tool install instella-cli --version</c>.
+    /// </summary>
+    internal static string CliVersion
     {
         get
         {

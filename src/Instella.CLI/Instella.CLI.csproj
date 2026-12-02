@@ -24,6 +24,9 @@
   <ItemGroup>
     <!-- Read by Services/InstellaDocs.cs for the links in help, templates and workflows. -->
     <AssemblyMetadata Include="InstellaDocsUrl" Value="$(InstellaDocsUrl)" />
+    <!-- Read by Templates/ProjectTemplate.cs: the Instella.Installer.* version that init writes.
+         The CLI has its own version (Version.props), so the packages version is embedded apart. -->
+    <AssemblyMetadata Include="InstellaPackagesVersion" Value="$(InstellaPackagesVersion)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Instella.CLI.Tests" />

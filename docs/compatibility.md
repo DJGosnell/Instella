@@ -13,10 +13,23 @@ stay compatible between releases**:
 - **The server's database schema** changes through EF Core migrations applied at startup, but a 0.x
   release may also require starting from an empty database.
 
-Every release's [CHANGELOG](../CHANGELOG.md) entry names its breaking changes and says whether
-installations must be reinstalled (uninstall with the old stub, then install the new version) or the
-server database recreated. Pin exact versions of the packages and the server image, and read the
-changelog before updating.
+Every release's changelog entry names its breaking changes and says whether installations must be
+reinstalled (uninstall with the old stub, then install the new version) or the server database
+recreated. The packages, the CLI and the server each have their own changelog
+([CHANGELOG.md](../CHANGELOG.md), [src/Instella.CLI/CHANGELOG.md](../src/Instella.CLI/CHANGELOG.md),
+[src/Instella.Server/CHANGELOG.md](../src/Instella.Server/CHANGELOG.md)). Pin exact versions of the
+packages, the CLI and the server image, and read the changelogs before updating.
+
+## Server and client versions
+
+The packages (Instella.Core, Sdk, Installer.Runtime, Installer.Build, Installer.Testing), the
+`instella-cli` tool and the server image are released with separate version numbers
+([releasing.md](releasing.md)); equal numbers say nothing about compatibility. The five packages always
+share one version: use the same version of each in a project. The CLI writes the packages version it
+was built with into a project it scaffolds (`instella init`), and installs its own version in a workflow
+it writes (`instella ci init`). Clients (the CLI, installers, the SDK) and the server talk over
+`/api/v1`; before 1.0 a release that changes that protocol says so in its changelog under a "Breaking
+changes (wire protocol)" heading, in the changelog of each component it affects.
 
 The rest of this document describes the rules Instella already follows and will promise from 1.0:
 each format's version field and reader rule, the updater command line, and the public API policy.

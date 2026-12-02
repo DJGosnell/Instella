@@ -10,12 +10,15 @@
     <AnalysisLevel>latest</AnalysisLevel>
   </PropertyGroup>
 
-  <!-- Single source of version truth for every project, packed or not.
-       scripts/build.ps1 reads VersionPrefix from this file to tag the
-       Server's container image. Release candidates add the suffix on the
-       command line: dotnet pack -p:VersionSuffix=rc.1 -->
+  <!-- Versions come from Version.props, one per released component (docs/releasing.md):
+       the CLI tool and the server have their own, every other project (the packages, tests,
+       samples built from this tree) the packages version. A -p:Version=... on the command line
+       still wins, as server-image.yml's edge builds use. -->
+  <Import Project="$(MSBuildThisFileDirectory)Version.props" />
   <PropertyGroup>
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <Version Condition="'$(MSBuildProjectName)' == 'Instella.CLI'">$(InstellaCliVersion)</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Instella.Server'">$(InstellaServerVersion)</Version>
+    <Version Condition="'$(MSBuildProjectName)' != 'Instella.CLI' and '$(MSBuildProjectName)' != 'Instella.Server'">$(InstellaPackagesVersion)</Version>
   </PropertyGroup>
 
   <!-- The libraries that ship a C# API. Directory.Build.targets turns on the

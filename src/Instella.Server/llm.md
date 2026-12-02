@@ -69,7 +69,7 @@ columns).
   `DesignTimeDbContextFactory` serves `dotnet ef`. `verify.ps1 -Stage Migrations` fails on
   `has-pending-model-changes`.
 - Every schema change is a new migration; released migrations are never edited. Before 1.0 a release
-  may still require an empty database (its CHANGELOG says so): recreate it (empty `/config` + `/packages`).
+  may still require an empty database (`src/Instella.Server/CHANGELOG.md` says so): recreate it (empty `/config` + `/packages`).
 - A database without `__EFMigrationsHistory` (created by `EnsureCreated`) is not upgradable:
   `Migrate()` tries to create existing tables and startup fails.
 
@@ -407,7 +407,7 @@ keeps the developer exception page. EF command logging is `Warning` in `appsetti
 ## Docker
 
 - `src/Instella.Server/Dockerfile` (not at repo root): `aspnet:10.0-alpine`, copies a pre-built `publish/`
-  (from `scripts/build.ps1`, which also `docker save`s `{ImageName}:{version}` to a tar; `:latest` only for a
+  (from `scripts/build.ps1`, version `InstellaServerVersion` in `Version.props`, which also `docker save`s `{ImageName}:{version}` to a tar; `:latest` only for a
   final version), runs as the base image's non-root `app` user, **uid/gid 1654** (host volumes need
   `chown -R 1654:1654`, which `scripts/deploy.sh` does in `prepare_volumes`), `ENV ASPNETCORE_URLS=http://+:8080 ASPNETCORE_ENVIRONMENT=Production INSTELLA_CONFIG_DIR=/config
   Storage__Local__BasePath=/packages Server__TlsTerminatedByProxy=true`, `VOLUME ["/config","/packages"]`,

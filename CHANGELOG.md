@@ -1,6 +1,9 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to the Instella packages (Instella.Core, Instella.Sdk, Instella.Installer.Runtime,
+Instella.Installer.Build, Instella.Installer.Testing) are documented in this file. The CLI and the
+server have their own versions and changelogs: [src/Instella.CLI/CHANGELOG.md](src/Instella.CLI/CHANGELOG.md)
+and [src/Instella.Server/CHANGELOG.md](src/Instella.Server/CHANGELOG.md) ([docs/releasing.md](docs/releasing.md)).
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -80,28 +83,8 @@ oversight get an approval step on the server instead ([docs/publishing.md](docs/
 
 ### Added since 0.1.0-rc.2
 
-- **Release approval**, a package setting in the admin UI: `Automatic` (the default, unchanged
-  behaviour), `Delayed` (a signed upload goes live after a hold of 1 hour to 7 days unless someone
-  rejects it) or `Required` (it waits until someone approves it). A held release is invisible to
-  installers, apps, the download page and "latest". Release approval only holds releases back; it
-  never changes what installations verify. `Delayed` and `Required` need a registered publisher key.
 - **Publishing tiers** in the docs, the admin UI and `ci init`: Automatic (a CI signer with
   `Automatic` or `Delayed`), Approved (a CI signer with `Required`), Hand-signed (`--signing manual`).
-- Approve and Reject in the admin UI: the package pane lists what awaits a decision, the build pane
-  has Approve and Reject behind a confirmation, the tree marks pending and draft builds, and the
-  dashboard counts pending releases. Reject deletes the build; the version number can be uploaded
-  again.
-- `instella pending`, `instella approve` and `instella reject`, with an API key that has the new
-  **Approve releases** permission. A key cannot have both Upload and Approve releases, and a key never
-  approves its own upload. `approve` shows the release, compares it with `--path`, `--installer` and
-  `--offline-installer`, and approves exactly the manifest it showed.
-- `instella ci init --no-environment` for GitHub repositories without deployment environments (such as
-  private repositories on the free plan): no `environment: release` line, and OIDC subjects on the `v*`
-  tag ref.
-- Security log entries for pending, approved, rejected and automatically published releases, a
-  blocked automatic publish, release approval changes, publisher key changes and signed drafts. These
-  are never collapsed into "(+N similar)".
-- New API routes `api/v1/approvals/{packageId}[/{version}/{os}/{arch}[/approve|/reject]]`.
 - **App upgrade programs** ([docs/app-upgrade.md](docs/app-upgrade.md)): the app's own upgrade code
   (a database schema migration, a settings conversion) as a separate exe in the app's publish output.
   The installer (first install, upgrade, repair, downgrade) and the in-app updater run it headless on
@@ -121,37 +104,12 @@ oversight get an approval step on the server instead ([docs/publishing.md](docs/
 
 ### Changed since 0.1.0-rc.2
 
-- `instella upload` and `instella publish` report the state the server gives the release: published,
-  pending approval (with the automatic publish time under `Delayed`) or draft. A pending release is a
-  successful upload (exit 0).
-- A signed draft (`instella publish`) follows the package's release approval, so with `Required` it
-  still waits for approval.
-- Approving a release, and publishing it at the end of a delay, check its signature again against the
-  publisher keys registered at that moment: removing a leaked key stops its pending releases. A
-  package's last publisher key cannot be removed while release approval is `Delayed` or `Required`,
-  or while a release is pending.
-- `ci init --signing secret` notes, and the docs, present a CI secret plus an offline backup key
-  compiled into the installer as the default for a solo maintainer.
 - The install pipeline has a new built-in step, `app-upgrade`, right after `commit-transaction` and
   before custom Finalize steps. `app-upgrade` is a reserved step name, and a point-of-no-return step cannot
   be ordered before it.
 - `InstellaTestHarness.LogSink` now also captures the log of a `RunFullAsync` run.
 - Installations updated in-app by a 0.1.0-rc.1 or rc.2 stub do not run app upgrade programs until an
   installer runs on them (the stub is never replaced by an update).
-- The server database gains the `ReleaseApproval` migration, applied at startup. Existing data is kept
-  (drafts stay drafts, existing packages stay `Automatic`); no empty database is needed.
-
-### Deprecated since 0.1.0-rc.2
-
-- `instella ci init --signing draft` is now `--signing manual`. `draft` still works in this release,
-  with a warning, and will be removed in the next one. "Draft" remains the name of an unsigned upload
-  (`upload --draft`).
-
-### Breaking changes (wire protocol) since 0.1.0-rc.2
-
-- `POST api/v1/drafts/.../publish` answers with `PublishDraftResponse` (`message`, `state`,
-  `publishAfter`) instead of `MessageResponse`. `message` is kept, so older CLIs still print it.
-- `CompleteUploadResponse` gains `state` and `publishAfter`; older clients ignore them.
 
 ### Added since 0.1.0-rc.1
 
@@ -185,10 +143,6 @@ oversight get an approval step on the server instead ([docs/publishing.md](docs/
 
 - The installed manifest (`.instella-manifest.json`) gains two optional fields, `completedMigrations`
   and `adoptedItems`. `manifestVersion` stays 4; no reinstall is needed.
-- Server images are published only by release tags: every release publishes `:<version>` (and a
-  release without a suffix `:latest`) together with the NuGet packages. The automatic `:edge` and
-  `:sha-<commit>` images from pushes to `master` are gone; `:edge` is now a one-off build started by
-  hand (`server-image.yml`).
 
 ### Features
 
@@ -237,30 +191,10 @@ oversight get an approval step on the server instead ([docs/publishing.md](docs/
 - `InstellaClient`: check for updates, download and apply them, `PostUpdate` / `PostUpdateArguments`
   after an update, installation health and recovery, and `DownloadTokenOverride`.
 
-**Server** (`Instella.Server`, Docker)
-- Packages, versions, channels and builds with deduplicated content, patch generation in the
-  background, drafts, installers (`upload --installer/--offline-installer`) and a public download
-  page per package.
-- "Latest" is the highest published version on a channel, and an admin can cap it to hold a rollout.
-- Access per package: open, API key, or download tokens (`idt_...`) compiled into installers with
-  `WithDownloadToken`. A private package answers requests without valid credentials like an unknown
-  one (404).
-- API keys with separate permissions (upload, manage versions, ...), TOTP two-factor sign-in, a
-  first-run setup token, IP bans, rate limits, security event logging with retention, and
-  protected secrets at rest.
-- Local or S3-compatible storage with an orphan sweeper that only deletes Instella's own objects.
-- `/healthz`, EF Core migrations applied at startup, and an image that runs as uid 1654.
-
-**CLI** (`instella-cli`)
-- `init` scaffolds an installer project; `keys generate|show` creates publisher keys (owner-only
-  files); `upload` signs and uploads a release (with `--sign-command` for a key service and
-  `--draft`); `publish`, `list`, `delete`; `ci init` writes a GitHub or Gitea Actions release
-  workflow that takes the version and channel from the tag.
-
 **Tooling**
 - `scripts/verify.ps1` runs nine stages (Build, Test, Migrations, Audit, Pack, Signing, Aot, E2E,
   Docker); `scripts/release.ps1` checks, gates and packs a release.
 - Public API tracking (`PublicAPI.Shipped.txt`), XML documentation for every public member, symbol
   packages and deterministic builds.
 
-[0.1.0]: https://github.com/DJGosnell/Instella/releases/tag/v0.1.0
+[0.1.0]: https://github.com/DJGosnell/Instella/releases/tag/packages-v0.1.0
