@@ -188,6 +188,7 @@ internal sealed class InstallModeRunner
                 ForceClose = dispatch.ForceClose,
                 Programs = Services?.Programs ?? Migrations.ProcessProgramRunner.Instance,
             };
+            Services?.ApplyExternalDownloads(context);
             // An earlier run of an installer on this folder may have stopped mid-install: finish its migrations' undo.
             await Migrations.MigrationUndo.RecoverAsync(context, ct);
 

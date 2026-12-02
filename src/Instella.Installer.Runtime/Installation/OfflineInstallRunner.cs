@@ -87,6 +87,7 @@ internal sealed class OfflineInstallRunner
     {
         new PrerequisitesStep(),
         new ExtractPayloadStep(),
+        new ExternalFilesStep(),
         new CreateShortcutsStep(),
         new RegisterFileAssociationsStep(),
         new AddToPathStep(),

@@ -586,7 +586,7 @@ only with `handlesUninstall` and only if the program's hash matches the installe
 warnings. Seams: `InstallerServices.Programs` → `MigrationRuntime.Programs`, `UpdaterEngine.Programs`,
 `UninstallModeRunner.Programs`. Stubs from 0.1.0-rc.1/rc.2 don't run programs on in-app updates.
 
-### External files (format only so far; docs/external-files.md)
+### External files (docs/external-files.md)
 
 `instella-external.json` at the app's root (`contractVersion` 1, `files[]{name?,url,sha256,size,folder,path,shared?}`):
 files downloaded from outside Instella and placed under a known folder (`LocalAppData`, `RoamingAppData`,
@@ -600,7 +600,28 @@ Messages name the file, `files[i] ('path')` and the field. `ExternalFileEntry.To
 `Folder Url Sha256 Size Name Shared`) through an inline `RoslynCodeTaskFactory` task in
 `build/Instella.Sdk.targets`: errors INSTELLA0305 missing metadata, 0306 url, 0307 sha256, 0308 size,
 0309 folder, 0310 path, 0311 shared, 0312 duplicate, 0313 items plus a hand-written file copied to the output.
-No install-time behaviour yet.
+
+Install step `external-files` (`Installation/BuiltIn/ExternalFilesStep.cs`, Extract stage right after
+`extract-payload`, display "Downloading files"; the wizard line is the step's own status "Downloading {name}…
+(x of y)"). Reads the declaration from the staged payload (`txn.StagedPathOf`); Refused → fail. Runs also
+when the previous record has entries (to drop them). Per entry: `ExternalFileTargets.Resolve` (known folder for
+the scope via `context.Migrations.Folders`, then `MigrationFolderGuard.Resolve` on the file's folder - the
+overload without a MigrationContext; also refuses a folder or link at the final name). Skip when the record has
+the same folder+path+sha256+size and the file has that size (repair re-hashes); a file with the declared size
+and no matching record is hashed. Downloads go through `IExternalFileDownloader` (`context.ExternalDownloader`,
+from `InstallerServices.ExternalDownloads`; default `HttpExternalFileDownloader`: own HttpClient, no auth
+header, infinite timeout) via `ExternalFileDownload.DownloadAsync`: `{final}.instella-partial`, capped at size,
+SHA-256 while writing, flushed, stall timeout (`context.ExternalStallTimeout`, 2 min). Swap: final →
+`.instella-old`, partial → final. Write-ahead journal `.instella/external-files/journal.json`
+(`ExternalFilesJournal`: swaps {name, final, hadOld, createdFolders}, drops {path, knownFolderRoot}, target
+version, createdAt). Failure/rollback → `RevertAsync`; completion action (success or failure past a point of no
+return) → `FinishAsync` (delete old copies, drop non-shared unlisted files + empty parents up to the known
+folder). `ExternalFilesRecovery.RecoverAsync(fs, root, log, ct)` runs inside `ServiceRecovery.RecoverAsync`
+after the transaction recovery: committed (manifest version = target and installedAt ≥ createdAt) → finish,
+else revert. Record: `context.ExternalFilesRecord` → `write-manifest` `externalFiles` (null when the step did
+not run: previous record kept). All failures exit 10. Harness: `AnswerDownload(url, DownloadAnswer.Bytes|Fail|Stall())`,
+`Downloads`, `DownloadStallTimeout` (200 ms), `Builder.WithKnownFoldersAt(root)` (share known folders across
+harnesses); unanswered → fails.
 
 ### Transactions (`Runtime/Core/Transactions/InstallTransaction.cs`)
 

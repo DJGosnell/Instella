@@ -6,9 +6,8 @@ external files in `instella-external.json` at the root of its files. The declara
 so it is signed with the app's other files, and both the installer and the in-app updater read it from
 the version being installed.
 
-> Status: this page describes the declaration format, its generation by Instella.Sdk, and the record in
-> the installed manifest. The install step that downloads and places the files, and the updater and
-> uninstall behaviour, are added by later changes (issues #10 to #12) and documented here when they land.
+> Status: the declaration, its generation, the install step and the installed-manifest record are in place.
+> The in-app updater and uninstall do not act on external files yet (issues #11 and #12).
 
 ## The declaration: `instella-external.json`
 
@@ -107,6 +106,53 @@ put into the publish folder by a custom step after the build is not detected.
 The field is additive: `manifestVersion` stays 4, it is absent when an installation has no external files,
 and a stub that does not know it keeps it as an unknown field when it rewrites the manifest
 ([compatibility.md](compatibility.md)).
+
+## At install time
+
+The installer runs the step `external-files` right after it extracts the app's files, before anything is
+registered and before the install commits. For each declared file it:
+
+1. Resolves the folder for the install's scope. A machine-wide install refuses `LocalAppData` and
+   `RoamingAppData` ("... is a per-user folder and this is a machine-wide install ..."). The folder that
+   holds the file must pass the same safety rules as install migrations: not the install folder, inside it
+   or above it; not a protected folder or a known folder's root (or a shared one such as
+   `LocalAppData/Microsoft`); no symbolic link or junction on the way; not a folder that holds, is inside or
+   contains an Instella installation. Every file is checked before anything is downloaded.
+2. Skips the file when it is already right: on an upgrade, when the installed record names the same folder,
+   path and SHA-256 and the file on disk has the recorded size; on a repair, only after hashing the file again.
+   A file with the declared size but no matching record is hashed and kept when it matches.
+3. Downloads it to `{file}.instella-partial` in the same folder, with a plain HTTP client (never the update
+   server's token), no overall time limit, and a failure when no data arrives for 2 minutes. The download is
+   cut off past the declared size, hashed while it is written and flushed to disk. A size or hash mismatch
+   fails the install and deletes the partial file: nothing is ever under the final name until it matches.
+4. Swaps it in: the previous file (if any) is renamed to `{file}.instella-old`, then the partial file to the
+   final name.
+
+Before the first change the step writes a journal to `.instella/external-files/journal.json` in the install
+folder. If the install fails or is cancelled, every previous file is put back byte for byte and the folders
+the step created are removed. When the install completes, the `.instella-old` copies are deleted, and so is
+every file the previous version recorded that this version no longer declares, unless it is `shared`; its
+empty parent folders are removed up to, not including, the known folder. Either way the file leaves the
+record.
+
+If the installer is killed between the swap and the end of the install, the next Instella run on the
+installation (an installer, the updater, uninstall, `--recover` or the manage window) reads the journal: when
+the installed manifest shows the run completed, the new files stay and the old copies are deleted; otherwise the
+previous files are put back.
+
+Any failure (a refused declaration, a refused folder, a download, size or hash problem, a file that cannot be
+written) fails the install with exit code 10 and a message naming the file, and the install is rolled back.
+
+The wizard shows the step as "Downloading {name}… (x MB of y MB)". `--preview` lists the step and downloads
+nothing.
+
+### Testing
+
+`InstellaTestHarness` never touches the network. Answer each URL with `AnswerDownload(url,
+DownloadAnswer.Bytes(...))`, `DownloadAnswer.Fail("...")` or `DownloadAnswer.Stall()` (failed after
+`DownloadStallTimeout`, 200 ms by default); a download without an answer fails the install. `Downloads` lists
+the URLs requested. Harnesses that install and then upgrade on one file system share their known folders with
+`Builder.WithKnownFoldersAt(root)`.
 
 ## Known limit
 
