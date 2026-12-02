@@ -10,8 +10,9 @@
         the version (pre-release or final) in Version.props;
       - its changelog gained no entry: every user-facing change adds a bullet to the right
         changelog's [Unreleased] section (or to the section of the new version);
-      - its version is untagged but the changelog has no "## [<version>]" section yet: the release
-        would fail until it has one (an [Unreleased] heading is renamed when the version is set).
+      - its version is untagged but the changelog has no "## [<version>]" section yet, or the
+        heading carries a date: the release would fail until it is exactly "## [<version>]" (an
+        [Unreleased] heading is renamed when the version is set).
 
     Warnings only: the exit code is 0 unless the script itself fails. In a workflow each warning
     is a ::warning:: annotation and the step summary lists them.
@@ -63,8 +64,14 @@ foreach ($name in $changed.Keys) {
     if (Test-GitTag $tag) {
         $warnings.Add("$name changed ($sample) but $($c.Property) $version is already released ($tag): merging releases nothing. Bump $($c.Property) in Version.props to release it.")
     }
-    elseif (-not (Get-ChangelogSection -Path (Join-Path $script:RepoRoot $c.Changelog) -Version $version)) {
-        $warnings.Add("$name $version is pending but $($c.Changelog) has no '## [$version]' section: its release fails until the section exists.")
+    else {
+        $section = Get-ChangelogSection -Path (Join-Path $script:RepoRoot $c.Changelog) -Version $version
+        if (-not $section) {
+            $warnings.Add("$name $version is pending but $($c.Changelog) has no '## [$version]' section: its release fails until the section exists.")
+        }
+        elseif (-not $section.Plain) {
+            $warnings.Add("$name $version is pending but its $($c.Changelog) heading is '$($section.Heading)': its release fails until the heading is '## [$version]' with no date.")
+        }
     }
 
     # Added bullets in the component's changelog, compared with the base.

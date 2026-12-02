@@ -37,7 +37,8 @@ created) and starts a new empty `## [Unreleased]` above it, plus the link line a
 file.
 
 The release page's text is that section, read by `eng/release/Get-ReleaseNotes.ps1`. A release fails
-before it publishes anything when the section is missing or empty.
+before it publishes anything when the section is missing or empty, or when its heading has anything
+after the version, such as a date.
 
 ## What the workflow does
 
@@ -92,7 +93,7 @@ annotation and a line in the job summary; never a failure) when a changed compon
 
 - has a version that is already tagged: merging releases nothing until the version is bumped;
 - gained no bullet in its changelog;
-- has a pending version but no `## [<version>]` section yet: its release would fail.
+- has a pending version but no `## [<version>]` section yet, or a dated one: its release would fail.
 
 | Paths | Components |
 |---|---|

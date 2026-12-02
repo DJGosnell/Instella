@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-09-27
+## [0.1.0]
 
 The first public release. Windows (x64, arm64, x86) is supported; Linux and macOS are
 experimental (silent installs only). Instella is tested but not yet field-tested: until 1.0 there

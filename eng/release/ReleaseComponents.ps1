@@ -94,7 +94,8 @@ function Get-ComponentsForPath([Parameter(Mandatory)][string]$Path) {
 }
 
 # The body of a changelog's "## [<version>]" section, or $null when there is none. Headings carry
-# no date ("## [0.2.0]"): the tag's commit records when it was released. Heading returns the line.
+# no date ("## [0.2.0]"): the tag's commit records when it was released. Heading returns the line;
+# Plain is false when anything follows the version (a date, for example).
 function Get-ChangelogSection {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Version)
     if (-not (Test-Path $Path)) { return $null }
@@ -111,12 +112,13 @@ function Get-ChangelogSection {
     $body = if ($end -gt $start + 1) { ($lines[($start + 1)..($end - 1)] -join "`n").Trim() } else { '' }
     [pscustomobject]@{
         Heading = $lines[$start]
+        Plain   = $lines[$start] -match "^## \[$escaped\]\s*$"
         Body    = $body
     }
 }
 
-# The release notes of a component's version; throws when the section is missing or empty.
-# Every release page is this text.
+# The release notes of a component's version; throws when the section is missing or empty, or its
+# heading carries anything after the version (release notes carry no dates). Every release page is this text.
 function Get-ReleaseNotes {
     param([Parameter(Mandatory)][string]$Component, [Parameter(Mandatory)][string]$Version)
     $c = Get-ReleaseComponent $Component
@@ -124,6 +126,9 @@ function Get-ReleaseNotes {
     $section = Get-ChangelogSection -Path $file -Version $Version
     if (-not $section) { throw "$($c.Changelog) has no '## [$Version]' section; add the release notes before releasing $Component $Version" }
     if (-not $section.Body) { throw "the '## [$Version]' section of $($c.Changelog) is empty" }
+    if (-not $section.Plain) {
+        throw "the $($c.Changelog) heading must be '## [$Version]' with no date, found '$($section.Heading)'"
+    }
     $section.Body
 }
 
