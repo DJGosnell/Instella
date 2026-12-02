@@ -139,9 +139,12 @@ internal sealed class PreviewModeRunner
     {
         // Uninstall UX intentionally stays minimal (workflow.md decision from
         // 2026-04-17). Preview emulates that: no wizard, no custom pages —
-        // just a single synthetic confirmation line to stdout followed by the
+        // just a single synthetic confirmation line to stdout (the uninstall page
+        // when WithUninstallDataChoice offers a choice) followed by the
         // simulated step pipeline.
-        _stdout.WriteLine("preview[uninstall]: simulating 'Remove this installation?' dialog (Yes)");
+        _stdout.WriteLine(_config.UninstallDataChoiceLabel is { } dataChoice
+            ? $"preview[uninstall]: simulating the uninstall page with '{dataChoice}' unchecked (Uninstall)"
+            : "preview[uninstall]: simulating 'Remove this installation?' dialog (Yes)");
 
         var steps = PreviewStepLists.Build(_config, InstallerMode.Uninstall);
         SimulatedStepExecutor executor;

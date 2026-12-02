@@ -56,13 +56,17 @@ internal sealed record FrozenConfig(
     IReadOnlyList<Migrations.InstallMigration>? Migrations = null,
     IReadOnlyList<string>? AppManagedRunValues = null,
     IReadOnlyList<ServiceSpec>? DeclaredServices = null,
-    string? ServicePasswordVariable = null)
+    string? ServicePasswordVariable = null,
+    string? UninstallDataChoiceLabel = null)
 {
     /// <summary>The environment variable a silent run reads a service account's password from.</summary>
     public const string DefaultServicePasswordVariable = "INSTELLA_SERVICE_PASSWORD";
 
     /// <summary><see cref="ServicePasswordVariable"/>, or <see cref="DefaultServicePasswordVariable"/>.</summary>
     public string ServicePasswordVariableOrDefault => ServicePasswordVariable ?? DefaultServicePasswordVariable;
+
+    /// <summary>Whether the app offers "also remove its data" at uninstall (<c>WithUninstallDataChoice</c>).</summary>
+    public bool OffersUninstallDataChoice => UninstallDataChoiceLabel is not null;
 
     /// <summary>The declared services whose account is <see cref="ServiceAccount.FromInstaller"/>, in declaration order.</summary>
     public IReadOnlyList<ServiceSpec> FromInstallerServices => Services.Where(s => s.Account.IsFromInstaller).ToArray();

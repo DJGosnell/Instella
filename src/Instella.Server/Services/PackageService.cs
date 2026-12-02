@@ -157,7 +157,7 @@ public class PackageService(AppDbContext db, ContentStorageService contentStorag
         var buildIds = await db.VersionBuilds.Where(b => b.Version.PackageId == id).Select(b => b.Id).ToListAsync(ct);
         var blobs = await _purger.PurgeBuildsAsync(buildIds, ct);
         await db.PackageVersions.Where(v => v.PackageId == id).ExecuteDeleteAsync(ct);
-        await db.Packages.Where(p => p.Id == id).ExecuteDeleteAsync(ct);   // keys and publisher keys cascade
+        await db.Packages.Where(p => p.Id == id).ExecuteDeleteAsync(ct);   // keys, publisher keys and tags cascade
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();
 

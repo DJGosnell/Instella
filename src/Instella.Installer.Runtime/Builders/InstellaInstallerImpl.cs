@@ -325,7 +325,7 @@ internal sealed class InstellaInstallerImpl : IInstellaInstaller
                 InstallerMode.Uninstall =>
                     await new UninstallModeRunner(_config, log, platform, fileSystem)
                     {
-                        Messages = messages, ProcessFinder = services.ProcessFinder, ServiceManager = services.ServiceManager,
+                        Messages = messages, HostFactory = services.HostFactory, ProcessFinder = services.ProcessFinder, ServiceManager = services.ServiceManager,
                         LogonRights = services.LogonRights, KnownFolders = services.KnownFolders, ProcessCloser = services.ProcessCloser, Programs = services.Programs,
                         MarkedForDeletionWait = services.ServiceDeletionWait ?? UninstallModeRunner.DefaultMarkedForDeletionWait,
                     }.RunAsync(dispatch, ct),
@@ -335,6 +335,7 @@ internal sealed class InstellaInstallerImpl : IInstellaInstaller
                     {
                         Elevation = elevation, Messages = messages, HttpHandler = services.HttpHandler,
                         StubDirectory = services.StubDirectory, ServiceManager = services.ServiceManager,
+                        HostFactory = services.HostFactory, KnownFolders = services.KnownFolders,
                     }.RunAsync(dispatch, ct),
                 InstallerMode.Cleanup =>
                     await new CleanupModeRunner(log).RunAsync(dispatch, args, ct),
@@ -484,6 +485,11 @@ internal sealed class InstellaInstallerImpl : IInstellaInstaller
               --allow-downgrade   Let this installer replace a newer installed version.
               --force             Install into a non-empty folder that holds no installation.
               --force-close       Close programs using the app's files without asking.
+              --remove-app-data   With --uninstall: also remove the app's data, when the app offers that choice
+                                  (kept by default).
+              --keep-external-files    With --uninstall: keep every file the app placed outside its folder.
+              --remove-external-files  With --uninstall: remove every such file, shared ones too
+                                  (default: remove the files not marked shared).
               --no-newer-check    Install this version without offering a newer one.
               --scope user|machine  Install for the current user (default) or all users (needs administrator).
               --log-level <name>  Trace|Debug|Info|Warn|Error|Critical.

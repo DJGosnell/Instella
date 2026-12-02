@@ -14,6 +14,7 @@ internal static class StepDisplayNames
     {
         [PrerequisitesStep.StepName] = "Checking prerequisites",
         ["extract-payload"] = "Copying files",
+        [ExternalFilesStep.StepName] = "Downloading files",
         ["create-shortcuts"] = "Creating shortcuts",
         ["register-file-associations"] = "Registering file types",
         ["add-to-path"] = "Adding to PATH",

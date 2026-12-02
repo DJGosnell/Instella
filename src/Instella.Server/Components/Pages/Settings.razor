@@ -160,6 +160,27 @@
 
 <div class="card">
     <div class="card-header">
+        <h2>Public Downloads</h2>
+    </div>
+    <div class="card-body">
+        @if (!string.IsNullOrEmpty(_indexError))
+        {
+            <div class="error">@_indexError</div>
+        }
+        <label class="checkbox-label">
+            <input type="checkbox" id="publicDownloadIndex" checked="@_publicDownloadIndex"
+                   @onchange="OnPublicDownloadIndexChanged" disabled="@_isSavingIndex" />
+            List every open-access package at <a href="/download" target="_blank" rel="noopener">/download</a>
+        </label>
+        <small class="form-hint">
+            Off by default; the index then answers 404. Each open-access package's own page,
+            /download/&lt;package id&gt;, is public either way.
+        </small>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
         <h2>Change Password</h2>
     </div>
     <div class="card-body">
@@ -762,6 +783,11 @@
     private bool _confirmMigration;
     private long _packageCount;
 
+    // Public download index
+    private bool _publicDownloadIndex;
+    private bool _isSavingIndex;
+    private string? _indexError;
+
     // Password settings
     private PasswordModel _passwordModel = new();
     private string? _passwordError;
@@ -825,6 +851,7 @@
             HasExistingSecret = !string.IsNullOrEmpty(_originalSettings.S3SecretKey)
         };
 
+        _publicDownloadIndex = _originalSettings.PublicDownloadIndex;
         _packageCount = await StorageSettingsService.GetPackageCountAsync();
 
         // Load security data
@@ -916,6 +943,28 @@
         finally
         {
             _isSavingStorage = false;
+        }
+    }
+
+    private async Task OnPublicDownloadIndexChanged(ChangeEventArgs e)
+    {
+        var enabled = e.Value is true;
+        _indexError = null;
+        _isSavingIndex = true;
+        try
+        {
+            if (await StorageSettingsService.SetPublicDownloadIndexAsync(enabled))
+                _publicDownloadIndex = enabled;
+            else
+                _indexError = "Save the storage settings first.";
+        }
+        catch (Exception ex)
+        {
+            _indexError = "Failed to save the setting: " + ex.Message;
+        }
+        finally
+        {
+            _isSavingIndex = false;
         }
     }
 

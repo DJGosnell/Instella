@@ -302,6 +302,11 @@ Most settings live in the database and are edited in the admin UI: storage provi
 (Settings), packages and their download access mode, publisher keys (Packages), API keys, and IP bans
 (Settings → Security). The settings below come from configuration.
 
+**Public download pages.** Every package whose download access is Open has a public page at
+`/download/{packageId}` (`?channel=` for another channel); private and unknown packages answer 404. The
+page at `/download` that lists every Open package is off by default and answers 404; turn it on in
+Settings → Public Downloads. These pages are plain HTML with one stylesheet and no scripts.
+
 **Where configuration is read from**, lowest precedence first:
 
 1. `appsettings.json` built into the image;

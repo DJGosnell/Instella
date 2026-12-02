@@ -1,0 +1,29 @@
+@inject IJSRuntime JS
+
+<div class="copyable-url">
+    <input class="form-control" readonly value="@Url" aria-label="@(Label ?? "URL")" />
+    <button type="button" class="btn-secondary" @onclick="CopyAsync">@(_copied ? "Copied" : "Copy")</button>
+</div>
+
+@code {
+    /// <summary>The URL to show and copy.</summary>
+    [Parameter, EditorRequired] public string Url { get; set; } = "";
+
+    /// <summary>Accessible name of the text box.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    private bool _copied;
+    private string? _shown;
+
+    protected override void OnParametersSet()
+    {
+        if (_shown != Url) _copied = false;
+        _shown = Url;
+    }
+
+    private async Task CopyAsync()
+    {
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", Url);
+        _copied = true;
+    }
+}

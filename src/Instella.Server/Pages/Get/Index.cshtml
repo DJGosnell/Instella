@@ -1,0 +1,82 @@
+@page "/get/{key}"
+@model Instella.Server.Pages.Get.IndexModel
+@* A download link's page (no sign-in; the link is the credential). No scripts. *@
+@{
+    ViewData["Title"] = Model.NeedsPassword ? "Password required" : "Downloads";
+}
+
+@if (Model.NeedsPassword)
+{
+    <h1>Password required</h1>
+    <p>This download link is protected by a password.</p>
+    @if (Model.Error is not null)
+    {
+        <p class="channel-note">@Model.Error</p>
+    }
+    <form method="post">
+        <p>
+            <label for="password">Password</label>
+            <input id="password" name="Password" type="password" autocomplete="current-password" required autofocus />
+            <button type="submit">Unlock</button>
+        </p>
+    </form>
+}
+else
+{
+    var listing = Model.Listing!;
+    var full = listing.DisplayMode == Instella.Server.Data.Entities.DownloadLinkDisplayMode.FullHistory;
+    <h1>Downloads</h1>
+    @if (listing.Channel != ChannelNames.Stable)
+    {
+        <p class="channel-note">Showing the <strong>@listing.Channel</strong> channel.</p>
+    }
+    @if (listing.Packages.All(p => p.Versions.Count == 0))
+    {
+        <p>Nothing is available from this link yet.</p>
+    }
+    else
+    {
+        @foreach (var package in listing.Packages.Where(p => p.Versions.Count > 0))
+        {
+            var latest = package.Versions[0];
+            <section class="latest">
+                <h2>@package.DisplayName</h2>
+                @if (!string.IsNullOrWhiteSpace(package.Description))
+                {
+                    <p class="description">@package.Description</p>
+                }
+                @foreach (var version in full ? package.Versions.Take(1) : package.Versions)
+                {
+                    <h3>Version @version.Version <small>released @version.ReleasedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</small></h3>
+                    <partial name="_InstallerLinks" model="version.Installers" />
+                    @if (!string.IsNullOrWhiteSpace(version.Changelog))
+                    {
+                        <div class="changelog">@version.Changelog</div>
+                    }
+                }
+                @if (full && package.Versions.Count > 1)
+                {
+                    <details class="older">
+                        <summary>Older versions (@(package.Versions.Count - 1))</summary>
+                        @foreach (var version in package.Versions.Skip(1))
+                        {
+                            <section>
+                                <h3>@version.Version <small>@version.ReleasedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</small></h3>
+                                <partial name="_InstallerLinks" model="version.Installers" />
+                                @if (!string.IsNullOrWhiteSpace(version.Changelog))
+                                {
+                                    <div class="changelog">@version.Changelog</div>
+                                }
+                            </section>
+                        }
+                    </details>
+                }
+            </section>
+        }
+
+        <p class="hint">
+            The <strong>online installer</strong> is small and downloads the app while it installs. The
+            <strong>offline installer</strong> contains everything and works without an internet connection.
+        </p>
+    }
+}

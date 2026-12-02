@@ -201,3 +201,30 @@ static Instella.Core.Manifest.ServiceDeclaration.operator !=(Instella.Core.Manif
 static Instella.Core.Manifest.ServiceDeclaration.operator ==(Instella.Core.Manifest.ServiceDeclaration? left, Instella.Core.Manifest.ServiceDeclaration? right) -> bool
 Instella.Core.Installation.InstellaExitCode.UpdateServiceFailed = 26 -> Instella.Core.Installation.InstellaExitCode
 Instella.Core.Installation.InstellaExitCode.UninstallServiceFailed = 33 -> Instella.Core.Installation.InstellaExitCode
+Instella.Core.Installation.InstalledManifest.ExternalFiles.get -> System.Collections.Generic.IReadOnlyList<Instella.Core.Installation.ManifestExternalFile!>?
+Instella.Core.Installation.InstalledManifest.ExternalFiles.init -> void
+Instella.Core.Installation.ManifestExternalFile
+Instella.Core.Installation.ManifestExternalFile.<Clone>$() -> Instella.Core.Installation.ManifestExternalFile!
+Instella.Core.Installation.ManifestExternalFile.Deconstruct(out string! Name, out string! Folder, out string! Path, out string! Sha256, out long Size, out bool Shared) -> void
+Instella.Core.Installation.ManifestExternalFile.Equals(Instella.Core.Installation.ManifestExternalFile? other) -> bool
+Instella.Core.Installation.ManifestExternalFile.Name.get -> string!
+Instella.Core.Installation.ManifestExternalFile.Name.init -> void
+Instella.Core.Installation.ManifestExternalFile.Folder.get -> string!
+Instella.Core.Installation.ManifestExternalFile.Folder.init -> void
+Instella.Core.Installation.ManifestExternalFile.Path.get -> string!
+Instella.Core.Installation.ManifestExternalFile.Path.init -> void
+Instella.Core.Installation.ManifestExternalFile.Sha256.get -> string!
+Instella.Core.Installation.ManifestExternalFile.Sha256.init -> void
+Instella.Core.Installation.ManifestExternalFile.Size.get -> long
+Instella.Core.Installation.ManifestExternalFile.Size.init -> void
+Instella.Core.Installation.ManifestExternalFile.Shared.get -> bool
+Instella.Core.Installation.ManifestExternalFile.Shared.init -> void
+Instella.Core.Installation.ManifestExternalFile.ManifestExternalFile(string! Name, string! Folder, string! Path, string! Sha256, long Size, bool Shared) -> void
+const Instella.Core.Installation.ManifestExternalFile.LocalAppData = "LocalAppData" -> string!
+const Instella.Core.Installation.ManifestExternalFile.ProgramData = "ProgramData" -> string!
+const Instella.Core.Installation.ManifestExternalFile.RoamingAppData = "RoamingAppData" -> string!
+override Instella.Core.Installation.ManifestExternalFile.Equals(object? obj) -> bool
+override Instella.Core.Installation.ManifestExternalFile.GetHashCode() -> int
+override Instella.Core.Installation.ManifestExternalFile.ToString() -> string!
+static Instella.Core.Installation.ManifestExternalFile.operator !=(Instella.Core.Installation.ManifestExternalFile? left, Instella.Core.Installation.ManifestExternalFile? right) -> bool
+static Instella.Core.Installation.ManifestExternalFile.operator ==(Instella.Core.Installation.ManifestExternalFile? left, Instella.Core.Installation.ManifestExternalFile? right) -> bool

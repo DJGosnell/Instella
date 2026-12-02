@@ -1,0 +1,322 @@
+@using Instella.Server.Services
+@using Instella.Server.Data.Entities
+@inject DownloadLinkService LinkService
+@inject PackageTagService TagService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<div class="link-pane">
+    @if (_link is null)
+    {
+        <p>Link not found.</p>
+    }
+    else
+    {
+        <h3>
+            @_link.Name
+            <span class="status @_status.ToLowerInvariant()">@_status</span>
+        </h3>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="error">@_error</div>
+        }
+
+        <section class="pane-section">
+            <h4>URL</h4>
+            @if (_link.IsRevoked)
+            {
+                <p>This link is revoked: its URL, alias and installer URLs no longer work.</p>
+            }
+            else
+            {
+                <label>Link URL</label>
+                <CopyableUrl Url="@_keyUrl" Label="Link URL" />
+                @if (_link.Alias is not null)
+                {
+                    <label>Alias URL</label>
+                    <CopyableUrl Url="@LinkUi.AbsoluteUrl(Navigation.BaseUri, _link.Alias)" Label="Alias URL" />
+                }
+
+                @if (_newKeyUrl is not null)
+                {
+                    <div class="new-key-banner">
+                        <strong>The key was regenerated.</strong> The old URL no longer works. The new URL:
+                        <CopyableUrl Url="@_newKeyUrl" Label="New link URL" />
+                    </div>
+                }
+
+                @if (_confirm == "regenerate")
+                {
+                    <div class="confirm-panel">
+                        <p>
+                            Regenerating replaces the key. The current URL and every installer URL copied from it
+                            stop working immediately; there is no grace period. Visitors who unlocked a password must enter it again.
+                            @if (_link.Alias is not null)
+                            {
+                                <text> The alias keeps working.</text>
+                            }
+                        </p>
+                        <p><code>@_keyUrl</code></p>
+                        <button type="button" class="btn-danger" @onclick="HandleRegenerate">Regenerate key</button>
+                        <button type="button" class="btn-secondary" @onclick="CancelConfirm">Cancel</button>
+                    </div>
+                }
+                else
+                {
+                    <button type="button" class="btn-secondary" @onclick='() => Confirm("regenerate")'>Regenerate key…</button>
+                }
+            }
+        </section>
+
+        @if (!_link.IsRevoked)
+        {
+            <section class="pane-section">
+                <h4>Settings</h4>
+                <div class="form-group">
+                    <label for="link-name">Name</label>
+                    <input id="link-name" class="form-control" @bind="_name" />
+                    <small>For admins only; not shown on the page.</small>
+                </div>
+                <div class="form-group">
+                    <label for="link-tags">Tags</label>
+                    <input id="link-tags" class="form-control" list="link-known-tags" @bind="_tags" />
+                    <datalist id="link-known-tags">
+                        @foreach (var tag in _knownTags)
+                        {
+                            <option value="@tag"></option>
+                        }
+                    </datalist>
+                    <small>Separate tags with commas. The link serves every package with any of them.</small>
+                </div>
+                <div class="form-group">
+                    <label for="link-channel">Channel</label>
+                    <input id="link-channel" class="form-control" @bind="_channel" />
+                </div>
+                <div class="form-group">
+                    <label for="link-mode">Shows</label>
+                    <select id="link-mode" class="form-control" @bind="_mode">
+                        <option value="@DownloadLinkDisplayMode.LatestOnly">Latest only: the newest installer per platform</option>
+                        <option value="@DownloadLinkDisplayMode.FullHistory">Full history: also older versions</option>
+                    </select>
+                </div>
+                <button type="button" class="btn-primary" @onclick="HandleSave">Save</button>
+            </section>
+
+            <section class="pane-section">
+                <h4>Alias</h4>
+                <small>
+                    A readable second address, /get/{alias}. Renaming or removing it ends the old alias at once; it is
+                    not forwarded.
+                </small>
+                <div class="inline-form">
+                    <input id="link-alias" class="form-control" placeholder="e.g. partner-a" @bind="_alias" />
+                    <button type="button" class="btn-secondary" @onclick="HandleSetAlias">@(_link.Alias is null ? "Set alias" : "Rename")</button>
+                    @if (_link.Alias is not null)
+                    {
+                        <button type="button" class="btn-secondary" @onclick="HandleRemoveAlias">Remove alias</button>
+                    }
+                </div>
+            </section>
+
+            <section class="pane-section">
+                <h4>Expiry</h4>
+                <p>@(_link.ExpiresAt is { } expires ? $"Expires {expires:g} UTC." : "Never expires.")</p>
+                <div class="inline-form">
+                    <input id="link-expiry" type="date" class="form-control" @bind="_expiryDate" />
+                    <button type="button" class="btn-secondary" @onclick="HandleSetExpiry">Set expiry</button>
+                    @if (_link.ExpiresAt is not null)
+                    {
+                        <button type="button" class="btn-secondary" @onclick="HandleClearExpiry">Never expire</button>
+                    }
+                </div>
+            </section>
+
+            <section class="pane-section">
+                <h4>Password</h4>
+                <p>@(DownloadLinkService.HasPassword(_link) ? "The page asks for a password." : "No password.")</p>
+                <small>Setting, changing or removing the password makes visitors who unlocked the page enter it again.</small>
+                <div class="inline-form">
+                    <input id="link-password" type="password" class="form-control" autocomplete="new-password" @bind="_password" />
+                    <button type="button" class="btn-secondary" @onclick="HandleSetPassword">
+                        @(DownloadLinkService.HasPassword(_link) ? "Change password" : "Set password")
+                    </button>
+                    @if (DownloadLinkService.HasPassword(_link))
+                    {
+                        <button type="button" class="btn-secondary" @onclick="HandleClearPassword">Remove password</button>
+                    }
+                </div>
+            </section>
+        }
+
+        <section class="pane-section">
+            <h4>Packages served</h4>
+            @if (_packages.Count == 0)
+            {
+                <p>No package has any of this link's tags; the page shows nothing to download.</p>
+            }
+            else
+            {
+                <table class="data-table matched-packages">
+                    <thead><tr><th>Package</th><th>Download access</th><th>Updates after installing from this link</th></tr></thead>
+                    <tbody>
+                        @foreach (var package in _packages)
+                        {
+                            <tr>
+                                <td>@package.DisplayName <small>@package.PackageId</small></td>
+                                <td>@package.Access</td>
+                                <td class="@(package.UpdateWarning == LinkUpdateWarning.None ? "" : "warning-text")">@LinkUi.UpdateWarningText(package.UpdateWarning)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+
+        @if (!_link.IsRevoked)
+        {
+            <section class="pane-section">
+                <h4>Revoke</h4>
+                @if (_confirm == "revoke")
+                {
+                    <div class="confirm-panel">
+                        <p>Revoking ends this link for good: its URL, alias and installer URLs stop working. This cannot be undone.</p>
+                        <button type="button" class="btn-danger" @onclick="HandleRevoke">Revoke</button>
+                        <button type="button" class="btn-secondary" @onclick="CancelConfirm">Cancel</button>
+                    </div>
+                }
+                else
+                {
+                    <button type="button" class="btn-danger" @onclick='() => Confirm("revoke")'>Revoke…</button>
+                }
+            </section>
+        }
+    }
+</div>
+
+@code {
+    /// <summary>The link shown (<see cref="DownloadLink.Id"/>).</summary>
+    [Parameter, EditorRequired] public long LinkId { get; set; }
+
+    /// <summary>Raised after the link was changed, so the page can refresh its list.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private long? _loadedId;
+    private DownloadLink? _link;
+    private string _status = "";
+    private string _keyUrl = "";
+    private string? _newKeyUrl;
+    private string? _confirm;
+    private string? _error;
+    private List<DownloadLinkPackage> _packages = [];
+    private List<string> _knownTags = [];
+
+    private string? _name;
+    private string? _tags;
+    private string? _channel;
+    private DownloadLinkDisplayMode _mode;
+    private string? _alias;
+    private DateTime? _expiryDate;
+    private string? _password;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedId == LinkId) return;
+        _loadedId = LinkId;
+        _newKeyUrl = null;
+        _confirm = null;
+        _error = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _link = await LinkService.GetAsync(LinkId);
+        _knownTags = await TagService.GetAllTagNamesAsync();
+        if (_link is null) return;
+        _status = LinkUi.Status(_link, DateTime.UtcNow);
+        _keyUrl = LinkUi.AbsoluteUrl(Navigation.BaseUri, LinkService.GetKey(_link));
+        _packages = await LinkService.GetMatchedPackagesAsync(_link.Id);
+        _name = _link.Name;
+        _tags = string.Join(", ", _link.Tags.Select(t => t.Name).Order(StringComparer.Ordinal));
+        _channel = _link.Channel;
+        _mode = _link.DisplayMode;
+        _alias = _link.Alias;
+        _expiryDate = _link.ExpiresAt?.ToLocalTime().Date;
+        _password = null;
+    }
+
+    private void Confirm(string action)
+    {
+        _error = null;
+        _confirm = action;
+    }
+
+    private void CancelConfirm() => _confirm = null;
+
+    /// <summary>Runs an admin action, shows its error, reloads the link and tells the page.</summary>
+    private async Task RunAsync(Func<Task> action)
+    {
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _error = LinkUi.ErrorText(ex);
+            return;
+        }
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+
+    private Task HandleSave() => RunAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(_name)) throw new ArgumentException("Give the link a name");
+        var tags = LinkUi.ParseTags(_tags);
+        if (tags.Count == 0) throw new ArgumentException("Give the link at least one tag");
+        await LinkService.UpdateAsync(LinkId, _name, tags, _channel ?? "", _mode);
+    });
+
+    private Task HandleSetAlias() => RunAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(_alias)) throw new ArgumentException("Type an alias, or use Remove alias");
+        await LinkService.SetAliasAsync(LinkId, _alias, await UserNameAsync());
+    });
+
+    private Task HandleRemoveAlias() => RunAsync(async () => await LinkService.SetAliasAsync(LinkId, null, await UserNameAsync()));
+
+    private Task HandleSetExpiry() => RunAsync(async () =>
+    {
+        var expires = _expiryDate?.ToUniversalTime();
+        if (expires is null || expires <= DateTime.UtcNow) throw new ArgumentException("Pick a date in the future");
+        await LinkService.SetExpiryAsync(LinkId, expires);
+    });
+
+    private Task HandleClearExpiry() => RunAsync(() => LinkService.SetExpiryAsync(LinkId, null));
+
+    private Task HandleSetPassword() => RunAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(_password)) throw new ArgumentException("Type a password, or use Remove password");
+        await LinkService.SetPasswordAsync(LinkId, _password);
+    });
+
+    private Task HandleClearPassword() => RunAsync(() => LinkService.SetPasswordAsync(LinkId, null));
+
+    private Task HandleRevoke() => RunAsync(async () =>
+    {
+        _confirm = null;
+        await LinkService.RevokeAsync(LinkId, await UserNameAsync());
+    });
+
+    private Task HandleRegenerate() => RunAsync(async () =>
+    {
+        _confirm = null;
+        var key = await LinkService.RegenerateKeyAsync(LinkId, await UserNameAsync());
+        _newKeyUrl = key is null ? null : LinkUi.AbsoluteUrl(Navigation.BaseUri, key);
+    });
+
+    private async Task<string?> UserNameAsync() =>
+        (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User.Identity?.Name;
+}

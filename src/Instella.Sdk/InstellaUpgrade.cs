@@ -38,7 +38,10 @@ public static class InstellaUpgrade
     /// </summary>
     /// <param name="args">The program's command-line arguments.</param>
     /// <param name="upgrade">Upgrades the app's data. Throw to fail, or <see cref="AppUpgradeRefusedException"/> to refuse.</param>
-    /// <param name="uninstall">Cleans up before an uninstall; null means there is nothing to do (exit 0).</param>
+    /// <param name="uninstall">
+    /// Cleans up before an uninstall; null means there is nothing to do (exit 0). Remove the app's own data
+    /// (outside the install folder) only when <see cref="AppUpgradeContext.RemoveAppData"/> is true.
+    /// </param>
     public static async Task<int> RunAsync(
         string[] args,
         Func<AppUpgradeContext, IAppUpgradeProgress, CancellationToken, Task> upgrade,
@@ -96,6 +99,9 @@ public static class InstellaUpgrade
             await error.FlushAsync(cancellationToken);
             return AppUpgradeContract.ExitNotUnderstood;
         }
+        // The uninstall data choice travels in the environment, not the arguments (contract 1 is unchanged).
+        if (context.Mode == AppUpgradeMode.Uninstall)
+            context = context.WithRemoveAppData(Environment.GetEnvironmentVariable(AppUpgradeContext.RemoveAppDataVariable) == "1");
 
         try
         {

@@ -1,0 +1,232 @@
+@page "/links"
+@using Instella.Core.Wire
+@using Instella.Server.Services
+@using Instella.Server.Data.Entities
+@inject DownloadLinkService LinkService
+@inject PackageTagService TagService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Links - Instella Server</PageTitle>
+
+<h1>Download links</h1>
+<p class="intro">
+    A download link is a shareable page, /get/{key}, listing the installers of every package that has one of the
+    link's tags, whatever the package's download access. Anyone with the URL can download: add a password or an
+    expiry to limit it, and regenerate the key or revoke the link to end it.
+</p>
+
+<div class="card">
+    <div class="card-header"><h2>Create a link</h2></div>
+    <div class="card-body">
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="error">@_error</div>
+        }
+        <div class="form-row">
+            <div class="form-group">
+                <label for="new-link-name">Name</label>
+                <input id="new-link-name" class="form-control" placeholder="e.g. Partner A" @bind="_name" />
+            </div>
+            <div class="form-group">
+                <label for="new-link-tags">Tags</label>
+                <input id="new-link-tags" class="form-control" list="new-link-known-tags" placeholder="e.g. partner-a" @bind="_tags" />
+                <datalist id="new-link-known-tags">
+                    @foreach (var tag in _knownTags)
+                    {
+                        <option value="@tag"></option>
+                    }
+                </datalist>
+            </div>
+            <div class="form-group">
+                <label for="new-link-channel">Channel</label>
+                <input id="new-link-channel" class="form-control" @bind="_channel" />
+            </div>
+            <div class="form-group">
+                <label for="new-link-mode">Shows</label>
+                <select id="new-link-mode" class="form-control" @bind="_mode">
+                    <option value="@DownloadLinkDisplayMode.LatestOnly">Latest only</option>
+                    <option value="@DownloadLinkDisplayMode.FullHistory">Full history</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="new-link-alias">Alias (optional)</label>
+                <input id="new-link-alias" class="form-control" placeholder="e.g. partner-a" @bind="_alias" />
+            </div>
+            <div class="form-group">
+                <label for="new-link-password">Password (optional)</label>
+                <input id="new-link-password" type="password" class="form-control" autocomplete="new-password" @bind="_password" />
+            </div>
+            <div class="form-group">
+                <label for="new-link-expiry">Expires (optional)</label>
+                <input id="new-link-expiry" type="date" class="form-control" @bind="_expiryDate" />
+            </div>
+            <div class="form-group button-group">
+                <button type="button" class="btn-primary" @onclick="HandleCreate">Create link</button>
+            </div>
+        </div>
+        <small>
+            Tags: separate with commas. @(_knownTags.Count == 0
+                ? "No package has a tag yet: add tags in the package pane (Packages)."
+                : "Tags in use: " + string.Join(", ", _knownTags) + ".")
+        </small>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2>Links</h2></div>
+    <div class="card-body">
+        @if (_links is null)
+        {
+            <p>Loading...</p>
+        }
+        else if (_links.Count == 0)
+        {
+            <p class="empty-message">No download links yet.</p>
+        }
+        else
+        {
+            <table class="data-table links-table">
+                <thead>
+                    <tr><th>Name</th><th>Alias</th><th>Tags</th><th>Channel</th><th>Shows</th><th>Password</th><th>Expires</th><th>Status</th><th></th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var link in _links)
+                    {
+                        var status = LinkUi.Status(link, DateTime.UtcNow);
+                        <tr class="@(link.Id == _selectedId ? "selected" : "") @(status == "Active" ? "" : "inactive")">
+                            <td>@link.Name</td>
+                            <td>@(link.Alias ?? "-")</td>
+                            <td>@string.Join(", ", link.Tags.Select(t => t.Name).Order(StringComparer.Ordinal))</td>
+                            <td>@link.Channel</td>
+                            <td>@(link.DisplayMode == DownloadLinkDisplayMode.FullHistory ? "Full history" : "Latest only")</td>
+                            <td>@(DownloadLinkService.HasPassword(link) ? "yes" : "no")</td>
+                            <td>@(link.ExpiresAt?.ToString("g") ?? "never")</td>
+                            <td><span class="status @status.ToLowerInvariant()">@status</span></td>
+                            <td><button type="button" class="btn-small btn-secondary" @onclick="() => _selectedId = link.Id">Open</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@if (_selectedId is { } selected)
+{
+    <div class="card">
+        <div class="card-body">
+            <DownloadLinkProperties LinkId="@selected" OnChanged="LoadAsync" />
+        </div>
+    </div>
+}
+
+<style>
+    h1 { margin-bottom: 10px; }
+    .intro { color: #555; max-width: 900px; }
+    .card {
+        background: #fff;
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        margin-bottom: 20px;
+    }
+    .card-header { padding: 15px 20px; border-bottom: 1px solid #eee; }
+    .card-header h2 { margin: 0; font-size: 16px; }
+    .card-body { padding: 20px; }
+    .form-row { display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+    .form-row .form-group { flex: 1; min-width: 150px; }
+    .form-group label { display: block; margin-bottom: 5px; font-weight: 600; }
+    .form-group { margin-bottom: 10px; }
+    .form-control {
+        width: 100%;
+        padding: 8px;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        box-sizing: border-box;
+    }
+    .button-group { flex: 0 !important; min-width: 0 !important; }
+    .btn-primary, .btn-secondary, .btn-danger { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+    .btn-primary { background: #0078d4; color: #fff; }
+    .btn-secondary { background: #eee; color: #333; }
+    .btn-danger { background: #d32f2f; color: #fff; }
+    .btn-small { padding: 4px 8px; font-size: 12px; }
+    small { display: block; color: #666; margin-top: 3px; font-size: 12px; }
+    .data-table { width: 100%; border-collapse: collapse; }
+    .data-table th, .data-table td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; vertical-align: top; }
+    .data-table th { font-weight: 600; }
+    .links-table tr.selected { background: #eef5fc; }
+    .links-table tr.inactive { opacity: 0.6; }
+    .status { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; color: #fff; vertical-align: middle; }
+    .status.active { background: #4caf50; }
+    .status.expired { background: #ff9800; }
+    .status.revoked { background: #f44336; }
+    .error { background: #fee; color: #c00; padding: 10px; border-radius: 4px; margin-bottom: 15px; }
+    .empty-message { color: #888; }
+    .warning-text { color: #e65100; }
+    .link-pane h3 { margin-top: 0; }
+    .pane-section { margin-top: 20px; padding-top: 15px; border-top: 1px solid #eee; max-width: 900px; }
+    .pane-section h4 { margin-top: 0; }
+    .pane-section > label { display: block; font-weight: 600; margin: 8px 0 4px; }
+    .inline-form, .copyable-url { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+    .copyable-url input { font-family: monospace; }
+    .confirm-panel { background: #fff8e1; border: 1px solid #ffb300; border-radius: 4px; padding: 12px; margin: 10px 0; }
+    .confirm-panel p { margin-top: 0; word-break: break-all; }
+    .new-key-banner { background: #e8f5e9; border: 1px solid #4caf50; border-radius: 4px; padding: 12px; margin: 10px 0; }
+</style>
+
+@code {
+    private List<DownloadLink>? _links;
+    private List<string> _knownTags = [];
+    private long? _selectedId;
+    private string? _error;
+
+    private string? _name;
+    private string? _tags;
+    private string _channel = ChannelNames.Stable;
+    private DownloadLinkDisplayMode _mode = DownloadLinkDisplayMode.LatestOnly;
+    private string? _alias;
+    private string? _password;
+    private DateTime? _expiryDate;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _links = await LinkService.ListAsync();
+        _knownTags = await TagService.GetAllTagNamesAsync();
+    }
+
+    private async Task HandleCreate()
+    {
+        _error = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_name)) throw new ArgumentException("Give the link a name");
+            var tags = LinkUi.ParseTags(_tags);
+            if (tags.Count == 0) throw new ArgumentException("Give the link at least one tag");
+            var expires = _expiryDate?.ToUniversalTime();
+            if (expires is not null && expires <= DateTime.UtcNow) throw new ArgumentException("Pick an expiry date in the future");
+            var actor = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User.Identity?.Name;
+            var (link, _) = await LinkService.CreateAsync(new DownloadLinkOptions(
+                _name,
+                tags,
+                _channel,
+                _mode,
+                string.IsNullOrWhiteSpace(_alias) ? null : _alias,
+                string.IsNullOrEmpty(_password) ? null : _password,
+                expires), actor);
+            _name = _tags = _alias = _password = null;
+            _expiryDate = null;
+            _channel = ChannelNames.Stable;
+            _mode = DownloadLinkDisplayMode.LatestOnly;
+            _selectedId = link.Id;
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _error = LinkUi.ErrorText(ex);
+        }
+    }
+}

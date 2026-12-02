@@ -19,6 +19,7 @@ public sealed class AdminPageAuthorizationTests
     [TestCase("/")]
     [TestCase("/packages")]
     [TestCase("/api-keys")]
+    [TestCase("/links")]
     [TestCase("/settings")]
     [TestCase("/docs")]
     public async Task AdminPage_Anonymous_RedirectsToLogin(string page)

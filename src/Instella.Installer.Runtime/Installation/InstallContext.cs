@@ -127,6 +127,18 @@ public sealed class InstallContext
     /// <summary>Install migrations: the seams they reach the machine through, and what they did in this run.</summary>
     internal Migrations.MigrationRuntime Migrations { get; set; } = new();
 
+    /// <summary>Fetches external files (<c>instella-external.json</c>); null uses plain HTTP.</summary>
+    internal ExternalFiles.IExternalFileDownloader? ExternalDownloader { get; set; }
+
+    /// <summary>How long an external-file download may receive nothing before it fails.</summary>
+    internal TimeSpan ExternalStallTimeout { get; set; } = ExternalFiles.ExternalFileDownload.DefaultStallTimeout;
+
+    /// <summary>
+    /// The external files the installed manifest records, set by <c>external-files</c> (the declared
+    /// entries); null when that step did not run, so the previous record is kept.
+    /// </summary>
+    internal List<ManifestExternalFile>? ExternalFilesRecord { get; set; }
+
     /// <summary>Best-effort clean-ups (migration undo copies) the executor runs once the work before them is final: after success, or after a failure past a point of no return.</summary>
     internal List<Func<System.Threading.Tasks.Task>> CompletionActions { get; } = new();
 
