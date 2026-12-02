@@ -26,6 +26,12 @@ public class ServerSettings
     /// </summary>
     public bool S3AllowInsecureEndpoint { get; set; }
 
+    /// <summary>
+    /// Whether the public <c>/download</c> index lists every open-access package. Off by
+    /// default: package pages stay reachable by their own address either way.
+    /// </summary>
+    public bool PublicDownloadIndex { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

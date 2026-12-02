@@ -20,6 +20,12 @@ public sealed record DownloadPageVersion(string Version, DateTime ReleasedAt, st
 /// <summary>One installer link. <see cref="Url"/> is site-relative.</summary>
 public sealed record DownloadPageInstaller(string Os, string Arch, string Kind, string FileName, long Size, string Url);
 
+/// <summary>One package on the public download index.</summary>
+/// <param name="PackageId">Package id; its page is <c>/download/{PackageId}</c>.</param>
+/// <param name="DisplayName">Package display name.</param>
+/// <param name="Description">Package description.</param>
+public sealed record DownloadIndexEntry(string PackageId, string DisplayName, string Description);
+
 /// <summary>
 /// Builds the public download page (<c>/download/{packageId}</c>). Only packages with open
 /// download access have one: a private package's page is indistinguishable from an unknown
@@ -28,6 +34,21 @@ public sealed record DownloadPageInstaller(string Os, string Arch, string Kind, 
 /// </summary>
 public sealed class DownloadPageService(AppDbContext db)
 {
+    /// <summary>
+    /// The public download index (<c>/download</c>): every open-access package by display name,
+    /// or null when the index is off (<see cref="ServerSettings.PublicDownloadIndex"/>, default off).
+    /// </summary>
+    public async Task<IReadOnlyList<DownloadIndexEntry>?> GetIndexAsync(CancellationToken ct = default)
+    {
+        if (!await db.ServerSettings.AnyAsync(s => s.PublicDownloadIndex, ct)) return null;
+        var packages = await db.Packages.AsNoTracking()
+            .Where(p => p.DownloadAccessMode == DownloadAccessMode.Open)
+            .Select(p => new DownloadIndexEntry(p.PackageId, p.DisplayName, p.Description))
+            .ToListAsync(ct);
+        return packages.OrderBy(p => p.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(p => p.PackageId, StringComparer.Ordinal).ToList();
+    }
+
     /// <summary>
     /// The page model, or null when there is no public page for <paramref name="packageId"/> on
     /// <paramref name="channel"/>: an invalid channel name, or one the package does not have,

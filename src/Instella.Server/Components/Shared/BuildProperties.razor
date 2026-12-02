@@ -169,7 +169,7 @@
         <div class="info-group">
             <label>@(installer.Kind == Instella.Core.Wire.InstallerKinds.Online ? "Online installer" : "Offline installer")</label>
             <div class="info-value">
-                <a href="@Instella.Server.Api.SiteLinks.Installer(Package.PackageId, Version.VersionString, Build.OS, Build.Architecture, installer.Kind)"
+                <a href="@Instella.Server.Api.SiteLinks.AdminInstaller(installer.Id)"
                    target="_blank">@installer.FileName</a> (@FormatSize(installer.Size), @installer.DownloadCount downloads)
             </div>
         </div>
@@ -191,10 +191,10 @@
     </div>
 
     <div class="button-group">
-        <a href="@GetDownloadUrl()" class="btn-secondary" target="_blank">Download ZIP</a>
+        <a href="@Instella.Server.Api.SiteLinks.AdminBuild(Build.Id)" class="btn-secondary" target="_blank">Download ZIP</a>
         @if (_patchInfo != null)
         {
-            <a href="@GetPatchDownloadUrl()" class="btn-secondary" target="_blank">Download Patch</a>
+            <a href="@Instella.Server.Api.SiteLinks.AdminPatch(_patchInfo.Id)" class="btn-secondary" target="_blank">Download Patch</a>
         }
         <button type="button" class="btn-danger" @onclick="HandleDelete">Delete</button>
     </div>
@@ -405,19 +405,6 @@
         {
             _error = "Failed to delete: " + ex.Message;
         }
-    }
-
-    private string GetDownloadUrl()
-    {
-        return Instella.Server.Api.SiteLinks.DownloadBuild(Package.PackageId, Version.VersionString, Build.OS, Build.Architecture);
-    }
-
-    private string GetPatchDownloadUrl()
-    {
-        if (_patchInfo == null) return "";
-        var fromBuild = Db.VersionBuilds.Include(b => b.Version).FirstOrDefault(b => b.Id == _patchInfo.FromBuildId);
-        if (fromBuild == null) return "";
-        return Instella.Server.Api.SiteLinks.Patch(Package.PackageId, fromBuild.Version.VersionString, Version.VersionString, Build.OS, Build.Architecture);
     }
 
     private string FormatPercent()

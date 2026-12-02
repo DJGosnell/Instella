@@ -42,6 +42,7 @@ public sealed class ReleaseApprovalUiTests
         _ctx.Services.AddSingleton(fixture.ReleaseApprovals);
         _ctx.Services.AddSingleton<AppDbContext>(fixture.Db);
         _ctx.Services.AddSingleton(new DownloadTokenService(fixture.Db, new MemoryCache(new MemoryCacheOptions())));
+        _ctx.Services.AddSingleton(new PackageTagService(fixture.Db));
     }
 
     private async Task<IRenderedComponent<BuildProperties>> RenderBuildAsync(VersionBuild uploaded, Action? onChanged = null, Action? onDelete = null)

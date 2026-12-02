@@ -1,0 +1,27 @@
+@page "/download"
+@model IndexModel
+@* Public download index: every open-access package, only while the admin setting is on. *@
+@{
+    ViewData["Title"] = "Downloads";
+}
+
+<h1>Downloads</h1>
+@if (Model.Packages.Count == 0)
+{
+    <p>No packages are available.</p>
+}
+else
+{
+    <ul class="package-list">
+        @foreach (var package in Model.Packages)
+        {
+            <li>
+                <a href="/download/@Uri.EscapeDataString(package.PackageId)">@package.DisplayName</a>
+                @if (!string.IsNullOrWhiteSpace(package.Description))
+                {
+                    <p class="description">@package.Description</p>
+                }
+            </li>
+        }
+    </ul>
+}

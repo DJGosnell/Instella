@@ -21,5 +21,14 @@ public static class SiteLinks
     public static string Installer(string packageId, string version, TargetOS os, Architecture arch, string kind) =>
         $"/{ApiRoutes.Prefix}/installer/{E(packageId)}/{E(version)}/{PlatformMapping.ToWire(os)}/{PlatformMapping.ToWire(arch)}/{E(kind)}";
 
+    /// <summary>Admin-only download of one installer by row id (any access mode or build state, not counted).</summary>
+    public static string AdminInstaller(long installerId) => $"/{AdminFilesController.Route}/installer/{installerId}";
+
+    /// <summary>Admin-only full-build ZIP by build id (any access mode or build state, not counted).</summary>
+    public static string AdminBuild(long buildId) => $"/{AdminFilesController.Route}/build/{buildId}";
+
+    /// <summary>Admin-only patch archive by patch id (any access mode or build state, not counted).</summary>
+    public static string AdminPatch(long patchId) => $"/{AdminFilesController.Route}/patch/{patchId}";
+
     private static string E(string segment) => Uri.EscapeDataString(segment);
 }

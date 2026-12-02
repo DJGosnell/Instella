@@ -43,6 +43,8 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connect
 // ---- UI and API ------------------------------------------------------------------------------
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+// Public pages (Pages/): plain Razor Pages with no scripts, beside the Blazor admin UI.
+builder.Services.AddRazorPages();
 builder.Services.AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.TypeInfoResolverChain.Insert(0, Instella.Core.Wire.WireJsonContext.Default));
 builder.Services.AddProblemDetails();
@@ -95,6 +97,7 @@ builder.Services.AddRateLimiter(o =>
     PerClient(DownloadRateLimit.Policy, builder.Configuration.GetValue("Downloads:PermitsPerMinute", 600));
     PerClient(ApiRateLimit.Policy, builder.Configuration.GetValue("Api:PermitsPerMinute", 300));
     PerClient(AuthRateLimit.Policy, builder.Configuration.GetValue("Auth:PermitsPerMinute", 20));
+    PerClient(LinkRateLimit.Policy, builder.Configuration.GetValue("Links:PermitsPerMinute", 60));
 });
 
 // ---- Storage and services -------------------------------------------------------------------
@@ -105,6 +108,8 @@ builder.Services.Configure<UploadLimits>(builder.Configuration.GetSection("Uploa
 
 builder.Services.AddScoped<PackageService>();
 builder.Services.AddScoped<DownloadPageService>();
+builder.Services.AddScoped<PackageTagService>();
+builder.Services.AddScoped<DownloadLinkService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<DownloadAccess>();
 builder.Services.AddScoped<DownloadTokenService>();
@@ -112,6 +117,7 @@ builder.Services.AddScoped<DiffService>();
 builder.Services.AddSingleton(new ServerConfigDirectory(configDir));
 builder.Services.AddScoped<StorageSettingsService>();
 builder.Services.AddScoped<ContentStorageService>();
+builder.Services.AddScoped<BuildArchiveService>();
 builder.Services.AddScoped<UploadService>();
 builder.Services.AddSingleton<SecurityEventThrottle>();
 builder.Services.AddScoped<ISecurityLogService, SecurityLogService>();
@@ -157,13 +163,21 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Errors: API callers get RFC 7807 ProblemDetails with a traceId and no exception
-// details; the UI re-executes to /Error. Development keeps the detailed exception page.
+// details; the UI re-executes to /Error, public pages to their script-free error page.
+// Development keeps the detailed exception page.
 if (!app.Environment.IsDevelopment())
 {
     app.UseWhen(c => c.Request.Path.StartsWithSegments("/api"), api => api.UseExceptionHandler());
-    app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api"), ui => ui.UseExceptionHandler("/Error", createScopeForErrors: true));
+    app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api") && !Instella.Server.Pages.PublicPages.IsPublicPath(c.Request.Path),
+        ui => ui.UseExceptionHandler("/Error", createScopeForErrors: true));
+    app.UseWhen(c => Instella.Server.Pages.PublicPages.IsPublicPath(c.Request.Path),
+        pub => pub.UseExceptionHandler(Instella.Server.Pages.PublicPages.ErrorPath, createScopeForErrors: true));
 }
-app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api"), ui => ui.UseStatusCodePagesWithReExecute("/not-found"));
+// Public pages re-execute to their own script-free status page, not the Blazor /not-found.
+app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api") && !Instella.Server.Pages.PublicPages.IsPublicPath(c.Request.Path),
+    ui => ui.UseStatusCodePagesWithReExecute("/not-found"));
+app.UseWhen(c => Instella.Server.Pages.PublicPages.IsPublicPath(c.Request.Path),
+    pub => pub.UseStatusCodePagesWithReExecute(Instella.Server.Pages.PublicPages.StatusPath));
 
 // Transport: HTTPS and HSTS unless a proxy terminates TLS (X-Forwarded-Proto supplies the scheme).
 if (!app.Configuration.GetValue<bool>("Server:TlsTerminatedByProxy"))
@@ -182,6 +196,7 @@ app.UseAntiforgery();
 
 app.MapHealthChecks("/healthz", new HealthCheckOptions()).AllowAnonymous();
 app.MapControllers();
+app.MapRazorPages();
 app.MapRazorComponents<Instella.Server.Components.App>()
     .AddInteractiveServerRenderMode();
 

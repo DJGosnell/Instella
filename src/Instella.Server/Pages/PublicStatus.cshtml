@@ -1,0 +1,16 @@
+@page "/public-status"
+@model PublicStatusModel
+@{
+    var notFound = Model.Code == 404;
+    ViewData["Title"] = notFound ? "Not found" : "Error " + Model.Code.ToString(CultureInfo.InvariantCulture);
+}
+
+<h1>@ViewData["Title"]</h1>
+@if (notFound)
+{
+    <p>There is nothing at this address.</p>
+}
+else
+{
+    <p>The request could not be completed. Try again later.</p>
+}

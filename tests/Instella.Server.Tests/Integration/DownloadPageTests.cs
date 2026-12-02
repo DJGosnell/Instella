@@ -1,14 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
-using Bunit;
 using Instella.Core.Wire;
-using Instella.Server.Components;
 using Instella.Server.Data.Entities;
 using Instella.Server.Models;
 using Instella.Server.Services;
-using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
@@ -98,24 +94,26 @@ public sealed class DownloadPageTests
     }
 
     [Test]
-    public async Task Page_RendersForAnAnonymousVisitor_WithoutRedirectingToLogin()
+    public async Task Index_IsNullWhileTheSettingIsOff_ListsOpenPackagesWhenOn()
     {
-        await Publish("1.0.0", (InstallerKinds.Online, "Web-1.0.0.exe"));
+        await _fixture.SeedPackageAsync("com.test.private", "A Private App");
+        await _fixture.Db.Packages.Where(p => p.PackageId == "com.test.private")
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.DownloadAccessMode, DownloadAccessMode.MasterKeyRequired));
+        await _fixture.SeedPackageAsync("com.test.other", "Another App");
+        var service = new DownloadPageService(_fixture.Db);
+        var settings = new StorageSettingsService(_fixture.Db, SecretProtector.None);
 
-        using var ctx = new BunitContext();
-        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        ctx.Services.AddScoped(_ => new AuthService(_fixture.Db));
-        ctx.Services.AddScoped(_ => new DownloadPageService(_fixture.Db));
-        ctx.AddAuthorization();   // anonymous
+        Assert.That(await service.GetIndexAsync(), Is.Null, "no settings row: off");
+        Assert.That(await settings.SetPublicDownloadIndexAsync(true), Is.False, "nothing to save before setup");
 
-        var navigation = ctx.Services.GetRequiredService<NavigationManager>();
-        navigation.NavigateTo("/download/com.test.app");
-        var cut = ctx.Render<Routes>();
+        _fixture.Db.ServerSettings.Add(new ServerSettings());
+        await _fixture.Db.SaveChangesAsync();
+        Assert.That(await service.GetIndexAsync(), Is.Null, "default off");
 
-        cut.WaitForAssertion(() => Assert.That(cut.Find(".download-page h1").TextContent, Is.EqualTo("Quick Notes")));
-        Assert.That(navigation.Uri, Does.Not.Contain("/login"));
-        Assert.That(cut.Find("a[download='Web-1.0.0.exe']").GetAttribute("href"),
-            Is.EqualTo("/api/v1/installer/com.test.app/latest/windows/x64/online"));
+        Assert.That(await settings.SetPublicDownloadIndexAsync(true), Is.True);
+        var index = await service.GetIndexAsync();
+        Assert.That(index!.Select(p => p.PackageId), Is.EqualTo(new[] { "com.test.other", "com.test.app" }),
+            "open packages by display name; the private one is not listed");
     }
 
     private Task Publish(string version, params (string Kind, string FileName)[] installers) =>

@@ -1,0 +1,59 @@
+@page "/download/{packageId}"
+@model PackageModel
+@* Public download page (no sign-in): the installers published with each version of an
+   open-access package. Private packages have no page. *@
+@{
+    var listing = Model.Listing;
+    ViewData["Title"] = listing.DisplayName + " - Download";
+}
+
+<h1>@listing.DisplayName</h1>
+@if (!string.IsNullOrWhiteSpace(listing.Description))
+{
+    <p class="description">@listing.Description</p>
+}
+@if (listing.Channel != ChannelNames.Stable)
+{
+    <p class="channel-note">Showing the <strong>@listing.Channel</strong> channel.</p>
+}
+
+@if (listing.Versions.Count == 0)
+{
+    <p>No installers have been published yet.</p>
+}
+else
+{
+    var latest = listing.Versions[0];
+    <section class="latest">
+        <h2>Version @latest.Version <small>released @latest.ReleasedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</small></h2>
+        <partial name="_InstallerLinks" model="latest.Installers" />
+        @if (!string.IsNullOrWhiteSpace(latest.Changelog))
+        {
+            <h3>What's new</h3>
+            <div class="changelog">@latest.Changelog</div>
+        }
+    </section>
+
+    @if (listing.Versions.Count > 1)
+    {
+        <details class="older">
+            <summary>Older versions (@(listing.Versions.Count - 1))</summary>
+            @foreach (var version in listing.Versions.Skip(1))
+            {
+                <section>
+                    <h3>@version.Version <small>@version.ReleasedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</small></h3>
+                    <partial name="_InstallerLinks" model="version.Installers" />
+                    @if (!string.IsNullOrWhiteSpace(version.Changelog))
+                    {
+                        <div class="changelog">@version.Changelog</div>
+                    }
+                </section>
+            }
+        </details>
+    }
+
+    <p class="hint">
+        The <strong>online installer</strong> is small and downloads the app while it installs. The
+        <strong>offline installer</strong> contains everything and works without an internet connection.
+    </p>
+}
