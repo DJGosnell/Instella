@@ -42,6 +42,8 @@ public sealed class InstallerBuilder
     private readonly List<FileAssociation> _fileAssociations = new();
     private bool _autoStart;
     private bool? _offerLaunchAfterInstall;
+    private string? _uninstallDataChoiceLabel;
+    private bool _uninstallDataChoice;
     private bool _offerNewerVersion;
     private bool _allowVersionSelection;
     private bool _pathRegistration;
@@ -241,6 +243,23 @@ public sealed class InstallerBuilder
     public InstallerBuilder WithLaunchAfterInstall(bool checkedByDefault = true)
     {
         _offerLaunchAfterInstall = checkedByDefault;
+        return this;
+    }
+
+    /// <summary>
+    /// Offer an "also remove the app's data" choice at uninstall, for data the app keeps outside its
+    /// install folder (for example a large shared cache). Instella never deletes that data itself: it
+    /// tells the app's uninstall handler (the upgrade program with <c>handlesUninstall</c>), which runs
+    /// with <c>INSTELLA_UNINSTALL_REMOVE_DATA=1</c> in its environment only when the user chose removal
+    /// (<c>AppUpgradeContext.RemoveAppData</c> in Instella.Sdk). An interactive uninstall shows a
+    /// one-page confirmation with a check box carrying <paramref name="label"/>, unchecked by default;
+    /// a silent uninstall removes the data only with <c>--remove-app-data</c>. The default is to keep it.
+    /// </summary>
+    /// <param name="label">The check box text, for example "Also remove the downloaded models (5 GB)". Must not be blank; checked at <see cref="Build"/>.</param>
+    public InstallerBuilder WithUninstallDataChoice(string label)
+    {
+        _uninstallDataChoice = true;
+        _uninstallDataChoiceLabel = label;
         return this;
     }
 
@@ -616,6 +635,9 @@ public sealed class InstallerBuilder
             flagsWithMaps.Add(flag with { MapsTo = mapsTo });
         }
 
+        if (_uninstallDataChoice && string.IsNullOrWhiteSpace(_uninstallDataChoiceLabel))
+            throw new InvalidOperationException("InstallerBuilder.Build(): WithUninstallDataChoice needs a label that is not blank.");
+
         var config = new FrozenConfig(
             AppName: _appName!,
             AppId: _appId!,
@@ -653,7 +675,8 @@ public sealed class InstallerBuilder
             Migrations: migrations,
             AppManagedRunValues: _appManagedRunValues.ToArray(),
             DeclaredServices: services,
-            ServicePasswordVariable: _servicePasswordVariable);
+            ServicePasswordVariable: _servicePasswordVariable,
+            UninstallDataChoiceLabel: _uninstallDataChoice ? _uninstallDataChoiceLabel : null);
 
         return new InstellaInstallerImpl(config);
     }

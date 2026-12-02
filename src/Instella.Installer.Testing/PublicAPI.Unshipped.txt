@@ -178,3 +178,5 @@ Instella.Installer.Testing.FakePlatformServices.Credentials.get -> Instella.Inst
 Instella.Installer.Testing.FakePlatformServices.LogonRights.get -> Instella.Installer.Testing.FakeLogonRights!
 Instella.Installer.Testing.FakeServiceManager.SetAccountPassword(string! account, string! password) -> void
 Instella.Installer.Testing.FakeServiceManager.SetHeldOpen(string! name, bool held) -> void
+Instella.Installer.Testing.ProgramRun.Environment.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Instella.Installer.Testing.ProgramRun.Environment.init -> void

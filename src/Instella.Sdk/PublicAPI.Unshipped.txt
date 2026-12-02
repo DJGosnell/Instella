@@ -47,3 +47,6 @@ Instella.Sdk.ServiceUpdateStartResult.ProcessId.get -> int?
 Instella.Sdk.ServiceUpdateStartResult.RefusalReason.get -> string?
 static Instella.Sdk.InstellaClient.IsRunningAsServiceAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 static Instella.Sdk.InstellaClient.StartServiceUpdateAsync(Instella.Core.Update.UpdateInfo! update, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Instella.Sdk.ServiceUpdateStartResult!>!
+const Instella.Sdk.AppUpgradeContext.RemoveAppDataVariable = "INSTELLA_UNINSTALL_REMOVE_DATA" -> string!
+Instella.Sdk.AppUpgradeContext.RemoveAppData.get -> bool
+Instella.Sdk.AppUpgradeContext.RemoveAppData.init -> void

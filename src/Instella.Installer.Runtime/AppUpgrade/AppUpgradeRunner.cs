@@ -34,6 +34,11 @@ internal sealed record AppUpgradeRequest
     public required IReadOnlyCollection<string> InstalledFiles { get; init; }
     /// <summary>Uninstall only: the installed manifest's hashes. The program runs only when both it and the declaration have the recorded bytes.</summary>
     public IReadOnlyDictionary<string, string>? ExpectedHashes { get; init; }
+    /// <summary>
+    /// Uninstall only: the user chose to remove the app's data (<c>WithUninstallDataChoice</c>), so the
+    /// program gets <see cref="AppUpgradeRunner.RemoveAppDataVariable"/>. Ignored for every other mode.
+    /// </summary>
+    public bool RemoveAppData { get; init; }
 }
 
 /// <summary>Progress from the program: a fraction (0-1) and the status text, if it gave one.</summary>
@@ -86,6 +91,13 @@ internal sealed class AppUpgradeRunner
     /// <summary>Output written to the log per run; later lines are counted, not logged.</summary>
     internal const int MaxLoggedBytes = 1024 * 1024;
 
+    /// <summary>
+    /// Set to <c>1</c> in the uninstall handler's environment when the user chose to remove the app's
+    /// data; absent otherwise. Additive within launch contract 1. The SDK reads it as
+    /// <c>AppUpgradeContext.RemoveAppData</c> (same name: <c>AppUpgradeContext.RemoveAppDataVariable</c>).
+    /// </summary>
+    internal const string RemoveAppDataVariable = "INSTELLA_UNINSTALL_REMOVE_DATA";
+
     /// <summary>The status text before the program reports any.</summary>
     internal const string DefaultStatus = "Upgrading your data";
 
@@ -133,10 +145,13 @@ internal sealed class AppUpgradeRunner
             request.AppId, declaration.ContractVersion);
         var args = AppUpgradeContract.BuildArguments(launch, declaration.Arguments);
         var timeout = TimeoutOverride ?? TimeoutFor(declaration);
-        var start = new ProgramStart(exePath, args, request.InstallPath, new Dictionary<string, string>
+        var environment = new Dictionary<string, string>
         {
             [AppUpgradeContract.EnvironmentVariable] = declaration.ContractVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        });
+        };
+        if (request.Mode == AppUpgradeLaunchMode.Uninstall && request.RemoveAppData)
+            environment[RemoveAppDataVariable] = "1";
+        var start = new ProgramStart(exePath, args, request.InstallPath, environment);
 
         _log.Info($"app-upgrade: running {program} {string.Join(' ', args.Select(Quote))} (time limit {declaration.TimeoutMinutes} min)");
         progress?.Report(new AppUpgradeProgress(0, DefaultStatus));
