@@ -245,7 +245,7 @@ public class CommandTests
     }
 
     [Test]
-    public async Task Init_Template_ReferencesThePublisherKeyAndTheCliVersion()
+    public async Task Init_Template_ReferencesThePublisherKeyAndThePackagesVersion()
     {
         await ProjectTemplate.ExtractAsync(_dir, new TemplateOptions { AppName = "Demo", PublisherKey = "BASE64KEY" });
         var program = File.ReadAllText(Path.Combine(_dir, "Demo.Installer", "Program.cs"));

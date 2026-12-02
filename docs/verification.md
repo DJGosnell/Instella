@@ -1,14 +1,13 @@
 # Verification
 
-`scripts/verify.ps1` is Instella's verification gate. There is no CI (see
-[CI and releases](#ci-and-releases)), so run the stages a change touches and paste the summary
-into the pull request.
+`scripts/verify.ps1` is Instella's verification gate. CI runs some of its stages on every pull request
+(see [CI and releases](#ci-and-releases)); run the stages a change touches and paste the summary into
+the pull request.
 
 ```powershell
 ./scripts/verify.ps1                          # every stage
 ./scripts/verify.ps1 -Stage Build,Test        # a subset (always run in the order below)
 ./scripts/verify.ps1 -Stage Pack -KeepTemp    # keep the scratch directory for inspection
-./scripts/verify.ps1 -Stage Pack -VersionSuffix rc.1   # pack and check 0.1.0-rc.1 packages
 ```
 
 Clone the repository to a short path (for example `C:\src\instella`). Build and Pack copy files into
@@ -32,7 +31,7 @@ you pass `-KeepTemp`. `-Configuration` defaults to `Release`. The run stops at t
 | `Test` | Every unit, contract and integration test passes; at least one test ran. E2E and Docker tests are excluded (`TestCategory!=E2E&TestCategory!=Docker`) | .NET 10 SDK |
 | `Migrations` | The server's EF model has no change without a migration (`dotnet ef migrations has-pending-model-changes`) | `dotnet tool restore` (pins `dotnet-ef` in `dotnet-tools.json`) |
 | `Audit` | No known-vulnerable package in the solution, direct or transitive | network access to nuget.org |
-| `Pack` | Packages pack with the right version and licence; a generated consumer publishes from the local feed with a valid footer and stub; a republish is byte-identical and drops stale files; `win-arm64`, `linux-x64` (with `INSTELLA0001`) and `UseArtifactsOutput` publishes work; the `instella-cli` tool from the feed runs `instella init` for an ordinary app and the generated installer publishes (with `-VersionSuffix`, every package must carry the pre-release version) | .NET 10 SDK |
+| `Pack` | Packages pack with the right version and licence; a generated consumer publishes from the local feed with a valid footer and stub; a republish is byte-identical and drops stale files; `win-arm64`, `linux-x64` (with `INSTELLA0001`) and `UseArtifactsOutput` publishes work; the `instella-cli` tool from the feed runs `instella init` for an ordinary app and the generated installer publishes (every package at `InstellaPackagesVersion`, `instella-cli` at `InstellaCliVersion`, from `Version.props`) | .NET 10 SDK |
 | `Signing` | The Pack consumer published with `InstellaSignCommand` and a throwaway code-signing certificate is signed, installs `--silent`, and the installed `instella.exe` has a valid signature; the online installer (`InstellaEnabled=false`) published with the same command is signed | Windows, Windows SDK (`signtool.exe`); run together with `Pack` |
 | `Aot` | The sample installer publishes with `PublishAot`, with no IL (trim/AOT) warnings, carries a footer, and runs alone in an empty directory | Windows, Visual Studio "Desktop development with C++" (MSVC linker, `vswhere.exe`) |
 | `E2E` | A real server (Kestrel), the CLI, a generated app and installer: install, in-app update with restart, a crash in the middle of a commit and `--recover`, tamper refusal, uninstall, and a leak check | Windows; installs into the current user's profile and cleans up |
@@ -85,41 +84,17 @@ stages.
 
 ## CI and releases
 
-GitHub Actions runs `.github/workflows/ci.yml` (`verify.ps1 -Stage Build,Test,Migrations,Audit,Pack
--NoSkip` on `windows-latest`) for every push to master and every pull request. The other stages
-(Signing, Aot, E2E, Docker) run in the release workflow; run them locally for changes that touch them
-and paste the summary into the pull request. Server images are published only by release tags;
-`.github/workflows/server-image.yml` builds a one-off `:edge` image when run by hand. Nothing is published
-from a pull request: PR runs only verify, with read-only permissions
+GitHub Actions runs `.github/workflows/release.yml` for every pull request and every push to master. It
+verifies each component in its own job: `verify-packages` (`verify.ps1 -Stage Build,Test,Audit,Pack
+-NoSkip` on `windows-latest`, plus Signing, Aot and E2E when the packages are being released),
+`verify-cli`, `verify-server` (the server tests and the Migrations and Docker stages on Ubuntu) and
+`contract`. On a push to master it then releases each component whose version in `Version.props` has no
+tag yet. Run the other stages locally for changes that touch them and paste the summary into the pull
+request. Nothing is published from a pull request: PR runs only verify, with read-only permissions.
+`.github/workflows/server-image.yml` builds a one-off `:edge` server image when run by hand
 ([server-deployment.md](server-deployment.md#getting-the-image)).
 
-### Making a release
-
-1. Set `VersionPrefix` in `Directory.Build.props` and write the `## [x.y.z]` CHANGELOG section. For a
-   release the heading carries its date (`## [0.1.0] - 2026-10-01`); a release candidate may still say
-   `Unreleased`.
-2. Optionally rehearse locally: tag, then `./scripts/release.ps1 -Tag v0.1.0`. It checks that the tree is
-   clean and HEAD is the tag, that the tag matches `VersionPrefix` and the CHANGELOG, runs every
-   `verify.ps1` stage with `-NoSkip`, packs into `artifacts/<tag>/` (every package at the tag's version,
-   symbol packages for Core, Sdk, Runtime and Testing), builds the server image and prints the release
-   notes. It publishes nothing.
-3. Push the tag: `v0.1.0` for a release, `v0.2.0-rc.1` for a release candidate (`rc`, `beta` or
-   `preview`). `.github/workflows/release.yml` then:
-   - **check**: the tagged commit is on `master`, then `release.ps1 -CheckOnly` (the tag,
-     `VersionPrefix` and CHANGELOG checks);
-   - **verify-windows**: every Windows stage on `windows-latest`, then the packages;
-   - **verify-docker**: the Docker stage on `ubuntu-latest`;
-   - **publish**: waits in the `release` environment until a reviewer approves, then pushes the
-     packages and symbols to nuget.org, the server image to ghcr.io (`:<version>`, plus `:latest`
-     without a suffix) and creates the GitHub release with the CHANGELOG section as its notes.
-
-nuget.org accepts the push through **trusted publishing**: the publish job's GitHub OIDC token is
-exchanged (`NuGet/login`) for an API key that lives one hour, so no key is stored anywhere. The nuget.org
-policy names this repository, the workflow file `release.yml` and the environment `release`, and allows
-the `Instella.*` and `instella-cli` packages; the `NUGET_USER` repository secret holds the nuget.org
-profile name. The publish job is the only one with credentials (`id-token`, `packages` and `contents`
-write), and it runs only after both verify jobs pass. `--skip-duplicate` lets a re-run finish a
-release that failed half way.
-
-`verify.ps1 -VersionSuffix rc.1` on its own packs and checks pre-release packages without making a
-release.
+Versions, release notes, the release job, nuget.org trusted publishing and the local rehearsal
+(`scripts/release.ps1 -Component <packages|cli|server>`) are described in [releasing.md](releasing.md).
+The Pack stage expects every package at `InstellaPackagesVersion` and `instella-cli` at
+`InstellaCliVersion` (`Version.props`); a pre-release is just a version with a suffix there.

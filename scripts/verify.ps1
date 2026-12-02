@@ -37,10 +37,6 @@
 .PARAMETER KeepTemp
     Leave the scratch directory in place for inspection.
 
-.PARAMETER VersionSuffix
-    Pack with -p:VersionSuffix=<suffix> (for example rc.1) and expect packages at
-    <VersionPrefix>-<suffix>. scripts/release.ps1 passes it for a release candidate.
-
 .PARAMETER NoSkip
     Treat a skipped stage as a failure (exit 1). CI passes this, so a runner that
     lost a prerequisite goes red instead of silently green.
@@ -48,7 +44,7 @@
 .EXAMPLE
     ./scripts/verify.ps1
     ./scripts/verify.ps1 -Stage Build,Test
-    ./scripts/verify.ps1 -NoSkip -VersionSuffix rc.1
+    ./scripts/verify.ps1 -NoSkip
 #>
 [CmdletBinding()]
 param(
@@ -56,9 +52,7 @@ param(
     [string[]]$Stage = @('All'),
     [string]$Configuration = 'Release',
     [switch]$KeepTemp,
-    [switch]$NoSkip,
-    [ValidatePattern('^([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$')]
-    [string]$VersionSuffix = ''
+    [switch]$NoSkip
 )
 
 Set-StrictMode -Version Latest
@@ -211,13 +205,13 @@ $isWindowsHost = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatfo
     [System.Runtime.InteropServices.OSPlatform]::Windows)
 
 $propsXml = [xml](Get-Content (Join-Path $repoRoot 'Directory.Build.props'))
-$versionNode = $propsXml.SelectSingleNode('/Project/PropertyGroup/VersionPrefix')
-if (-not $versionNode) { throw 'VersionPrefix not found in Directory.Build.props' }
-$expectedVersion = $versionNode.InnerText.Trim()
+# Component versions (docs/releasing.md): instella-cli has its own, every other package the packages version.
+$versionsXml = [xml](Get-Content (Join-Path $repoRoot 'Version.props'))
+$expectedVersion = $versionsXml.SelectSingleNode('/Project/PropertyGroup/InstellaPackagesVersion').InnerText.Trim()
+$cliVersion = $versionsXml.SelectSingleNode('/Project/PropertyGroup/InstellaCliVersion').InnerText.Trim()
 # The repository location: package links derive from these, nothing else may name the host.
 $repositoryUrl = $propsXml.SelectSingleNode('/Project/PropertyGroup/InstellaRepositoryUrl').InnerText.Trim()
 $repositoryHost = $propsXml.SelectSingleNode('/Project/PropertyGroup/InstellaRepositoryHost').InnerText.Trim()
-if ($VersionSuffix) { $expectedVersion = "$expectedVersion-$VersionSuffix" }
 
 # Build the way CI would: ContinuousIntegrationBuild normalises PDB paths.
 $env:CI = 'true'
@@ -295,8 +289,7 @@ function Invoke-AuditStage {
 
 function Invoke-PackStage {
     New-Item -ItemType Directory -Path $feedDir -Force | Out-Null
-    $pack = Invoke-Capture 'dotnet' @('pack', $solution, '-c', $Configuration, '-o', $feedDir, '--nologo', '-nodeReuse:false',
-        "-p:VersionSuffix=$VersionSuffix")
+    $pack = Invoke-Capture 'dotnet' @('pack', $solution, '-c', $Configuration, '-o', $feedDir, '--nologo', '-nodeReuse:false')
     $nupkgs = @(Get-ChildItem -Path $feedDir -Filter '*.nupkg' -File)
     if ($pack.ExitCode -ne 0) { Add-Result 'Pack' 'FAIL' "dotnet pack exited $($pack.ExitCode)"; return }
     if ($nupkgs.Count -eq 0) { Add-Result 'Pack' 'FAIL' 'dotnet pack produced no packages'; return }
@@ -305,7 +298,8 @@ function Invoke-PackStage {
     foreach ($nupkg in $nupkgs) {
         $meta = Get-PackageMetadata -Path $nupkg.FullName
         if (-not $meta) { $problems.Add("$($nupkg.Name): no .nuspec"); continue }
-        if ($meta.Version -ne $expectedVersion) { $problems.Add("$($meta.Id): version $($meta.Version), expected $expectedVersion") }
+        $wanted = if ($meta.Id -eq 'instella-cli') { $cliVersion } else { $expectedVersion }
+        if ($meta.Version -ne $wanted) { $problems.Add("$($meta.Id): version $($meta.Version), expected $wanted") }
         if ([string]::IsNullOrWhiteSpace($meta.License)) { $problems.Add("$($meta.Id): no <license> element") }
         if (-not $meta.Readme) { $problems.Add("$($meta.Id): no README.md"); continue }
         if ($meta.Readme.Contains('{{')) { $problems.Add("$($meta.Id): README.md has an unexpanded {{placeholder}}") }
@@ -421,7 +415,7 @@ return await InstellaInstaller.Create()
 '@ | Set-Content -Path (Join-Path $installerDir 'Program.cs') -Encoding UTF8
 
     if (-not $isWindowsHost) {
-        Add-Result 'Pack' 'PASS' "$($nupkgs.Count) nupkg at $expectedVersion with a licence (consumer publish is Windows-only)"
+        Add-Result 'Pack' 'PASS' "$($nupkgs.Count) nupkg (packages $expectedVersion, instella-cli $cliVersion) with a licence (consumer publish is Windows-only)"
         return
     }
 
@@ -500,7 +494,7 @@ return await InstellaInstaller.Create()
         Set-Content -Path (Join-Path $initRoot 'NuGet.config') -Encoding UTF8
     $plainAppProject | Set-Content -Path (Join-Path $initRoot 'QuickNotes\QuickNotes.csproj') -Encoding UTF8
     Copy-Item (Join-Path $payloadDir 'Program.cs') (Join-Path $initRoot 'QuickNotes\Program.cs')
-    $tool = Invoke-Capture 'dotnet' @('tool', 'install', 'instella-cli', '--tool-path', $toolDir, '--version', $expectedVersion,
+    $tool = Invoke-Capture 'dotnet' @('tool', 'install', 'instella-cli', '--tool-path', $toolDir, '--version', $cliVersion,
         '--configfile', (Join-Path $initRoot 'NuGet.config'))
     if ($tool.ExitCode -ne 0) { Add-Result 'Pack' 'FAIL' "installing the CLI from the local feed exited $($tool.ExitCode)"; return }
     $instella = Join-Path $toolDir 'instella.exe'
@@ -519,7 +513,7 @@ return await InstellaInstaller.Create()
     if ($initPublish.ExitCode -ne 0) { Add-Result 'Pack' 'FAIL' "publishing the init template exited $($initPublish.ExitCode)"; return }
     if (-not (Test-FooterMagic -Path $initExe)) { Add-Result 'Pack' 'FAIL' 'the init template published no installer with a footer'; return }
 
-    Add-Result 'Pack' 'PASS' "$($nupkgs.Count) nupkg at $expectedVersion; consumer installer is reproducible, stub-carrying, and builds for win-arm64, linux-x64 and artifacts output; the init template publishes"
+    Add-Result 'Pack' 'PASS' "$($nupkgs.Count) nupkg (packages $expectedVersion, instella-cli $cliVersion); consumer installer is reproducible, stub-carrying, and builds for win-arm64, linux-x64 and artifacts output; the init template publishes"
 }
 
 # The newest signtool.exe from the Windows 10/11 SDK, or $null.

@@ -3,6 +3,8 @@
 [Dd]ebugPublic/
 [Rr]elease/
 [Rr]eleases/
+# The release notes (docs/releases/), not build output.
+!/docs/releases/
 x64/
 x86/
 [Aa][Rr][Mm]/
@@ -30,6 +32,8 @@ bld/
 *.nupkg
 **/packages/*
 !**/packages/build/
+# The packages' release notes (docs/releases/packages/), not NuGet packages.
+!/docs/releases/packages/*
 *.nuget.props
 *.nuget.targets
 project.lock.json

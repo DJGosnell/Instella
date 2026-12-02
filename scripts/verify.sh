@@ -133,7 +133,9 @@ fi
 # ----------------------------------------------------------------------
 write_stage 'Stage 3: pack'
 mkdir -p "$feed_dir"
-expected_version="$(sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' "$repo_root/Directory.Build.props" | head -n 1)"
+# Component versions (docs/releasing.md): instella-cli has its own, every other package the packages version.
+expected_version="$(sed -n 's:.*<InstellaPackagesVersion>\(.*\)</InstellaPackagesVersion>.*:\1:p' "$repo_root/Version.props" | head -n 1)"
+cli_version="$(sed -n 's:.*<InstellaCliVersion>\(.*\)</InstellaCliVersion>.*:\1:p' "$repo_root/Version.props" | head -n 1)"
 
 if dotnet pack "$solution" -c "$CONFIGURATION" -o "$feed_dir" --nologo; then
     nupkgs=$(find "$feed_dir" -maxdepth 1 -name '*.nupkg' | wc -l | tr -d ' ')
@@ -154,8 +156,10 @@ if dotnet pack "$solution" -c "$CONFIGURATION" -o "$feed_dir" --nologo; then
             nuspec="$(unzip -p "$pkg" '*.nuspec' 2>/dev/null | tr -d '\r')"
             pkg_id="$(printf '%s' "$nuspec" | sed -n 's:.*<id>\(.*\)</id>.*:\1:p' | head -n 1)"
             pkg_version="$(printf '%s' "$nuspec" | sed -n 's:.*<version>\(.*\)</version>.*:\1:p' | head -n 1)"
-            if [ "$pkg_version" != "$expected_version" ]; then
-                pack_problems="$pack_problems; $pkg_id: version $pkg_version, expected $expected_version"
+            wanted_version="$expected_version"
+            [ "$pkg_id" = "instella-cli" ] && wanted_version="$cli_version"
+            if [ "$pkg_version" != "$wanted_version" ]; then
+                pack_problems="$pack_problems; $pkg_id: version $pkg_version, expected $wanted_version"
             fi
             if ! printf '%s' "$nuspec" | grep -q '<license[ >]'; then
                 pack_problems="$pack_problems; $pkg_id: no <license> element"
@@ -165,7 +169,7 @@ if dotnet pack "$solution" -c "$CONFIGURATION" -o "$feed_dir" --nologo; then
         if [ -n "$pack_problems" ]; then
             add_result 'Pack' 'FAIL' "${pack_problems#; }"
         else
-            add_result 'Pack' 'PASS' "$nupkgs nupkg + $snupkgs snupkg, all $expected_version with a licence"
+            add_result 'Pack' 'PASS' "$nupkgs nupkg + $snupkgs snupkg, packages $expected_version, instella-cli $cli_version, with a licence"
         fi
     fi
 else

@@ -1,114 +1,281 @@
-# Instella release, on a tag: v<major>.<minor>.<patch> for a release, with a -rc.<n>, -beta.<n> or
-# -preview.<n> suffix for a pre-release.
-# The logic lives in scripts/release.ps1 and scripts/verify.ps1; docs/verification.md describes the flow.
+# Instella verification and releases: one workflow for pull requests, pushes to master and manual runs.
+# Three components are released independently, each with its own version in Version.props and its
+# own release notes (docs/releases/<component>/<version>.md): packages (the Instella.* NuGet packages), cli (the instella-cli tool) and server
+# (ghcr.io/djgosnell/instella-server). A component is released when its version has no tag
+# <component>-v<version> yet. docs/releasing.md describes the flow; the logic lives in the PowerShell
+# scripts in scripts/ (verify.ps1 among them), so every step can be run locally.
 #
-#   check           the tagged commit is on master; the tag matches VersionPrefix and CHANGELOG.md
-#   verify-windows  every Windows stage of verify.ps1, then the packages
-#   verify-docker   the Docker stage (Linux containers need a Linux runner)
-#   publish         after approval in the `release` environment: nuget.org (trusted publishing, a
-#                   one-hour key from GitHub's OIDC token), the image on ghcr.io, the GitHub release
+#   plan             which components are pending (Get-PendingReleases.ps1); on a pull request,
+#                    warnings for changed components that would not be released or lack release
+#                    notes (Test-VersionBumps.ps1)
+#   verify-packages  Windows: verify.ps1 Build,Test,Audit,Pack (plus Signing,Aot,E2E when the packages
+#                    are released), then the packages component's .nupkg files
+#   verify-cli       the CLI tests, then the instella-cli .nupkg
+#   verify-server    Linux: the server tests, Migrations and the Docker stage
+#   contract         the client/server contract tests (tests/Instella.Contract.Tests)
+#   release          push to master (or a manual run on master) only, when any component is pending,
+#                    after one approval in the `release` environment. Steps per pending component in the
+#                    order packages, cli, server; they run only when every pending component's verify job
+#                    passed (as one release goes out together). contract must pass. A failed verify job of
+#                    a component that is not being released blocks nothing. Each component's tag and
+#                    release page are created after its publish, with gh release create --target; a
+#                    failed step stops the steps after it.
 #
+# nuget.org trusted publishing names this file (release.yml) and the environment `release`: keep both.
+# verify.ps1 runs as ./scripts/verify.ps1 under `shell: pwsh`: `pwsh scripts/verify.ps1 -Stage A,B`
+# would run it as -File and pass "A,B" as one string. -NoSkip turns a SKIP into a failure.
 # Actions are pinned to commit SHAs: a tag can be moved, a SHA cannot.
 name: release
 
 on:
+  pull_request:
   push:
-    tags: ['v[0-9]*']
+    branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Releases run one at a time; a newer pull request run replaces an older one.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   IMAGE: ghcr.io/djgosnell/instella-server
 
 jobs:
-  check:
+  # Pending components; on a pull request, version bump warnings.
+  plan:
+    name: Plan
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.check.outputs.version }}
-      suffix: ${{ steps.check.outputs.suffix }}
-      prerelease: ${{ steps.check.outputs.prerelease }}
+      # Only a push to master (or a manual run on master) releases anything.
+      release: ${{ steps.mode.outputs.release }}
+      packages: ${{ steps.pending.outputs.packages }}
+      packages_version: ${{ steps.pending.outputs.packages_version }}
+      cli: ${{ steps.pending.outputs.cli }}
+      cli_version: ${{ steps.pending.outputs.cli_version }}
+      server: ${{ steps.pending.outputs.server }}
+      server_version: ${{ steps.pending.outputs.server_version }}
+      server_prerelease: ${{ steps.pending.outputs.server_prerelease }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - id: check
+          fetch-depth: 0     # every tag, for the pending check; the base commit, for the diff
+      - name: Is this a release run?
+        id: mode
+        run: echo "release=${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}" >> "$GITHUB_OUTPUT"
+      - name: Find pending releases
+        id: pending
         shell: pwsh
-        run: ./scripts/release.ps1 -Tag $env:GITHUB_REF_NAME -CheckOnly -RequireBranch master
+        run: ./scripts/Get-PendingReleases.ps1
+      - name: Check version bumps and notes
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: ./scripts/Test-VersionBumps.ps1 -Base ${{ github.event.pull_request.base.sha }} -Head ${{ github.sha }}
 
-  verify-windows:
-    needs: check
+  # Build, test and pack the libraries.
+  verify-packages:
+    name: Packages
+    needs: plan
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - shell: pwsh
-        run: ./scripts/release.ps1 -Tag $env:GITHUB_REF_NAME -GateStages Build,Test,Migrations,Audit,Pack,Signing,Aot,E2E -SkipImage
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - name: Build and test
+        shell: pwsh
+        env:
+          FULL: ${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.packages == 'true' }}
+        run: |
+          $stages = 'Build', 'Test', 'Audit', 'Pack'
+          if ($env:FULL -eq 'true') { $stages += 'Signing', 'Aot', 'E2E' }
+          ./scripts/verify.ps1 -Stage $stages -NoSkip
+      - name: Pack
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.packages == 'true'
+        shell: pwsh
+        run: ./scripts/Invoke-ComponentPack.ps1 -Component packages -OutputDir artifacts/packages
+      - name: Upload packages
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.packages == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: packages
-          path: artifacts/${{ github.ref_name }}/*nupkg
+          path: artifacts/packages/*nupkg
           if-no-files-found: error
 
-  verify-docker:
-    needs: check
-    runs-on: ubuntu-24.04
+  # Test and pack the CLI.
+  verify-cli:
+    name: CLI
+    needs: plan
+    runs-on: windows-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - shell: pwsh
-        run: ./scripts/verify.ps1 -Stage Docker -NoSkip
+      - name: Test
+        run: dotnet test tests/Instella.CLI.Tests -c Release -nodeReuse:false
+      - name: Pack
+        shell: pwsh
+        run: ./scripts/Invoke-ComponentPack.ps1 -Component cli -OutputDir artifacts/cli
+      - name: Upload package
+        if: needs.plan.outputs.release == 'true' && needs.plan.outputs.cli == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cli
+          path: artifacts/cli/*.nupkg
+          if-no-files-found: error
 
-  publish:
-    needs: [check, verify-windows, verify-docker]
+  # Test the server, migrations and Docker image.
+  verify-server:
+    name: Server
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Test
+        run: dotnet test tests/Instella.Server.Tests -c Release -nodeReuse:false
+      - name: Migrations and Docker image
+        shell: pwsh
+        run: ./scripts/verify.ps1 -Stage Migrations,Docker -NoSkip
+
+  # Real server against the real client libraries.
+  contract:
+    name: Contract tests
+    needs: plan
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Test
+        run: dotnet test tests/Instella.Contract.Tests -c Release -nodeReuse:false
+
+  # Publish each pending component after one approval; a re-run skips what already went out.
+  release:
+    name: Release
+    needs: [plan, verify-packages, verify-cli, verify-server, contract]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.contract.result == 'success' &&
+      needs.plan.outputs.release == 'true' &&
+      (needs.plan.outputs.packages == 'true' || needs.plan.outputs.cli == 'true' || needs.plan.outputs.server == 'true')
     runs-on: ubuntu-24.04
     environment: release
     permissions:
-      contents: write   # the GitHub release
-      packages: write   # the image on ghcr.io
+      contents: write   # the tags and the GitHub releases
       id-token: write   # the OIDC token nuget.org exchanges for a one-hour API key
+      packages: write   # the server image on ghcr.io
     env:
-      VERSION: ${{ needs.check.outputs.version }}
+      PACKAGES: ${{ needs.plan.outputs.packages }}
+      CLI: ${{ needs.plan.outputs.cli }}
+      SERVER: ${{ needs.plan.outputs.server }}
+      VERSION: ${{ needs.plan.outputs.server_version }}
+      READY: >-
+        ${{ (needs.plan.outputs.packages != 'true' || needs.verify-packages.result == 'success') &&
+        (needs.plan.outputs.cli != 'true' || needs.verify-cli.result == 'success') &&
+        (needs.plan.outputs.server != 'true' || needs.verify-server.result == 'success') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check verify results
+        if: env.READY != 'true'
+        run: |
+          echo "::error::a pending component's verify job did not pass (packages ${{ needs.verify-packages.result }}, cli ${{ needs.verify-cli.result }}, server ${{ needs.verify-server.result }}): nothing is released"
+          exit 1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0     # release.ps1 resolves the tag
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+          fetch-depth: 0
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: packages
-          path: ${{ runner.temp }}/packages
-
-      # nuget.org. The .snupkg files next to the packages go to the symbol server with them.
-      - id: nuget
+      # Notes are checked before anything is published.
+      - name: Check release notes
+        shell: pwsh
+        run: |
+          foreach ($c in @{ packages = $env:PACKAGES; cli = $env:CLI; server = $env:SERVER }.GetEnumerator()) {
+              if ($c.Value -eq 'true') { $null = ./scripts/Get-ReleaseNotes.ps1 -Component $c.Key }
+          }
+      - name: Log in to nuget.org
+        if: env.PACKAGES == 'true' || env.CLI == 'true'
+        id: nuget
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: ${{ secrets.NUGET_USER }}
-      - run: dotnet nuget push "${{ runner.temp }}/packages/*.nupkg" --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
-      # The server image.
-      - run: dotnet publish src/Instella.Server -c Release -o src/Instella.Server/publish -p:VersionSuffix=${{ needs.check.outputs.suffix }}
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      # packages: nuget.org, tag, release page.
+      - name: Download packages
+        if: env.PACKAGES == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+      - name: Publish packages
+        if: env.PACKAGES == 'true'
+        run: dotnet nuget push "${{ runner.temp }}/packages/*.nupkg" --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Release packages
+        if: env.PACKAGES == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/Publish-GitHubRelease.ps1 -Component packages -Target $env:GITHUB_SHA -Assets "$env:RUNNER_TEMP/packages/*nupkg"
+
+      # cli: nuget.org, tag, release page.
+      - name: Download CLI
+        if: env.CLI == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: cli
+          path: ${{ runner.temp }}/cli
+      - name: Publish CLI
+        if: env.CLI == 'true'
+        run: dotnet nuget push "${{ runner.temp }}/cli/*.nupkg" --api-key ${{ steps.nuget.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+      - name: Release CLI
+        if: env.CLI == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/Publish-GitHubRelease.ps1 -Component cli -Target $env:GITHUB_SHA -Assets "$env:RUNNER_TEMP/cli/*.nupkg"
+
+      # server: ghcr.io image, then tag and release page.
+      - name: Build server
+        if: env.SERVER == 'true'
+        run: dotnet publish src/Instella.Server -c Release -o src/Instella.Server/publish
+      - name: Log in to ghcr.io
+        if: env.SERVER == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: docker build -t $IMAGE:$VERSION src/Instella.Server
-      - run: docker push $IMAGE:$VERSION
-      - if: needs.check.outputs.prerelease == 'false'
+      - name: Build image
+        if: env.SERVER == 'true'
+        run: docker build -t $IMAGE:$VERSION src/Instella.Server
+      - name: Push image
+        if: env.SERVER == 'true'
+        run: docker push $IMAGE:$VERSION
+      - name: Push :latest
+        if: env.SERVER == 'true' && needs.plan.outputs.server_prerelease == 'false'
         run: docker tag $IMAGE:$VERSION $IMAGE:latest && docker push $IMAGE:latest
-
-      # The GitHub release, with the CHANGELOG section as its notes.
-      - shell: pwsh
-        run: ./scripts/release.ps1 -Tag $env:GITHUB_REF_NAME -CheckOnly -NotesFile $env:RUNNER_TEMP/notes.md
-      - run: gh release create $GITHUB_REF_NAME ${{ runner.temp }}/packages/*.nupkg --title "Instella $GITHUB_REF_NAME" --notes-file ${{ runner.temp }}/notes.md --prerelease=${{ needs.check.outputs.prerelease }} --verify-tag
+      - name: Release server
+        if: env.SERVER == 'true'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+        run: ./scripts/Publish-GitHubRelease.ps1 -Component server -Target $env:GITHUB_SHA

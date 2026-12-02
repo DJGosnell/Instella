@@ -10,4 +10,10 @@
     <ProjectReference Include="..\..\src\Instella.CLI\Instella.CLI.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The versions in Version.props, for ComponentVersionTests to compare the CLI against. -->
+    <AssemblyMetadata Include="ExpectedPackagesVersion" Value="$(InstellaPackagesVersion)" />
+    <AssemblyMetadata Include="ExpectedCliVersion" Value="$(InstellaCliVersion)" />
+  </ItemGroup>
+
 </Project>

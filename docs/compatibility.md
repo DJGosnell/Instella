@@ -13,10 +13,23 @@ stay compatible between releases**:
 - **The server's database schema** changes through EF Core migrations applied at startup, but a 0.x
   release may also require starting from an empty database.
 
-Every release's [CHANGELOG](../CHANGELOG.md) entry names its breaking changes and says whether
-installations must be reinstalled (uninstall with the old stub, then install the new version) or the
-server database recreated. Pin exact versions of the packages and the server image, and read the
-changelog before updating.
+Every release's notes list its breaking changes under "Breaking" and say whether installations must
+be reinstalled (uninstall with the old stub, then install the new version) or the server database
+recreated. The packages, the CLI and the server each have their own release notes
+([docs/releases/packages/](releases/packages/), [docs/releases/cli/](releases/cli/),
+[docs/releases/server/](releases/server/), also on the GitHub release pages). Pin exact versions of the
+packages, the CLI and the server image, and read the release notes before updating.
+
+## Server and client versions
+
+The packages (Instella.Core, Sdk, Installer.Runtime, Installer.Build, Installer.Testing), the
+`instella-cli` tool and the server image are released with separate version numbers
+([releasing.md](releasing.md)); equal numbers say nothing about compatibility. The five packages always
+share one version: use the same version of each in a project. The CLI writes the packages version it
+was built with into a project it scaffolds (`instella init`), and installs its own version in a workflow
+it writes (`instella ci init`). Clients (the CLI, installers, the SDK) and the server talk over
+`/api/v1`; before 1.0 a release that changes that protocol says so under "Breaking" in the release
+notes of each component it affects.
 
 The rest of this document describes the rules Instella already follows and will promise from 1.0:
 each format's version field and reader rule, the updater command line, and the public API policy.
@@ -47,7 +60,7 @@ later version defines it.
 
 ## Rules from 1.0
 
-Before 1.0 a release may break any of these; the changelog says so when it does.
+Before 1.0 a release may break any of these; its release notes say so when it does.
 
 - **Readers accept every older version of their major line.** A 1.3 reader accepts installed manifests
   4 through its own current version, and upgrades older ones in memory. A 1.x installer can therefore
@@ -75,7 +88,7 @@ Before 1.0 a release may break any of these; the changelog says so when it does.
 
 The stub (`instella.exe` in the install folder) is never replaced by an auto-update, so an installed stub
 meets SDKs from every later release. The command line between them follows these rules (a contract from
-1.0; before 1.0 a release may break it, and its changelog then says installations must be reinstalled):
+1.0; before 1.0 a release may break it, and its release notes then say installations must be reinstalled):
 
 1. The SDK starts `{installRoot}/instella[.exe]` with `--update` followed by the flags
    `UpdaterArgs.ToArgumentList` produces.
