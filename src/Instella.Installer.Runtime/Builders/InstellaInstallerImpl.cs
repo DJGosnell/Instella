@@ -335,6 +335,7 @@ internal sealed class InstellaInstallerImpl : IInstellaInstaller
                     {
                         Elevation = elevation, Messages = messages, HttpHandler = services.HttpHandler,
                         StubDirectory = services.StubDirectory, ServiceManager = services.ServiceManager,
+                        HostFactory = services.HostFactory, KnownFolders = services.KnownFolders,
                     }.RunAsync(dispatch, ct),
                 InstallerMode.Cleanup =>
                     await new CleanupModeRunner(log).RunAsync(dispatch, args, ct),

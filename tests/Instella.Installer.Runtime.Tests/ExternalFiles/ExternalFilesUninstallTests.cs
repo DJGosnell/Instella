@@ -17,6 +17,7 @@ using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.Tests.Migrations;
 using Instella.Installer.Runtime.UI.Widgets;
+using Instella.Installer.Runtime.UI.Windows;
 using Instella.Installer.Testing;
 using NUnit.Framework;
 
@@ -78,11 +79,16 @@ public class ExternalFilesUninstallTests
         return JsonSerializer.Serialize(new { contractVersion = 1, files });
     }
 
-    private static InstellaInstallerImpl Installer() => (InstellaInstallerImpl)InstellaInstaller.Create()
-        .WithApp("ExampleApp", "com.example.app", new Version(1, 0))
-        .WithExecutableName("ExampleApp.exe")
-        .WithElevation(ElevationMode.PerUser)
-        .Build();
+    private const string DataLabel = "Also remove the app's settings";
+
+    private static InstellaInstallerImpl Installer(bool dataChoice = false)
+    {
+        var builder = InstellaInstaller.Create()
+            .WithApp("ExampleApp", "com.example.app", new Version(1, 0))
+            .WithExecutableName("ExampleApp.exe")
+            .WithElevation(ElevationMode.PerUser);
+        return (InstellaInstallerImpl)(dataChoice ? builder.WithUninstallDataChoice(DataLabel) : builder).Build();
+    }
 
     private InstellaTestHarness Harness(string? declaration)
     {
@@ -125,7 +131,12 @@ public class ExternalFilesUninstallTests
         h.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", InstallPath, .. flags]);
 
     /// <summary>An interactive uninstall on a fake window host, with the harness's known folders.</summary>
-    private Task<int> RunInteractiveAsync(PageHost host, Messages messages, IFileSystem? fs = null, params string[] flags)
+    private Task<int> RunInteractiveAsync(PageHost host, Messages messages, IFileSystem? fs = null, params string[] flags) =>
+        RunAsync(["--uninstall", "--path", InstallPath, .. flags], host, messages, fs, Installer(),
+            (_, _, _, _, _, _) => throw new AssertionException("no manager window"));
+
+    private Task<int> RunAsync(string[] args, PageHost host, Messages messages, IFileSystem? fs, InstellaInstallerImpl installer,
+        ManagerUiLauncher managerUi)
     {
         var probe = InstellaTestHarness.Create().WithKnownFoldersAt(FoldersRoot).Build();
         var folders = new KnownFolderResolver((folder, machine) =>
@@ -133,14 +144,14 @@ public class ExternalFilesUninstallTests
             try { return probe.KnownFolderPath(folder, machine ? InstallationScope.SystemWide : InstallationScope.PerUser); }
             catch (ArgumentException) { return null; }
         });
-        return Installer().RunAsync(["--uninstall", "--path", InstallPath, .. flags], new InstallerServices(_platform, fs ?? _fs,
+        return installer.RunAsync(args, new InstallerServices(_platform, fs ?? _fs,
             Elevation: new FakeElevationService(),
             Messages: messages,
             HostFactory: host.Create,
             ProcessFinder: new FakeProcesses(),
             ScopePrompt: (_, _) => throw new AssertionException("no scope page on uninstall"),
             StubDirectory: () => InstallPath,
-            ManagerUi: (_, _, _, _, _, _) => throw new AssertionException("no manager window"),
+            ManagerUi: managerUi,
             KnownFolders: folders,
             Programs: new FakePrograms(),
             Log: new RecordingLogger(_sink),
@@ -435,6 +446,37 @@ public class ExternalFilesUninstallTests
         Assert.That(await RunInteractiveAsync(host, messages), Is.Zero, InteractiveLog);
 
         Assert.That(messages.Confirmed, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Manage_Uninstall_ShowsTheSamePage_WithTheDataChoiceAndExternalFileRows()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Ignore("the manage window is Windows-only");
+        await InstalledAsync();
+        var host = new PageHost(_ => InteractiveHostOutcome.Completed);
+        var opened = 0;
+
+        var exit = await RunAsync(["--manage", "--path", InstallPath], host, new Messages(confirm: false), fs: null,
+            Installer(dataChoice: true), (_, _, _, _, _, _) => { opened++; return ManagerAction.Uninstall; });
+
+        Assert.That(exit, Is.Zero, InteractiveLog);
+        Assert.That(opened, Is.EqualTo(1));
+        var boxes = host.Shown.Single().Widgets.OfType<CheckBox>().ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(boxes.Select(b => b.Id), Is.EqualTo(new[]
+            {
+                UninstallPage.RemoveAppDataId, UninstallExternalFiles.ChoiceIdPrefix + "0", UninstallExternalFiles.ChoiceIdPrefix + "1",
+            }));
+            Assert.That(boxes[0].Label, Is.EqualTo(DataLabel));
+            Assert.That(boxes[0].Default, Is.False);
+            Assert.That(boxes[1].Label, Does.Contain(ModelFile), "resolved with the injected known folders");
+            Assert.That(boxes[1].Default, Is.True);
+            Assert.That(boxes[2].Default, Is.False);
+            Assert.That(Installed, Is.False);
+            Assert.That(_fs.Exists(ModelFile), Is.False);
+            Assert.That(_fs.Exists(SharedFile), Is.True);
+        });
     }
 
     // ---- machine-wide relaunch, reserved flags, help --------------------------------------

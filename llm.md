@@ -632,7 +632,8 @@ by `UninstallPage.Choices(config, dispatch, externals)`; non-empty → the page 
 the defaults. `UninstallExternalFiles.RemoveAsync` runs after the owned files are deleted (before the cleanup
 tombstone): deletes final + `.instella-partial`/`.instella-old`, `ExternalFilesJournal.RemoveEmptyParentsAsync`
 up to the known folder; missing → Info; refused/undeletable → warning, listed in an `IUserMessages.Info` notice
-when interactive, exit code unchanged, never in the tombstone.
+when interactive, exit code unchanged, never in the tombstone. Manage → Uninstall hands off with
+`ManageModeRunner.HostFactory`/`KnownFolders` (from `InstallerServices`), so it shows the same page.
 
 ### Transactions (`Runtime/Core/Transactions/InstallTransaction.cs`)
 
