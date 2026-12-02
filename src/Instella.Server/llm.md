@@ -20,11 +20,11 @@ DI (`Program.cs`):
 |---|---|
 | Singleton | `SecretProtector`, `PendingSecondFactorStore`, `SetupTokenService(configDir)`, `ServerConfigDirectory(configDir)`, `IStorageProviderAccessor→StorageProviderAccessor`, `IRateLimitService→RateLimitService`, `SecurityEventThrottle`, `IpBanCache` |
 | Transient | `IStorageProvider` = `accessor.Current` (rebuilt after settings change, no restart) |
-| Scoped | `PackageService, DownloadPageService, AuthService, DownloadAccess, DownloadTokenService, DiffService, StorageSettingsService, ContentStorageService, UploadService, ISecurityLogService→SecurityLogService, IIpBanService→IpBanService` |
+| Scoped | `PackageService, DownloadPageService, AuthService, DownloadAccess, DownloadTokenService, DiffService, StorageSettingsService, ContentStorageService, BuildArchiveService, UploadService, ISecurityLogService→SecurityLogService, IIpBanService→IpBanService` |
 | Hosted | `PatchJobWorker`, `OrphanSweeper` |
 | Other | `AddProblemDetails`, `AddMemoryCache`, `AddCascadingAuthenticationState`, health check `DatabaseHealthCheck` ("database"), rate limiter policies `downloads` / `api` / `auth`, `Configure<UploadLimits>("Upload")`, Data Protection, controllers with `WireJsonContext` first in the JSON resolver chain |
 
-No `ManifestService`/`DownloadService`: download logic is in `DownloadController` + `PackageService`/`ContentStorageService`.
+No `ManifestService`/`DownloadService`: download logic is in `DownloadController` + `PackageService`/`ContentStorageService`; the full-build ZIP stream is `BuildArchiveService.WriteZipAsync` (shared with `AdminFilesController`).
 `ContentLocks` is not registered: `ContentLocks.Shared` is one static instance per process.
 
 Pipeline order: `UseForwardedHeaders` (only if proxies configured) → `Migrate()` + setup-token check →
@@ -119,7 +119,7 @@ the contract tests pin it). Errors are `ApiError { error }` JSON; unhandled exce
 |---|---|---|
 | GET | `check-update?packageId=&currentVersion=&os=&arch=&channel=` | → `CheckUpdateResponse {updateAvailable, version, changelog, fullSize, patchAvailable, patchSize, patchSha256, mandatory, release?}`; `mandatory` is **reserved**: always `false` in 1.x, no column, clients ignore it. Latest = `PackageService.GetLatestVersionAsync` (below). Versions compare canonically (`AppVersions`); the patch is looked up from the canonical current version. Unknown package or channel / no build / not newer → `{updateAvailable:false}`. Access check applies once a version exists. |
 | GET | `release/{packageId}/{version}/{os}/{arch}` | → `SignedRelease {manifest (base64 of stored bytes), signature, keyId}`; 404 if the build was uploaded unsigned |
-| GET | `download/{packageId}/{version}/{os}/{arch}` | full build as ZIP streamed straight into the response (`ZipArchive` on `Response.Body`); every blob's existence + `SafePath` of every entry checked **before** the first byte (500 otherwise); counts a download |
+| GET | `download/{packageId}/{version}/{os}/{arch}` | full build as ZIP streamed straight into the response (`BuildArchiveService`: `ZipArchive` on `Response.Body`); every blob's existence + `SafePath` of every entry checked **before** the first byte (500 otherwise); counts a download |
 | GET | `download/{packageId}/{version}/{os}/{arch}/file/{**path}` | one file; S3 → 302 to presigned URL (`S3UrlExpiryMinutes`, default 60), else streamed |
 | GET | `patch/{packageId}/{fromVersion}/{toVersion}/{os}/{arch}` | patch ZIP; S3 → presigned redirect, else streamed; counts a patch download |
 | GET | `patch-manifest/{packageId}/{fromVersion}/{toVersion}/{os}/{arch}` | `BuildPatch.ManifestJson` |
@@ -142,6 +142,17 @@ is security-logged). Rate-limit policy `api`.
 | Method | Route | Notes |
 |---|---|---|
 | GET | `installer/{packageId}/{version}/{os}/{arch}/{kind}[?channel=]` | `kind` = `online`/`offline`; `version` = a version (canonicalised: `1.3` = `1.3.0`) or `latest` (the same "latest" as check-update, pin included, on the channel, default stable; if that build has no installer of the kind → 404, an older version's installer is never substituted). Counts `BuildInstaller.DownloadCount`; S3 → presigned redirect; else the file with its upload file name |
+
+**AdminFilesController** `[Route("admin/files")]`, `[Authorize(Policy="Admin")]` (admin cookie only: a bearer key or no
+credentials → 302 to `/login`) — the admin UI's download links (`SiteLinks.AdminInstaller/AdminBuild/AdminPatch`),
+outside `ApiRoutes`. By row id; any `DownloadAccessMode`, any `BuildState` (draft/pending too); **no counters, no
+`DownloadLog`**, no `DownloadAccess` check or security event. Unknown id → 404.
+
+| Method | Route | Notes |
+|---|---|---|
+| GET | `admin/files/installer/{installerId}` | `BuildInstaller`; S3 → presigned redirect, else the file with its upload file name |
+| GET | `admin/files/build/{buildId}` | full build ZIP via `BuildArchiveService` (same checks as `download/…`), named `{packageId}-{version}-{os}-{arch}.zip` |
+| GET | `admin/files/patch/{patchId}` | any `BuildPatch` row; S3 → presigned redirect, else streamed as `{packageId}-{from}-to-{to}-{os}-{arch}.patch.zip` |
 
 **UploadController** — `[Authorize(Policy="ApiKey")]`; every action goes through `ApiPermissions.Allows`
 (401 no key, 404 unknown package, 403 missing permission).
@@ -182,7 +193,8 @@ decisions by `ReleaseApprovalService` with `ReleaseActor.Key(key, ip)`.
 only `Open` packages (a private or unknown id shows the same "not found"); non-deprecated versions on the channel
 (default stable) that have installers, newest first, with changelogs; the newest version per platform links
 through `installer/…/latest/…` (plus `?channel=` off stable), older ones by version. The admin package pane links
-to it; the build pane lists the build's installers with download counts.
+to it; the build pane lists the build's installers with download counts and links installers, the ZIP and the patch
+through `admin/files/…`, so private packages and unpublished builds download for a signed-in admin.
 
 ## API key permission matrix (`Auth/ApiPermissions.cs`)
 
@@ -426,19 +438,21 @@ temp root and a fixed client address `198.51.100.7`. Queries compare against a c
 parameter, never SQL `now` (precision differs). Release approval: `Infrastructure/ReleaseTestBed` (package + registered
 key + upload key; signed, draft and sign-draft helpers), `ReleaseApprovalServiceTests`, `ReleaseApprovalSettingTests`,
 `DelayedReleaseWorkerTests`, `Integration/ReleaseApprovalUiTests` (bUnit), `Contract.Tests/ReleaseApprovalContractTests`.
+`Integration/AdminFilesTests` hosts the real server (`WebApplicationFactory<Program>`, in-memory `TestStorageProvider`,
+a test-only startup-filter route that issues the admin cookie) for the `admin/files` routes.
 
 ## File structure
 
 ```
 Program.cs
-Api/{Upload,Download,Installer,Packages,Approvals,Auth}Controller.cs, SiteLinks.cs
+Api/{Upload,Download,Installer,Packages,Approvals,Auth,AdminFiles}Controller.cs, SiteLinks.cs
 Auth/{AdminAuthHandler,ApiKeyAuthHandler,ApiPermissions,DownloadAccess,PendingSecondFactor,RejectInvalidAntiforgeryAttribute}.cs
 Extensions/{HttpContextExtensions,IpAddresses}.cs
 Data/AppDbContext.cs, DesignTimeDbContextFactory.cs, Entities/ (20 entity types in 18 files)
 Migrations/20260927011420_InitialCreate*.cs, 20260928162942_ReleaseApproval*.cs, AppDbContextModelSnapshot.cs
 Models/ (TargetOS, Architecture, PlatformMapping, grid/paging models)
 Services/{Package,DownloadPage,DownloadToken,Auth,Diff,StorageSettings,ContentStorage,Upload,ReleaseApproval,SecurityLog,IpBan,RateLimit}Service.cs
-Services/{PatchJobWorker,DelayedReleaseWorker,BuildPurger,OrphanSweeper,ContentLocks,IpBanCache,SecurityEventThrottle,SecretProtector,SetupTokenService,DatabaseHealthCheck,UploadLimits}.cs
+Services/{BuildArchiveService,PatchJobWorker,DelayedReleaseWorker,BuildPurger,OrphanSweeper,ContentLocks,IpBanCache,SecurityEventThrottle,SecretProtector,SetupTokenService,DatabaseHealthCheck,UploadLimits}.cs
 Storage/{IStorageProvider,LocalStorageProvider,S3StorageProvider,StorageProviderAccessor,StorageResult}.cs
 Components/Pages/{Home,Packages,ApiKeys,Settings,Docs,Setup,Login,Logout,Error,NotFound,Download}.razor
 Components/{Layout,PackagesGrid,Shared}/, Routes.razor, App.razor
