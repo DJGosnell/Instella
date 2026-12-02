@@ -49,3 +49,4 @@ Write-GitHubOutput (@($out) + "pending=$($pending -join ',')" + "any=$(& $lower 
 
 Write-StepSummary (@('### Release plan', '', '| Component | Version | Tag | Pending |', '|---|---|---|---|') +
     @($rows | ForEach-Object { "| $($_.Component) | $($_.Version) | `$($_.Tag)` | $(if ($_.Pending) { 'yes' } else { 'no' }) |" }) + '')
+exit 0

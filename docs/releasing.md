@@ -32,13 +32,13 @@ request that should ship it.
 
 Every user-facing change adds a bullet to the changelog of the component it changes, under
 `## [Unreleased]` (a change to Instella.Core may need a bullet in more than one). The pull request that
-bumps a version renames `## [Unreleased]` to `## [<version>] - <date>` (a pre-release heading may leave
-out the date) and starts a new empty `## [Unreleased]` above it, plus the link line at the end of the
+bumps a version renames `## [Unreleased]` to `## [<version>]` (no date: git records when the tag was
+created) and starts a new empty `## [Unreleased]` above it, plus the link line at the end of the
 file.
 
 The release page's text is that section, read by `eng/release/Get-ReleaseNotes.ps1`. A release fails
-before it publishes anything when the section is missing or empty, or when a final release's heading
-has no date.
+before it publishes anything when the section is missing or empty, or when its heading has anything
+after the version, such as a date.
 
 ## What the workflow does
 
@@ -52,21 +52,21 @@ has no date.
 | `verify-cli` | windows | the CLI tests and `Invoke-ComponentPack.ps1 -Component cli` |
 | `verify-server` | ubuntu | the server tests and `verify.ps1 -Stage Migrations,Docker -NoSkip` |
 | `contract` | ubuntu | `tests/Instella.Contract.Tests` (clients against the server) |
-| `release-packages` | ubuntu | nuget.org push of the five packages and their symbols, then the tag and release page |
-| `release-cli` | ubuntu | nuget.org push of `instella-cli`, then the tag and release page |
-| `release-server` | ubuntu | the image to ghcr.io, then the tag and release page |
+| `release` | ubuntu | per pending component, in this order: packages (nuget.org push of the five packages and their symbols, tag, release page), cli (nuget.org push of `instella-cli`, tag, release page), server (the image to ghcr.io, tag, release page) |
 
-A `release-*` job runs only on `master`, only when its component is pending, and only after a reviewer
-approves it in the `release` environment. It needs its own verify job and `contract` to pass. When
-several components are pending in one run, each release job also needs the other pending components'
-verify jobs, so components that ship together pass together. A failed verify job of a component that
-is not being released blocks nothing.
+The `release` job runs only on `master`, only when a component is pending, and only after a reviewer
+approves it once in the `release` environment. It needs `plan` and `contract` to pass, and the verify
+job of every pending component: when one of those failed, the job fails before it publishes anything, so
+components that ship together pass together. A failed verify job of a component that is not being
+released blocks nothing.
 
-Each release job first checks the release notes, then publishes, and creates the tag last with
-`eng/release/Publish-GitHubRelease.ps1` (`gh release create <tag> --target <commit>`). So a tag exists
-only for a release that went out; a release job that failed half way can be re-run (`--skip-duplicate`
-on nuget.org, the image push is idempotent). Pre-release versions get a pre-release page; only a final
-packages release is marked "Latest" on GitHub.
+The job first checks the release notes of every pending component, then publishes each one and creates
+its tag after it with `eng/release/Publish-GitHubRelease.ps1` (`gh release create <tag> --target <commit>`).
+So a tag exists only for a release that went out. A failed step stops the steps after it, so a failure
+in packages leaves cli and server unreleased in that run. Re-running the job is safe: `--skip-duplicate`
+on nuget.org, the image push is idempotent, and `Publish-GitHubRelease.ps1` skips a tag that already
+exists on the same commit. Pre-release versions get a pre-release page; only a final packages release is
+marked "Latest" on GitHub.
 
 ### nuget.org
 
@@ -78,7 +78,7 @@ Renaming the workflow file or the environment breaks publishing until the policy
 
 ### The server image
 
-`release-server` publishes the server (`dotnet publish`, version from `InstellaServerVersion`), builds the
+The server steps publish the server (`dotnet publish`, version from `InstellaServerVersion`), builds the
 image from `src/Instella.Server/Dockerfile` and pushes `ghcr.io/djgosnell/instella-server:<version>`,
 plus `:latest` for a version without a pre-release suffix, with the workflow's `GITHUB_TOKEN`
 (`packages: write`). Only then does it create the `server-v<version>` tag and release page.
@@ -93,7 +93,7 @@ annotation and a line in the job summary; never a failure) when a changed compon
 
 - has a version that is already tagged: merging releases nothing until the version is bumped;
 - gained no bullet in its changelog;
-- has a pending version but no `## [<version>]` section yet: its release would fail.
+- has a pending version but no `## [<version>]` section yet, or a dated one: its release would fail.
 
 | Paths | Components |
 |---|---|

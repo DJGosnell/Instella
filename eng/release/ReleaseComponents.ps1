@@ -70,9 +70,13 @@ function Get-ComponentVersions([string]$PropsText) {
 
 function Get-ComponentTag([string]$Component, [string]$Version) { "$Component-v$Version" }
 
+# A missing tag leaves git's exit code 1 in $LASTEXITCODE; it is reset, or a workflow step
+# (pwsh exits with $LASTEXITCODE) would fail after a successful script.
 function Test-GitTag([Parameter(Mandatory)][string]$Tag) {
     $null = git -C $script:RepoRoot rev-parse -q --verify "refs/tags/$Tag" 2>$null
-    $LASTEXITCODE -eq 0
+    $exists = $LASTEXITCODE -eq 0
+    $global:LASTEXITCODE = 0
+    $exists
 }
 
 function Test-PathMatches([string]$Path, [string]$Pattern) {
@@ -89,8 +93,9 @@ function Get-ComponentsForPath([Parameter(Mandatory)][string]$Path) {
         ForEach-Object Name)
 }
 
-# The body of a changelog's "## [<version>]" section, or $null when there is none. A final
-# release's heading must carry its date ("## [0.2.0] - 2026-12-01"); Heading returns the line.
+# The body of a changelog's "## [<version>]" section, or $null when there is none. Headings carry
+# no date ("## [0.2.0]"): the tag's commit records when it was released. Heading returns the line;
+# Plain is false when anything follows the version (a date, for example).
 function Get-ChangelogSection {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Version)
     if (-not (Test-Path $Path)) { return $null }
@@ -107,13 +112,13 @@ function Get-ChangelogSection {
     $body = if ($end -gt $start + 1) { ($lines[($start + 1)..($end - 1)] -join "`n").Trim() } else { '' }
     [pscustomobject]@{
         Heading = $lines[$start]
-        Dated   = $lines[$start] -match "^## \[$escaped\] - \d{4}-\d{2}-\d{2}\s*$"
+        Plain   = $lines[$start] -match "^## \[$escaped\]\s*$"
         Body    = $body
     }
 }
 
-# The release notes of a component's version; throws when the section is missing or empty, or a
-# final release's heading has no date. Every release page is this text.
+# The release notes of a component's version; throws when the section is missing or empty, or its
+# heading carries anything after the version (release notes carry no dates). Every release page is this text.
 function Get-ReleaseNotes {
     param([Parameter(Mandatory)][string]$Component, [Parameter(Mandatory)][string]$Version)
     $c = Get-ReleaseComponent $Component
@@ -121,8 +126,8 @@ function Get-ReleaseNotes {
     $section = Get-ChangelogSection -Path $file -Version $Version
     if (-not $section) { throw "$($c.Changelog) has no '## [$Version]' section; add the release notes before releasing $Component $Version" }
     if (-not $section.Body) { throw "the '## [$Version]' section of $($c.Changelog) is empty" }
-    if (-not $Version.Contains('-') -and -not $section.Dated) {
-        throw "the $($c.Changelog) heading for a release needs its date ('## [$Version] - YYYY-MM-DD'), found '$($section.Heading)'"
+    if (-not $section.Plain) {
+        throw "the $($c.Changelog) heading must be '## [$Version]' with no date, found '$($section.Heading)'"
     }
     $section.Body
 }
