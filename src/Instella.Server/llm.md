@@ -21,9 +21,9 @@ DI (`Program.cs`):
 |---|---|
 | Singleton | `SecretProtector`, `PendingSecondFactorStore`, `SetupTokenService(configDir)`, `ServerConfigDirectory(configDir)`, `IStorageProviderAccessor→StorageProviderAccessor`, `IRateLimitService→RateLimitService`, `SecurityEventThrottle`, `IpBanCache` |
 | Transient | `IStorageProvider` = `accessor.Current` (rebuilt after settings change, no restart) |
-| Scoped | `PackageService, DownloadPageService, AuthService, DownloadAccess, DownloadTokenService, DiffService, StorageSettingsService, ContentStorageService, BuildArchiveService, UploadService, ISecurityLogService→SecurityLogService, IIpBanService→IpBanService` |
+| Scoped | `PackageService, DownloadPageService, PackageTagService, DownloadLinkService, AuthService, DownloadAccess, DownloadTokenService, DiffService, StorageSettingsService, ContentStorageService, BuildArchiveService, UploadService, ISecurityLogService→SecurityLogService, IIpBanService→IpBanService` |
 | Hosted | `PatchJobWorker`, `OrphanSweeper` |
-| Other | `AddRazorPages`, `AddProblemDetails`, `AddMemoryCache`, `AddCascadingAuthenticationState`, health check `DatabaseHealthCheck` ("database"), rate limiter policies `downloads` / `api` / `auth`, `Configure<UploadLimits>("Upload")`, Data Protection, controllers with `WireJsonContext` first in the JSON resolver chain |
+| Other | `AddRazorPages`, `AddProblemDetails`, `AddMemoryCache`, `AddCascadingAuthenticationState`, health check `DatabaseHealthCheck` ("database"), rate limiter policies `downloads` / `api` / `auth` / `links`, `Configure<UploadLimits>("Upload")`, Data Protection, controllers with `WireJsonContext` first in the JSON resolver chain |
 
 No `ManifestService`/`DownloadService`: download logic is in `DownloadController` + `PackageService`/`ContentStorageService`; the full-build ZIP stream is `BuildArchiveService.WriteZipAsync` (shared with `AdminFilesController`).
 `ContentLocks` is not registered: `ContentLocks.Shared` is one static instance per process.
@@ -49,7 +49,7 @@ vars (`Section__Key`) → command line → `{configDir}/appsettings.json` (only 
 | `Database:ConnectionString` | `Data Source={configDir}/instella.db` | `Program.cs` |
 | `ReverseProxy:KnownProxies` / `KnownNetworks` | `[]` | forwarded headers (IPs / CIDRs) |
 | `Server:TlsTerminatedByProxy` | `false` (Dockerfile: `true`) | skips HSTS + HTTPS redirect |
-| `Downloads:PermitsPerMinute` / `Api:PermitsPerMinute` / `Auth:PermitsPerMinute` | 600 / 300 / 20 | rate-limit policies `downloads` / `api` / `auth` (per client address) |
+| `Downloads:PermitsPerMinute` / `Api:PermitsPerMinute` / `Auth:PermitsPerMinute` / `Links:PermitsPerMinute` | 600 / 300 / 20 / 60 | rate-limit policies `downloads` / `api` / `auth` / `links` (per client address) |
 | `Retention:SecurityEventDays` / `Retention:DownloadLogDays` | 90 / 365 | `OrphanSweeper.ApplyRetentionAsync` (hourly, batches of 10 000) |
 | `Upload:MaxFileBytes` / `MaxFilesPerSession` / `MaxPathLength` / `MaxPathSegments` | 2 GiB / 20 000 / 260 / 32 | `UploadLimits` |
 | `Diff:Enabled` / `Diff:MaxPatchRatio` / `Diff:MaxFileBytes` | `true` / 0.9 / 256 MiB | `DiffService` (IConfiguration, not the DB); a changed file over `MaxFileBytes` on either side is shipped whole in the patch, never diffed |
@@ -66,7 +66,8 @@ columns).
 - Baseline `Migrations/20260927011420_InitialCreate`, then `20260928162942_ReleaseApproval` (renames
   `VersionBuilds.IsDraft` to `State`, since 0/1 = Published/Draft; adds `PublishAfter`, `UploadedByApiKeyId`,
   `UploadedByKeyName`, `Packages.ReleaseApproval`/`ReleaseDelayMinutes`, `ApiKeys.CanApproveReleases`; `Down` maps
-  Pending to Draft) (+ `AppDbContextModelSnapshot`). `Integration/MigrationDataTests` migrates old rows.
+  Pending to Draft), `20261202210807_PublicDownloadIndex` (`ServerSettings.PublicDownloadIndex`), `20261202213935_DownloadLinks`
+  (`PackageTags`, `DownloadLinks`, `DownloadLinkTags`, `RetiredDownloadLinkKeys`) (+ `AppDbContextModelSnapshot`). `Integration/MigrationDataTests` migrates old rows.
   `DesignTimeDbContextFactory` serves `dotnet ef`. `verify.ps1 -Stage Migrations` fails on
   `has-pending-model-changes`.
 - Every schema change is a new migration; released migrations are never edited. Before 1.0 a release
@@ -74,7 +75,7 @@ columns).
 - A database without `__EFMigrationsHistory` (created by `EnsureCreated`) is not upgradable:
   `Migrate()` tries to create existing tables and startup fails.
 
-## Entities (20 DbSets, PKs `long` unless noted)
+## Entities (24 DbSets, PKs `long` unless noted)
 
 | Entity (DbSet) | Key fields / notes |
 |---|---|
@@ -98,6 +99,10 @@ columns).
 | `DownloadLog` | BuildId FK (cascade), IsPatch, IPHash (first 16 hex of SHA-256(ip)), UserAgent?, Timestamp |
 | `IpBan` | IpAddress (unique, ≤45), Reason, CreatedByAdminId FK (restrict) |
 | `SecurityEvent` | EventType, IpAddress, Username?, ApiKeyName?, PackageId?, Details?, Timestamp (audit log) |
+| `PackageTag` (`PackageTags`) | PackageId FK (cascade), Name (`ChannelNames` rule, ≤32, unique per package, indexed) |
+| `DownloadLink` | Name ≤100 (admin label), KeyHash (SHA-256 hex of the 43-char base64url key, unique), KeyProtected (`SecretProtector`), KeyGeneration (starts 1), PasswordGeneration (starts 1, bumped by every password change), Alias? (unique, `ChannelNames` rule), Channel (default `stable`), DisplayMode (`LatestOnly`=0/`FullHistory`=1), PasswordHash? (`PasswordHasher<DownloadLink>`), ExpiresAt?, IsRevoked, CreatedAt → Tags |
+| `DownloadLinkTag` (`DownloadLinkTags`) | LinkId FK (cascade), Name (unique per link) |
+| `RetiredDownloadLinkKey` (`RetiredDownloadLinkKeys`) | LinkId FK (cascade), KeyHash (unique), RetiredAt; only logs hits, never grants access |
 
 Enums: `Models`: `TargetOS{Windows,Linux,MacOS}`, `Architecture{X64,X86,ARM64,ARM32}`. Channels are strings (`ChannelNames`).
 `Data.Entities`: `ApiKeyScope{Admin,Package}` (Admin = all packages), `DownloadAccessMode{Open,MasterKeyRequired,PackageKeyRequired}`,
@@ -105,7 +110,8 @@ Enums: `Models`: `TargetOS{Windows,Linux,MacOS}`, `Architecture{X64,X86,ARM64,AR
 `PatchJobStatus{Pending,InProgress,Completed,Failed,Dead}`, `BuildState{Published,Draft,Pending}`, `ReleaseApproval{Automatic,Delayed,Required}`,
 `SecurityEventType` (login/upload/api-key/hash-mismatch/ban/download-denied; appended, stored as int: `ReleasePending`, `ReleaseApproved`,
 `ReleaseRejected`, `ReleaseAutoPublished`, `ReleaseAutoPublishBlocked`, `ReleaseApprovalChanged`, `PublisherKeyAdded`, `PublisherKeyRemoved`,
-`DraftSigned`; these are never throttled, `SecurityEventThrottle.IsNeverThrottled`).
+`DraftSigned`; these are never throttled, `SecurityEventThrottle.IsNeverThrottled`; then `DownloadLinkCreated`, `DownloadLinkRevoked`,
+`DownloadLinkKeyRegenerated`, `DownloadLinkAliasChanged` (admin changes, written directly) and `DownloadLinkRetiredKeyUsed` (throttled)).
 Wire names come from `Instella.Core.Wire.PlatformStrings` via `Models/PlatformMapping`: os `windows|linux|macos`
 (accepts `win`, `osx`), arch `x64|x86|arm64|arm32` (accepts `amd64`, `i386`, `i686`, `aarch64`, `arm`, `armv7`).
 
@@ -192,10 +198,11 @@ decisions by `ReleaseApprovalService` with `ReleaseActor.Key(key, ip)`.
 `/login` `/logout` `/setup` `/Error` `/not-found` (`[AllowAnonymous]`).
 **Public pages** are Razor Pages (`Pages/`), not Blazor components (`App.razor` makes every routed component
 interactive, which loads `blazor.web.js`): shared layout `Pages/Shared/_PublicLayout.cshtml` + `wwwroot/css/public.css`,
-no `<script>`. `Pages/PublicPages.cs` lists their path prefixes (`/download`); error responses under them re-execute
+no `<script>`. `Pages/PublicPages.cs` lists their path prefixes (`/download`, `/get`, `/public-error`); error responses under them re-execute
 to `/public-status` (`Pages/PublicStatus.cshtml`, a script-free "Not found" / "Error N"; 404 when requested
-directly) instead of the Blazor `/not-found`. A handler answers `NotFound()` and gets that page. The UI
-exception handler (`/Error`, non-Development) is still the Blazor page for every path.
+directly) instead of the Blazor `/not-found`. A handler answers `NotFound()` and gets that page. Unhandled
+exceptions under them (non-Development) re-execute to `/public-error` (`Pages/PublicError.cshtml`, script-free, 500;
+404 when requested directly); the Blazor `/Error` handles every other UI path.
 `/download/{packageId}[?channel=]` (`Pages/Download/Package.cshtml`, `Services/DownloadPageService`) is the public download page:
 only `Open` packages (a private or unknown id, or an unknown channel, is the same 404); non-deprecated versions on the channel
 (default stable) that have installers, newest first, with changelogs; the newest version per platform links
@@ -204,6 +211,23 @@ to it; the build pane lists the build's installers with download counts and link
 through `admin/files/…`, so private packages and unpublished builds download for a signed-in admin.
 `/download` (`Pages/Download/Index.cshtml`, `DownloadPageService.GetIndexAsync`) lists every `Open` package
 (display name, description, link) while `ServerSettings.PublicDownloadIndex` is on; 404 while off (default).
+
+**Download links** (`Services/DownloadLinkService`, `Services/PackageTagService`, `[EnableRateLimiting("links")]`):
+`/get/{key-or-alias}` (`Pages/Get/Index.cshtml`) and `/get/{key-or-alias}/installer/{packageId}/{version|latest}/{os}/{arch}/{kind}`
+(`Api/LinkInstallerController`, not `[ApiController]` so its 404s stay bodiless and render `/public-status`). The link is the
+credential: it serves packages with **any** of its tags whatever their `DownloadAccessMode`, on its channel. Key = base64url of
+32 random bytes (43 chars, `DownloadLinkService.NewKey`); an alias is never 43 chars (≤32). `ResolveAsync`: key shape → hash
+lookup, else alias (normalised); unknown, revoked, expired and retired keys all return null → the same 404; a retired key logs
+`DownloadLinkRetiredKeyUsed`. `latest` = `PackageService.GetInstallerAsync(…, link.Channel)` (pin respected); a specific version
+needs `FullHistory`, the link channel and not deprecated. Counted in `BuildInstaller.DownloadCount`. Password: plain form POST
+(Razor Pages antiforgery), backoff `link:{id}@{ip}` (3 free failures, then `RateLimitService` exponential; 429 while blocked),
+success → 303 + cookie `instella-link` (session, Secure, HttpOnly, SameSite=Lax, path `/get/{key-or-alias}`, value =
+Data Protection purpose `Instella.DownloadLink.Unlock.v1` of `{linkId}:{KeyGeneration}:{PasswordGeneration}`). `RegenerateKeyAsync` retires the old
+hash, bumps `KeyGeneration` (ends unlock cookies), keeps the alias. `SetPasswordAsync` (set, change or clear) bumps `PasswordGeneration`, which also ends issued cookies. Pages send
+`Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Admin API for the Links page: `CreateAsync(DownloadLinkOptions)`,
+`ListAsync`, `GetAsync`, `GetKey`, `UpdateAsync`, `SetExpiryAsync`, `SetPasswordAsync`, `RevokeAsync`, `RegenerateKeyAsync`,
+`SetAliasAsync`, `GetMatchedPackagesAsync` (with `LinkUpdateWarning`: `PackageKeyRequired` → `NeedsDownloadToken`,
+`MasterKeyRequired` → `CannotUpdate`); tags: `PackageTagService.{GetTags,GetAllTagNames,AddTag,RemoveTag,SetTags}Async`.
 
 ## API key permission matrix (`Auth/ApiPermissions.cs`)
 
@@ -284,11 +308,11 @@ saves storage settings (`ServerSettings`). Once an admin exists, `/setup` redire
 
 | Mechanism | Scope | Behaviour |
 |---|---|---|
-| ASP.NET rate limiter, policies `downloads` / `api` / `auth` | `DownloadController` + `InstallerController` / `PackagesController` / `AuthController` | fixed window per `GetClientIpAddress()`, 600 / 300 / 20 per minute → 429 |
+| ASP.NET rate limiter, policies `downloads` / `api` / `auth` / `links` | `DownloadController` + `InstallerController` / `PackagesController` / `AuthController` / `/get` page + `LinkInstallerController` | fixed window per `GetClientIpAddress()`, 600 / 300 / 20 / 60 per minute → 429 |
 | Login backoff (`RateLimitService`) | login, TOTP | `login:{user}@{ip}` (exponential from the first failure) plus `login-ip:{ip}` (the same schedule after 20 failures across any usernames); expired entries cleaned at most once a minute; at most 100 000 keys (oldest evicted) |
 | No existence oracle | `DownloadAccess.CheckAsync(…, unknown)` | no / invalid credentials on a non-Open package → the route's unknown-package answer (404, or check-update's "no update"); valid credential lacking permission → 403 |
 | `SecurityEventThrottle` (singleton) | `SecurityLogService` | a repeat of (type, ip, package) within 60 s is counted, not written; the next written one gets "(+N similar)" |
-| `RateLimitService` (singleton, in-memory, lost on restart) | keys `login:{user}@{ip}`, `upload:{keyhash16}@{ip}` | exponential backoff on failures: 1 s ×2 up to 900 s; reset 900 s after last failure; `Retry-After` on upload 429 |
+| `RateLimitService` (singleton, in-memory, lost on restart) | keys `login:{user}@{ip}`, `upload:{keyhash16}@{ip}`, `link:{linkId}@{ip}` (download-link password) | exponential backoff on failures: 1 s ×2 up to 900 s; reset 900 s after last failure; `Retry-After` on upload 429 |
 | `IpBan` table (`IpBanService`, admin Settings → Security) | every request except `/healthz` | permanent; a middleware in `Program.cs` right after forwarded headers → 403 (`ApiError` JSON under `/api`); `IpBanCache` (singleton set, reloaded after 15 s or when `IpBanService` changes a ban) |
 
 `/healthz` is not rate limited.
@@ -422,7 +446,7 @@ deadlock with an upload) and hold them until the blobs are deleted after commit.
 ## Error handling
 
 Non-Development: `/api/*` → `UseExceptionHandler()` → RFC 7807 ProblemDetails with `traceId`, no exception
-details; UI → re-execute `/Error` (shows request id). UI 404s → `/not-found` (API 404s untouched; public page prefixes → `/public-status`). Development
+details; public page prefixes → `/public-error` (script-free); other UI → re-execute `/Error` (shows request id). UI 404s → `/not-found` (API 404s untouched; public page prefixes → `/public-status`). Development
 keeps the developer exception page. EF command logging is `Warning` in `appsettings.json`.
 
 ## Docker
@@ -449,23 +473,25 @@ key + upload key; signed, draft and sign-draft helpers), `ReleaseApprovalService
 `DelayedReleaseWorkerTests`, `Integration/ReleaseApprovalUiTests` (bUnit), `Contract.Tests/ReleaseApprovalContractTests`.
 `Integration/AdminFilesTests` hosts the real server (`WebApplicationFactory<Program>`, in-memory `TestStorageProvider`,
 a test-only startup-filter route that issues the admin cookie) for the `admin/files` routes.
-Public pages: `Integration/PublicPagesHttpTests` (`WebApplicationFactory`, `PublicPagesServer`: no `<script>`, 404s, index on/off).
+Public pages: `Integration/PublicPagesHttpTests` (`WebApplicationFactory`, `PublicPagesServer`: no `<script>`, 404s, index on/off;
+the server takes an environment and extra settings). Download links: `Services/DownloadLinkServiceTests` (service level) and
+`Integration/LinkPagesHttpTests` (pages, installer route, identical 404s, password + cookie, regeneration, rate limit, public error page).
 
 ## File structure
 
 ```
 Program.cs
-Api/{Upload,Download,Installer,Packages,Approvals,Auth,AdminFiles}Controller.cs, SiteLinks.cs
+Api/{Upload,Download,Installer,Packages,Approvals,Auth,AdminFiles,LinkInstaller}Controller.cs, SiteLinks.cs
 Auth/{AdminAuthHandler,ApiKeyAuthHandler,ApiPermissions,DownloadAccess,PendingSecondFactor,RejectInvalidAntiforgeryAttribute}.cs
 Extensions/{HttpContextExtensions,IpAddresses}.cs
-Data/AppDbContext.cs, DesignTimeDbContextFactory.cs, Entities/ (20 entity types in 18 files)
-Migrations/20260927011420_InitialCreate*.cs, 20260928162942_ReleaseApproval*.cs, 20261202210807_PublicDownloadIndex*.cs, AppDbContextModelSnapshot.cs
+Data/AppDbContext.cs, DesignTimeDbContextFactory.cs, Entities/ (24 entity types in 21 files)
+Migrations/20260927011420_InitialCreate*.cs, 20260928162942_ReleaseApproval*.cs, 20261202210807_PublicDownloadIndex*.cs, 20261202213935_DownloadLinks*.cs, AppDbContextModelSnapshot.cs
 Models/ (TargetOS, Architecture, PlatformMapping, grid/paging models)
-Services/{Package,DownloadPage,DownloadToken,Auth,Diff,StorageSettings,ContentStorage,Upload,ReleaseApproval,SecurityLog,IpBan,RateLimit}Service.cs
+Services/{Package,PackageTag,DownloadLink,DownloadPage,DownloadToken,Auth,Diff,StorageSettings,ContentStorage,Upload,ReleaseApproval,SecurityLog,IpBan,RateLimit}Service.cs
 Services/{BuildArchiveService,PatchJobWorker,DelayedReleaseWorker,BuildPurger,OrphanSweeper,ContentLocks,IpBanCache,SecurityEventThrottle,SecretProtector,SetupTokenService,DatabaseHealthCheck,UploadLimits}.cs
 Storage/{IStorageProvider,LocalStorageProvider,S3StorageProvider,StorageProviderAccessor,StorageResult}.cs
 Components/Pages/{Home,Packages,ApiKeys,Settings,Docs,Setup,Login,Logout,Error,NotFound}.razor
 Components/{Layout,PackagesGrid,Shared}/, Routes.razor, App.razor
-Pages/ (Razor Pages): _ViewImports, _ViewStart, PublicPages.cs, PublicStatus, Shared/{_PublicLayout,_InstallerLinks}, Download/{Index,Package}
+Pages/ (Razor Pages): _ViewImports, _ViewStart, PublicPages.cs, PublicStatus, PublicError, Shared/{_PublicLayout,_InstallerLinks}, Download/{Index,Package}, Get/Index
 Dockerfile, appsettings.json, wwwroot/
 ```

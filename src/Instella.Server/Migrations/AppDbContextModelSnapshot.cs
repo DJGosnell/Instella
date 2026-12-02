@@ -221,6 +221,97 @@ namespace Instella.Server.Migrations
                     b.ToTable("BuildPatches");
                 });
 
+            modelBuilder.Entity("Instella.Server.Data.Entities.DownloadLink", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Alias")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("stable");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DisplayMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsRevoked")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("KeyGeneration")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("KeyProtected")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PasswordGeneration")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Alias")
+                        .IsUnique();
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique();
+
+                    b.ToTable("DownloadLinks");
+                });
+
+            modelBuilder.Entity("Instella.Server.Data.Entities.DownloadLinkTag", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LinkId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LinkId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("DownloadLinkTags");
+                });
+
             modelBuilder.Entity("Instella.Server.Data.Entities.DownloadLog", b =>
                 {
                     b.Property<long>("Id")
@@ -443,6 +534,30 @@ namespace Instella.Server.Migrations
                     b.ToTable("PackagePublisherKeys");
                 });
 
+            modelBuilder.Entity("Instella.Server.Data.Entities.PackageTag", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("PackageId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name");
+
+                    b.HasIndex("PackageId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("PackageTags");
+                });
+
             modelBuilder.Entity("Instella.Server.Data.Entities.PackageVersion", b =>
                 {
                     b.Property<long>("Id")
@@ -534,6 +649,33 @@ namespace Instella.Server.Migrations
                     b.HasIndex("Status", "NextAttemptAt");
 
                     b.ToTable("PendingPatchJobs");
+                });
+
+            modelBuilder.Entity("Instella.Server.Data.Entities.RetiredDownloadLinkKey", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("LinkId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("RetiredAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique();
+
+                    b.HasIndex("LinkId");
+
+                    b.ToTable("RetiredDownloadLinkKeys");
                 });
 
             modelBuilder.Entity("Instella.Server.Data.Entities.SecurityEvent", b =>
@@ -926,6 +1068,17 @@ namespace Instella.Server.Migrations
                     b.Navigation("ToBuild");
                 });
 
+            modelBuilder.Entity("Instella.Server.Data.Entities.DownloadLinkTag", b =>
+                {
+                    b.HasOne("Instella.Server.Data.Entities.DownloadLink", "Link")
+                        .WithMany("Tags")
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Link");
+                });
+
             modelBuilder.Entity("Instella.Server.Data.Entities.DownloadLog", b =>
                 {
                     b.HasOne("Instella.Server.Data.Entities.VersionBuild", "Build")
@@ -988,6 +1141,17 @@ namespace Instella.Server.Migrations
                     b.Navigation("Package");
                 });
 
+            modelBuilder.Entity("Instella.Server.Data.Entities.PackageTag", b =>
+                {
+                    b.HasOne("Instella.Server.Data.Entities.Package", "Package")
+                        .WithMany("Tags")
+                        .HasForeignKey("PackageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Package");
+                });
+
             modelBuilder.Entity("Instella.Server.Data.Entities.PackageVersion", b =>
                 {
                     b.HasOne("Instella.Server.Data.Entities.Package", "Package")
@@ -1015,6 +1179,17 @@ namespace Instella.Server.Migrations
                     b.Navigation("FromBuild");
 
                     b.Navigation("ToBuild");
+                });
+
+            modelBuilder.Entity("Instella.Server.Data.Entities.RetiredDownloadLinkKey", b =>
+                {
+                    b.HasOne("Instella.Server.Data.Entities.DownloadLink", "Link")
+                        .WithMany()
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Link");
                 });
 
             modelBuilder.Entity("Instella.Server.Data.Entities.UploadSessionFile", b =>
@@ -1050,6 +1225,11 @@ namespace Instella.Server.Migrations
                     b.Navigation("Version");
                 });
 
+            modelBuilder.Entity("Instella.Server.Data.Entities.DownloadLink", b =>
+                {
+                    b.Navigation("Tags");
+                });
+
             modelBuilder.Entity("Instella.Server.Data.Entities.Package", b =>
                 {
                     b.Navigation("ApiKeys");
@@ -1057,6 +1237,8 @@ namespace Instella.Server.Migrations
                     b.Navigation("Channels");
 
                     b.Navigation("PublisherKeys");
+
+                    b.Navigation("Tags");
 
                     b.Navigation("Versions");
                 });
