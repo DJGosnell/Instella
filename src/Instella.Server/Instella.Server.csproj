@@ -5,8 +5,8 @@
     <Description>Package distribution server with Blazor admin UI and REST API</Description>
     <!-- A deployed application, not a library: it ships as a container image.
          Microsoft.NET.Sdk.Web disables packing implicitly, but only an explicit
-         setting silences the pack warning. Version comes from the central
-         VersionPrefix in Directory.Build.props. -->
+         setting silences the pack warning. Version comes from
+         InstellaServerVersion in Version.props. -->
     <IsPackable>false</IsPackable>
     <!-- Microsoft.NET.Sdk.Web opts into a warning whenever a non-packable web
          project is packed. Packing the whole solution is exactly what verify.ps1

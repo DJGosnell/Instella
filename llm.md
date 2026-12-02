@@ -23,9 +23,22 @@ updates. Brotli is used only inside patch blobs.
 **Security model**: `docs/security-model.md` (trust chain, server trust, HTTPS, elevation) and
 `docs/signing-and-keys.md` (publisher keys). Format versions and API policy: `docs/compatibility.md`.
 Windows services: `docs/windows-services.md`. Server deployment: `docs/server-deployment.md`. Local gate: `docs/verification.md`. Releases:
-`scripts/release.ps1 -Tag v0.1.0[-rc.1] [-Push]` (clean tree at the tag, tag = `VersionPrefix`, dated
-CHANGELOG heading for a final release, `verify.ps1 -NoSkip -VersionSuffix`, pack to `artifacts/<tag>/`,
-server image, push only with `-Push`).
+`docs/releasing.md`. Three components with their own versions in `Version.props` (imported by
+`Directory.Build.props`; the version includes any `-rc.N` suffix, no `VersionSuffix`): `packages`
+(`InstellaPackagesVersion`: Core, Sdk, Installer.Runtime, Installer.Build, Installer.Testing),
+`cli` (`InstellaCliVersion`: instella-cli) and `server` (`InstellaServerVersion`: the ghcr.io image).
+Tags `<component>-v<version>`; a version without a tag is released by `.github/workflows/release.yml`
+on push to master (env `release`; nuget.org trusted publishing; image `:<version>` + `:latest` for
+finals before the tag), tag + release page last via `gh release create --target`. Scripts:
+`eng/release/` (`Get-PendingReleases`, `Test-VersionBumps` (PR warnings, path map in
+`ReleaseComponents.ps1`), `Get-ReleaseNotes`, `Invoke-ComponentPack`, `Publish-GitHubRelease`);
+local rehearsal `scripts/release.ps1 -Component <packages|cli|server>`. **Every user-facing change adds
+a bullet under `## [Unreleased]` in the right changelog**: `CHANGELOG.md` (packages),
+`src/Instella.CLI/CHANGELOG.md`, `src/Instella.Server/CHANGELOG.md`; a release page is that
+component's `## [<version>]` section and a release fails without it (a final's heading needs a date).
+The CLI embeds the packages version (`AssemblyMetadata InstellaPackagesVersion`): `init` writes it
+into Runtime/Build references (`ProjectTemplate.PackageVersion`), `ci init` installs the CLI's own
+version (`ProjectTemplate.CliVersion`).
 
 **Versions are canonical**: `AppVersions` (Core, internal) treats `1.3`, `1.3.0` and `1.3.0.0` as one
 version (a zero revision is dropped) at every comparison in Core, Runtime, SDK, CLI and the server.

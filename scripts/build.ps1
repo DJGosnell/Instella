@@ -16,24 +16,19 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
 
-# Detect version from Directory.Build.props if not provided.
-# VersionPrefix in Directory.Build.props is the single source of version truth for the
-# whole repository, packages and container image alike (no project sets its own <Version>).
+# Detect the version if not provided: the server's own version, InstellaServerVersion in
+# Version.props (docs/releasing.md). The server is versioned apart from the packages and the CLI.
 if (-not $Version) {
-    $propsPath = "Directory.Build.props"
+    $propsPath = "Version.props"
     if (Test-Path $propsPath) {
-        [xml]$props = Get-Content $propsPath
-        # PropertyGroup is an array whenever the file declares more than one, so
-        # take the first non-empty VersionPrefix instead of indexing a fixed slot.
-        $Version = $props.Project.PropertyGroup.VersionPrefix |
-            Where-Object { $_ } |
-            Select-Object -First 1
+        $node = ([xml](Get-Content $propsPath)).SelectSingleNode('/Project/PropertyGroup/InstellaServerVersion')
+        if ($node) { $Version = $node.InnerText.Trim() }
         if ($Version) {
-            Write-Host "Detected version from Directory.Build.props: $Version" -ForegroundColor Gray
+            Write-Host "Detected version from Version.props: $Version" -ForegroundColor Gray
         }
     }
     if (-not $Version) {
-        throw "Version not specified and could not be detected from $propsPath (VersionPrefix). Use -Version parameter."
+        throw "Version not specified and could not be detected from $propsPath (InstellaServerVersion). Use -Version parameter."
     }
 }
 

@@ -276,7 +276,7 @@ public static class CiTemplate
         y.AppendLine("          dotnet-version: 10.0.x");
         y.AppendLine("      - name: Install the Instella CLI");
         y.AppendLine("        run: |");
-        y.AppendLine($"          dotnet tool install --global instella-cli --version {ProjectTemplate.PackageVersion}");
+        y.AppendLine($"          dotnet tool install --global instella-cli --version {ProjectTemplate.CliVersion}");
         y.AppendLine("          echo \"$HOME/.dotnet/tools\" >> \"$GITHUB_PATH\"");
         AppendKeyServiceLogin(y, o.Signing, gitHub);
         y.AppendLine("      - name: Upload the release");
