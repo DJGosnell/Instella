@@ -129,6 +129,7 @@ return await InstellaInstaller.Create()                    // -> InstallerBuilde
 | `WithFileAssociation(ext, description, icon?=null)` | Icon must be `ImageSource.FromFile` (else throws) |
 | `WithAutoStart(bool=true)` / `WithPathRegistration(bool=true)` | System-integration toggles |
 | `WithLaunchAfterInstall(bool checkedByDefault=true)` | Wizard's last page offers "Launch {app} when I click Finish" (interactive only; an elevated install starts the app via `explorer.exe`, as the signed-in user). `instella init` templates call it |
+| `WithUninstallDataChoice(string label)` | Opt-in "also remove the app's data" at uninstall (issue #9). Interactive uninstall shows the one-page uninstall window (`Runners/UninstallPage.cs`, `InteractivePages.BuildPage` on `UninstallModeRunner.HostFactory` / `InstallerServices.HostFactory`) with a check box carrying the label, unchecked; silent uses `--remove-app-data`. Chosen → the uninstall handler gets `INSTELLA_UNINSTALL_REMOVE_DATA=1` (SDK `AppUpgradeContext.RemoveAppData`); never on other modes. Instella never deletes the data. Blank label → `Build()` throws |
 | `WithNewerVersionPrompt(bool enabled=true)` | Interactive first install/upgrade only (not silent, not the elevated relaunch, not with `--no-newer-check`): before the scope page, `NewerVersionOffer` lists `packages/{id}/versions` (channel = `WithChannel`, non-deprecated, a build for this OS/arch with an `online` installer), takes the highest version above its own, verifies that version's signed release with the compiled publisher keys (`MustEqual`), and asks Yes (download + run it) / No (install this version) / Cancel (exit 1). The download goes to `%TEMP%\Instella\handoff\{guid}\{fileName}` and must match the signed size + SHA-256; it runs with the original args + `--no-newer-check`, and this process exits with its exit code. Any failure before the prompt (offline, 8 s timeout, private package, unsigned/untrusted release, no installer) is logged and the install carries on silently; a failed download shows a message and installs this version. Build() requires `WithServer` + a publisher key. `instella init` templates call it; the sample calls it when it has a key |
 | `WithVersionSelection(bool enabled=true)` | Accepts `--list-versions` (prints versions with an `online` installer for this OS/arch on `--channel`, non-deprecated, newest first, marks latest / this installer, full changelogs; attaches to the parent console), `--app-version <v\|latest>` (own version or `latest` when it is the latest → installs here; another listed version → verified handoff; not listed → 40) and `--choose-version` (Win32 page with a drop-down, this installer's version always offered; cancel → 1; with `--silent` → 40). The handed-over installer gets the args minus the selection flags and `--channel`, plus `--no-newer-check`. Without the call the flags exit 40. Needs `WithServer` + a publisher key. Server errors → 21; an installer that does not verify → 12. Sample: on; `init` template: commented out |
 | `WithPrerequisite(Action<PrerequisiteBuilder>)` | `WithName`(req)/`WithBundlePath`/`WithDownloadUrl`+`WithSha256`/`WithDetectionRegistry`/`WithInstallArguments`/`WithSuccessExitCodes` |
@@ -257,6 +258,7 @@ platform pattern-matches the closed `Widget` hierarchy (no per-widget renderer i
 --allow-downgrade     Let an older installer replace a newer installed version
 --force               Install into a non-empty folder with no installed manifest
 --force-close         Close programs using the app's files without asking (silent upgrade/repair: else exit 24; uninstall: else exit 32)
+--remove-app-data     With --uninstall only (other modes → 40): tell the uninstall handler to remove the app's data (WithUninstallDataChoice; else ignored, logged); interactive: starts the box checked
 --no-newer-check      Do not offer a newer version (WithNewerVersionPrompt); added to the handed-over installer
 --list-versions       (WithVersionSelection) print installable versions + changelogs for --channel (default WithChannel)
 --app-version <v|latest>  (WithVersionSelection) install that version; works with --silent
@@ -568,7 +570,7 @@ or the stub, `.exe` added on Windows / dropped elsewhere; a newer `contractVersi
 fails the operation (15 / 25) and rolls back, an absent file means no program.
 `AppUpgradeRunner` checks the program is one of the version's files, runs it through
 `IProgramRunner.RunCapturedAsync` (no shell, stdin closed, cwd = install folder, env
-`INSTELLA_UPGRADE_CONTRACT`, Windows kill-on-close job object `ChildProcessJob`, time limit ends the tree),
+`INSTELLA_UPGRADE_CONTRACT`; uninstall with `AppUpgradeRequest.RemoveAppData` also `INSTELLA_UNINSTALL_REMOVE_DATA=1`, otherwise that variable is removed (`ProgramStart.Unset`), Windows kill-on-close job object `ChildProcessJob`, time limit ends the tree),
 logs stdout (Info) / stderr (Warn) with caps (4,096 chars per line, 1 MiB per run), parses
 `##instella progress <0-100> [text]`, and maps exit codes (0 ok, 1 failed, 2 refused, 3 not understood; all
 non-zero roll back). Contract v1 args (`AppUpgradeContract.BuildArguments`): `--instella-upgrade|--instella-uninstall
@@ -701,7 +703,11 @@ Uninstall/Update/Repair.
 
 ### Uninstall and cleanup
 
-Uninstall: recover → read installed manifest (missing → 31) → confirm (interactive Windows) →
+Uninstall: recover → read installed manifest (missing → 31) → confirm (interactive Windows; Yes/No message box, or with
+`WithUninstallDataChoice` the one-page uninstall window `UninstallPage`: one check box per `UninstallChoice`
+row, Cancel → 1; asked only in the process that runs the uninstall, i.e. the elevated child, which gets
+`--remove-app-data` forwarded by `ElevationGate.ForwardArgs`; window not available → Yes/No box, data kept,
+warning) →
 programs using the app's files (`RunningAppGate`): interactive asks (Cancel → 1), silent without
 `--force-close` → 32 with nothing changed → stop (dependents first, stuck `StopPending` → process ended)
 and delete every recorded service (`RemoveServicesAsync`; failure → restart the stopped ones, **33**,
@@ -903,7 +909,7 @@ uninstall), `KnownFolderPath(KnownFolder, scope)` (the fake profile migrations s
 `StartProcess(exe, closes)` / `IsProcessRunning(exe)` (fake running programs). Programs (the app's upgrade
 program, migration programs) are never started: `WhenProgramRuns(run => ProgramOutcome.Exit(code, lines…) |
 TimeOut() | CannotStart(msg), .WithErrorOutput(…))` decides (default exit 0; the delegate may edit
-`FileSystem`), `ProgramRuns` records `ProgramRun(Path, Arguments, WorkingDirectory)`. `LogSink` also captures a
+`FileSystem`), `ProgramRuns` records `ProgramRun(Path, Arguments, WorkingDirectory)` with `Environment` (the variables Instella added). `LogSink` also captures a
 full run's log (`InstallerServices.Log`).
 
 **`MigrationHarness`** runs one migration alone:
@@ -1021,7 +1027,9 @@ The SDK does not change the app's DLL search policy.
 Exit mapping: not a contract call / newer contract / bad args → 3; `AppUpgradeRefusedException` → 2; any other
 exception → 1; success → 0 (a final `##instella progress 100` is written if the handler reported less); uninstall
 without a handler → 0. `TryParse(args, out context, out error)`, `IsInstellaInvocation(args)`,
-`AppUpgradeContext.ToArguments()` (exact contract arguments, for tests). The package's `build/Instella.Sdk.props`/
+`AppUpgradeContext.ToArguments()` (exact contract arguments, for tests). `AppUpgradeContext.RemoveAppData`: true only on
+uninstall when `INSTELLA_UNINSTALL_REMOVE_DATA` (`AppUpgradeContext.RemoveAppDataVariable`) is `1`; `RunAsync` reads it
+from the environment (`TryParse` does not); not part of `ToArguments()`. The package's `build/Instella.Sdk.props`/
 `.targets` generate `instella-upgrade.json` (see "App upgrade programs" under the runtime).
 
 ## Diff and checksum (in Instella.Core)

@@ -39,6 +39,28 @@ internal class ProcessProgramRunnerTests
     }
 
     [Test]
+    [NonParallelizable]
+    public async Task UnsetVariables_AreNotInherited()
+    {
+        const string name = "INSTELLA_TEST_INHERITED";
+        var saved = Environment.GetEnvironmentVariable(name);
+        Environment.SetEnvironmentVariable(name, "leaked");
+        try
+        {
+            var lines = new List<string>();
+            await ProcessProgramRunner.Instance.RunCapturedAsync(
+                new ProgramStart(Cmd, ["/c", "echo [%INSTELLA_TEST_INHERITED%]"], Path.GetTempPath(), new Dictionary<string, string>(), Unset: [name]),
+                (_, l) => lines.Add(l), TimeSpan.FromMinutes(1), CancellationToken.None);
+            Assert.That(lines, Does.Contain("[%INSTELLA_TEST_INHERITED%]"), "cmd leaves an undefined variable as written");
+            Assert.That(lines, Does.Not.Contain("[leaked]"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(name, saved);
+        }
+    }
+
+    [Test]
     public async Task TheWorkingDirectory_IsTheOneGiven()
     {
         var dir = Directory.CreateTempSubdirectory("instella-cwd-").FullName;

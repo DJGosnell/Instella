@@ -21,6 +21,7 @@ namespace Instella.Installer.Runtime.Runners;
 /// <item><c>--manage</c> → <see cref="InstallerMode.Manage"/>.</item>
 /// <item><c>--cleanup</c> → <see cref="InstallerMode.Cleanup"/>.</item>
 /// <item><c>--recover</c> → <see cref="InstallerMode.Recover"/>.</item>
+/// <item><c>--remove-app-data</c> with any mode but <see cref="InstallerMode.Uninstall"/> → <see cref="DispatchKind.Invalid"/>.</item>
 /// <item>
 ///   No mode flag: if a sibling <c>.instella-manifest.json</c> is present
 ///   (binary staged inside an install dir after a successful first install),
@@ -32,6 +33,9 @@ namespace Instella.Installer.Runtime.Runners;
 internal static class ModeDispatcher
 {
     public const string ManifestFileName = ".instella-manifest.json";
+
+    /// <summary>Uninstall: also remove the app's data (<c>WithUninstallDataChoice</c>).</summary>
+    public const string RemoveAppDataFlag = "--remove-app-data";
 
     /// <summary>
     /// Parse <paramref name="args"/> and resolve the dispatch decision.
@@ -61,6 +65,7 @@ internal static class ModeDispatcher
         var force = false;
         var forceClose = false;
         var elevatedChild = false;
+        var removeAppData = false;
         string? scope = null;
         InstallerMode? explicitMode = null;
 
@@ -104,6 +109,9 @@ internal static class ModeDispatcher
                 case "--elevated-child":
                     elevatedChild = true;
                     break;
+                case RemoveAppDataFlag:
+                    removeAppData = true;
+                    break;
                 case "--scope":
                     if (i + 1 < own.Length) scope = own[++i];
                     break;
@@ -130,19 +138,19 @@ internal static class ModeDispatcher
             explicitPath = normalized;
         }
 
-        if (explicitMode is { } m)
-            return new DispatchResult(DispatchKind.Mode, m, explicitPath, IsSilent: isSilent,
-                AllowDowngrade: allowDowngrade, Force: force, ForceClose: forceClose,
-                ScopeArgument: scope, ElevatedChild: elevatedChild);
-
         // No explicit mode: probe for a sibling installed manifest. The
         // caller supplies the probe result in tests; in production it's
         // computed against the running binary's directory.
-        var hasSibling = siblingManifestProbe ?? ProbeSiblingManifest();
-        var defaultMode = hasSibling ? InstallerMode.Manage : InstallerMode.FirstInstall;
-        return new DispatchResult(DispatchKind.Mode, defaultMode, explicitPath, IsSilent: isSilent,
+        var mode = explicitMode ?? ((siblingManifestProbe ?? ProbeSiblingManifest()) ? InstallerMode.Manage : InstallerMode.FirstInstall);
+
+        // The data choice belongs to uninstall only: anywhere else it would be silently ignored.
+        if (removeAppData && mode != InstallerMode.Uninstall)
+            return new DispatchResult(DispatchKind.Invalid, mode, null,
+                Problem: $"{RemoveAppDataFlag} can only be used with --uninstall");
+
+        return new DispatchResult(DispatchKind.Mode, mode, explicitPath, IsSilent: isSilent,
             AllowDowngrade: allowDowngrade, Force: force, ForceClose: forceClose,
-            ScopeArgument: scope, ElevatedChild: elevatedChild);
+            ScopeArgument: scope, ElevatedChild: elevatedChild, RemoveAppData: removeAppData);
     }
 
     private static bool ProbeSiblingManifest()
@@ -200,6 +208,7 @@ internal enum DispatchKind
 /// <param name="Problem">Why the command line is <see cref="DispatchKind.Invalid"/>.</param>
 /// <param name="Existing">The installation of this app the install targets (upgrade or repair in place).</param>
 /// <param name="Installations">Several installations found and none chosen yet: the scope page chooses.</param>
+/// <param name="RemoveAppData"><c>--remove-app-data</c>: uninstall only; the app's uninstall handler is told to remove its data.</param>
 internal readonly record struct DispatchResult(
     DispatchKind Kind,
     InstallerMode Mode,
@@ -214,7 +223,8 @@ internal readonly record struct DispatchResult(
     InstallationScope? Scope = null,
     string? Problem = null,
     ExistingInstallation? Existing = null,
-    System.Collections.Generic.IReadOnlyList<ExistingInstallation>? Installations = null)
+    System.Collections.Generic.IReadOnlyList<ExistingInstallation>? Installations = null,
+    bool RemoveAppData = false)
 {
     /// <summary><see cref="Cli"/>, or no flags.</summary>
     public Builders.CliArgs CliOrEmpty => Cli ?? Builders.CliArgs.Empty;

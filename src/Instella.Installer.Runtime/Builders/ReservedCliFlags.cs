@@ -32,6 +32,8 @@ internal static class ReservedCliFlags
         "--allow-downgrade",
         "--force",
         "--force-close",
+        // Uninstall: also remove the app's data (WithUninstallDataChoice).
+        "--remove-app-data",
         "--no-newer-check",
         "--list-versions",
         "--app-version",

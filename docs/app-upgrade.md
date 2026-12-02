@@ -146,7 +146,10 @@ Version 1 is a frozen format ([compatibility.md](compatibility.md#formats-and-re
 Versions are canonical (`1.2` is passed as `1.2.0`).
 
 - **Working directory:** the install folder. **stdin:** closed. **Environment:** inherited, plus
-  `INSTELLA_UPGRADE_CONTRACT=1`.
+  `INSTELLA_UPGRADE_CONTRACT=1`. On uninstall only, also `INSTELLA_UNINSTALL_REMOVE_DATA=1` when the
+  user chose to remove the app's data ([below](#removing-the-apps-data-at-uninstall)); otherwise the
+  variable is removed, even when the installer itself was started with it. It is additive within contract 1: the arguments do not change, and a program
+  that does not know the variable ignores it.
 - **stdout:** a line `##instella progress <0-100> [text]` moves the progress bar and shows the text
   ("Upgrading your data…" until the program says otherwise). Every line is written to the install or
   update log; a malformed `##instella` line is logged as a warning and otherwise ignored.
@@ -189,6 +192,40 @@ app's files, an unusable path, not JSON) fails the install or update and rolls i
 stays on its working version; fix it by publishing a new release. There is no switch to skip the
 program.
 
+## Removing the app's data at uninstall
+
+An app that keeps data outside its install folder (a model cache, downloaded runtimes) can let the user
+decide at uninstall whether that data goes. Opt in on the installer:
+
+```csharp
+.WithUninstallDataChoice("Also remove the downloaded models (5 GB)")
+```
+
+- **Interactive uninstall** then shows one uninstall window instead of the Yes/No box: the question,
+  a check box with your label (unchecked), and Uninstall / Cancel. Cancel exits 1 with nothing
+  changed. For a machine-wide installation the window is shown by the elevated process only, so the
+  question is asked once; the Manage window's Uninstall works the same way.
+- **Silent uninstall** removes the data only with `--remove-app-data`
+  (`--uninstall --silent --remove-app-data`). Given to an interactive uninstall, the flag starts the box
+  checked. With any other mode the flag exits 40; without `WithUninstallDataChoice` it is ignored (logged).
+- **The handler** (`handlesUninstall`) runs with `INSTELLA_UNINSTALL_REMOVE_DATA=1` when removal was
+  chosen; in the SDK `context.RemoveAppData` is true. Keeping the data is the default everywhere.
+  Instella never deletes the data itself: what counts as the app's data, and whether it is shared with
+  other installations, is the handler's decision.
+
+```csharp
+static async Task UninstallAsync(AppUpgradeContext context, CancellationToken ct)
+{
+    if (context.RemoveAppData)
+        Directory.Delete(ModelCache.Folder, recursive: true);
+}
+```
+
+**Shared caches.** A cache several versions or installations share must survive an ordinary uninstall
+and upgrade; delete it only when `RemoveAppData` is true. Installations keep the uninstaller (stub) of
+the last installer that ran, and in-app updates never replace it: the choice appears only after the
+user runs an installer built with `WithUninstallDataChoice`.
+
 ## Testing
 
 - **The program:** create an `AppUpgradeContext`, turn it into arguments with `ToArguments()`, and call
@@ -198,7 +235,9 @@ program.
 - **The installer:** `InstellaTestHarness.WhenProgramRuns(run => ProgramOutcome.Exit(0, "##instella progress 50 …"))`
   decides what the program does in `RunFullAsync` (`Exit`, `TimeOut()`, `CannotStart(…)`,
   `WithErrorOutput(…)`); the delegate can change the harness file system to simulate data.
-  `ProgramRuns` lists every program started, with its arguments and working directory. Nothing is ever
+  `ProgramRuns` lists every program started, with its arguments, working directory and the
+  `Environment` variables Instella added (`INSTELLA_UNINSTALL_REMOVE_DATA` on an uninstall that
+  removes the data). Nothing is ever
   really started. `LogSink` holds the run's log, including the program's output.
 
 ## Installations from 0.1.0-rc.1 and rc.2
