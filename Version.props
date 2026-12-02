@@ -2,7 +2,7 @@
   <!-- One version per released component. A component is released when its version here has no
        tag yet (<component>-v<version>); docs/releasing.md describes the flow. The version includes
        any pre-release suffix (0.2.0-rc.1): moving from rc.1 to rc.2 is a bump like any other.
-       eng/release/*.ps1, scripts/verify.ps1, scripts/verify.sh and scripts/build.ps1 read this file. -->
+       The release scripts in scripts/ (ReleaseComponents.ps1), verify.ps1, verify.sh and build.ps1 read this file. -->
   <PropertyGroup>
     <!-- Instella.Core, Instella.Sdk, Instella.Installer.Runtime, Instella.Installer.Build and
          Instella.Installer.Testing: one version, since Build and Runtime must match. Tag packages-v<version>. -->

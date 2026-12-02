@@ -40,7 +40,7 @@ Windows services: `docs/windows-services.md`. Server deployment: `docs/server-de
 Tags `<component>-v<version>`; a version without a tag is released by `.github/workflows/release.yml`
 on push to master (env `release`; nuget.org trusted publishing; image `:<version>` + `:latest` for
 finals before the tag), tag + release page last via `gh release create --target`. Scripts:
-`eng/release/` (`Get-PendingReleases`, `Test-VersionBumps` (PR warnings, path map in
+`scripts/` (`Get-PendingReleases`, `Test-VersionBumps` (PR warnings, path map in
 `ReleaseComponents.ps1`), `Get-ReleaseNotes`, `Invoke-ComponentPack`, `Publish-GitHubRelease`);
 local rehearsal `scripts/release.ps1 -Component <packages|cli|server>`. **Every user-visible change adds
 one short, plain-language bullet to `docs/releases/<packages|cli|server>/unreleased.md`, following

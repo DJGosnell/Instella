@@ -11,9 +11,9 @@
       1. The working tree is clean.
       2. The component's version (Version.props) has no tag <component>-v<version> yet.
       3. The release notes docs/releases/<component>/<version>.md exist, are not empty and start
-         with "# <component title> <version>" (eng/release/Get-ReleaseNotes.ps1).
+         with "# <component title> <version>" (scripts/Get-ReleaseNotes.ps1).
       4. ./scripts/verify.ps1 -NoSkip -Stage <GateStages> passes.
-      5. packages and cli: eng/release/Invoke-ComponentPack.ps1 into artifacts/<tag>;
+      5. packages and cli: scripts/Invoke-ComponentPack.ps1 into artifacts/<tag>;
          server: scripts/build.ps1 builds and saves the image into artifacts/<tag>.
 
     -CheckOnly stops after step 3 and prints the notes.
@@ -38,7 +38,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../eng/release/ReleaseComponents.ps1')
+. (Join-Path $PSScriptRoot 'ReleaseComponents.ps1')
 
 $repoRoot = $script:RepoRoot
 
@@ -79,7 +79,7 @@ try {
     }
     else {
         Step 'Pack'
-        & (Join-Path $repoRoot 'eng/release/Invoke-ComponentPack.ps1') -Component $Component -OutputDir $outDir
+        & (Join-Path $PSScriptRoot 'Invoke-ComponentPack.ps1') -Component $Component -OutputDir $outDir
         if (-not $?) { Fail 'packing failed' }
     }
 

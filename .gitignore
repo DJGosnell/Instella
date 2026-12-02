@@ -3,8 +3,7 @@
 [Dd]ebugPublic/
 [Rr]elease/
 [Rr]eleases/
-# The release scripts (docs/releasing.md) and the release notes (docs/releases/), not build output.
-!/eng/release/
+# The release notes (docs/releases/), not build output.
 !/docs/releases/
 x64/
 x86/

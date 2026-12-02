@@ -14,7 +14,7 @@
     It also writes a table to the step summary.
 
 .EXAMPLE
-    ./eng/release/Get-PendingReleases.ps1
+    ./scripts/Get-PendingReleases.ps1
 #>
 [CmdletBinding()]
 param()

@@ -13,8 +13,8 @@
     Needs gh and GH_TOKEN (contents: write). -DryRun prints the command instead.
 
 .EXAMPLE
-    ./eng/release/Publish-GitHubRelease.ps1 -Component server -Target $env:GITHUB_SHA
-    ./eng/release/Publish-GitHubRelease.ps1 -Component packages -Target HEAD -Assets out/*.nupkg -DryRun
+    ./scripts/Publish-GitHubRelease.ps1 -Component server -Target $env:GITHUB_SHA
+    ./scripts/Publish-GitHubRelease.ps1 -Component packages -Target HEAD -Assets out/*.nupkg -DryRun
 #>
 [CmdletBinding()]
 param(

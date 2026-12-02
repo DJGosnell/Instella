@@ -2,8 +2,8 @@
 # Three components are released independently, each with its own version in Version.props and its
 # own release notes (docs/releases/<component>/<version>.md): packages (the Instella.* NuGet packages), cli (the instella-cli tool) and server
 # (ghcr.io/djgosnell/instella-server). A component is released when its version has no tag
-# <component>-v<version> yet. docs/releasing.md describes the flow; the logic lives in eng/release/*.ps1
-# and scripts/verify.ps1, so every step can be run locally.
+# <component>-v<version> yet. docs/releasing.md describes the flow; the logic lives in the PowerShell
+# scripts in scripts/ (verify.ps1 among them), so every step can be run locally.
 #
 #   plan             which components are pending (Get-PendingReleases.ps1); on a pull request,
 #                    warnings for changed components that would not be released or lack release
@@ -67,10 +67,10 @@ jobs:
         run: echo "release=${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}" >> "$GITHUB_OUTPUT"
       - id: pending
         shell: pwsh
-        run: ./eng/release/Get-PendingReleases.ps1
+        run: ./scripts/Get-PendingReleases.ps1
       - if: github.event_name == 'pull_request'
         shell: pwsh
-        run: ./eng/release/Test-VersionBumps.ps1 -Base ${{ github.event.pull_request.base.sha }} -Head ${{ github.sha }}
+        run: ./scripts/Test-VersionBumps.ps1 -Base ${{ github.event.pull_request.base.sha }} -Head ${{ github.sha }}
 
   verify-packages:
     needs: plan
@@ -90,7 +90,7 @@ jobs:
           ./scripts/verify.ps1 -Stage $stages -NoSkip
       - if: needs.plan.outputs.release == 'true' && needs.plan.outputs.packages == 'true'
         shell: pwsh
-        run: ./eng/release/Invoke-ComponentPack.ps1 -Component packages -OutputDir artifacts/packages
+        run: ./scripts/Invoke-ComponentPack.ps1 -Component packages -OutputDir artifacts/packages
       - if: needs.plan.outputs.release == 'true' && needs.plan.outputs.packages == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -108,7 +108,7 @@ jobs:
           global-json-file: global.json
       - run: dotnet test tests/Instella.CLI.Tests -c Release -nodeReuse:false
       - shell: pwsh
-        run: ./eng/release/Invoke-ComponentPack.ps1 -Component cli -OutputDir artifacts/cli
+        run: ./scripts/Invoke-ComponentPack.ps1 -Component cli -OutputDir artifacts/cli
       - if: needs.plan.outputs.release == 'true' && needs.plan.outputs.cli == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -180,7 +180,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($c in @{ packages = $env:PACKAGES; cli = $env:CLI; server = $env:SERVER }.GetEnumerator()) {
-              if ($c.Value -eq 'true') { $null = ./eng/release/Get-ReleaseNotes.ps1 -Component $c.Key }
+              if ($c.Value -eq 'true') { $null = ./scripts/Get-ReleaseNotes.ps1 -Component $c.Key }
           }
       - if: env.PACKAGES == 'true' || env.CLI == 'true'
         id: nuget
@@ -200,7 +200,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./eng/release/Publish-GitHubRelease.ps1 -Component packages -Target $env:GITHUB_SHA -Assets "$env:RUNNER_TEMP/packages/*nupkg"
+        run: ./scripts/Publish-GitHubRelease.ps1 -Component packages -Target $env:GITHUB_SHA -Assets "$env:RUNNER_TEMP/packages/*nupkg"
 
       # cli: nuget.org, tag, release page.
       - if: env.CLI == 'true'
@@ -214,7 +214,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./eng/release/Publish-GitHubRelease.ps1 -Component cli -Target $env:GITHUB_SHA -Assets "$env:RUNNER_TEMP/cli/*.nupkg"
+        run: ./scripts/Publish-GitHubRelease.ps1 -Component cli -Target $env:GITHUB_SHA -Assets "$env:RUNNER_TEMP/cli/*.nupkg"
 
       # server: the image goes to ghcr.io before the tag and release page exist: :<version>, and :latest
       # for a version without a pre-release suffix. The version comes from Version.props (InstellaServerVersion).
@@ -236,4 +236,4 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./eng/release/Publish-GitHubRelease.ps1 -Component server -Target $env:GITHUB_SHA
+        run: ./scripts/Publish-GitHubRelease.ps1 -Component server -Target $env:GITHUB_SHA

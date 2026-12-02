@@ -26,8 +26,8 @@
     Use these paths as the changed files instead of the diff (to try the mapping).
 
 .EXAMPLE
-    ./eng/release/Test-VersionBumps.ps1 -Base origin/master
-    ./eng/release/Test-VersionBumps.ps1 -Base origin/master -Files src/Instella.Server/Program.cs
+    ./scripts/Test-VersionBumps.ps1 -Base origin/master
+    ./scripts/Test-VersionBumps.ps1 -Base origin/master -Files src/Instella.Server/Program.cs
 #>
 [CmdletBinding()]
 param(
