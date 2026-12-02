@@ -69,6 +69,9 @@ internal sealed class WriteManifestStep : IInstallStepExecution
             GrantedLogonRights = context.GrantedLogonRights is { } granted
                 ? (granted.Count > 0 ? granted.ToList() : null)
                 : context.ExistingInstallation?.GrantedLogonRights,
+            ExternalFiles = context.ExternalFilesRecord is { } external
+                ? (external.Count > 0 ? external.ToList() : null)
+                : context.ExistingInstallation?.ExternalFiles,
             DeclaredCliFlags = context.ManifestCliFlags,
             Logging = context.ManifestLogging,
         };

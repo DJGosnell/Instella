@@ -178,3 +178,14 @@ Instella.Installer.Testing.FakePlatformServices.Credentials.get -> Instella.Inst
 Instella.Installer.Testing.FakePlatformServices.LogonRights.get -> Instella.Installer.Testing.FakeLogonRights!
 Instella.Installer.Testing.FakeServiceManager.SetAccountPassword(string! account, string! password) -> void
 Instella.Installer.Testing.FakeServiceManager.SetHeldOpen(string! name, bool held) -> void
+Instella.Installer.Testing.ProgramRun.Environment.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Instella.Installer.Testing.ProgramRun.Environment.init -> void
+Instella.Installer.Testing.DownloadAnswer
+Instella.Installer.Testing.InstellaTestHarness.AnswerDownload(string! url, Instella.Installer.Testing.DownloadAnswer! answer) -> void
+Instella.Installer.Testing.InstellaTestHarness.Builder.WithKnownFoldersAt(string! root) -> Instella.Installer.Testing.InstellaTestHarness.Builder!
+Instella.Installer.Testing.InstellaTestHarness.DownloadStallTimeout.get -> System.TimeSpan
+Instella.Installer.Testing.InstellaTestHarness.DownloadStallTimeout.set -> void
+Instella.Installer.Testing.InstellaTestHarness.Downloads.get -> System.Collections.Generic.IReadOnlyList<System.Uri!>!
+static Instella.Installer.Testing.DownloadAnswer.Bytes(byte[]! content) -> Instella.Installer.Testing.DownloadAnswer!
+static Instella.Installer.Testing.DownloadAnswer.Fail(string! message) -> Instella.Installer.Testing.DownloadAnswer!
+static Instella.Installer.Testing.DownloadAnswer.Stall() -> Instella.Installer.Testing.DownloadAnswer!

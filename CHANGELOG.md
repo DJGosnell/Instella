@@ -52,6 +52,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process is one of the installation's services; inside one, `StartUpdaterAsync` and
   `LaunchUpdaterAndExitAsync` now throw `InvalidOperationException`. Guide:
   [docs/windows-services.md](docs/windows-services.md#updating-a-service).
+- Uninstall data choice (opt-in): `WithUninstallDataChoice("label")` adds an unchecked "also remove
+  the app's data" box to the interactive uninstall, now a one-page uninstall window shared with the
+  external-file rows below (it replaces the planned task dialog; the manage window's Uninstall shows the
+  same page). A silent uninstall chooses it with the new reserved flag `--remove-app-data`; given to an
+  interactive uninstall the flag starts the box checked, with any other mode it exits 40, and without
+  `WithUninstallDataChoice` it is ignored (logged). When chosen, the uninstall handler gets
+  `INSTELLA_UNINSTALL_REMOVE_DATA=1`, read in the SDK as `AppUpgradeContext.RemoveAppData`; the
+  variable is never inherited by other modes. Instella never deletes the data itself. A blank label fails
+  `Build()`. Guide: [docs/app-upgrade.md](docs/app-upgrade.md).
+- External files ([docs/external-files.md](docs/external-files.md)): large files kept out of the payload
+  and downloaded at install time into LocalAppData, RoamingAppData or ProgramData. Declare them with
+  `InstellaExternalFile` MSBuild items (URL, SHA-256, size, folder, path, shared) or a hand-written
+  `instella-external.json`; the SDK writes and publishes the file, and bad metadata fails the build with
+  INSTELLA0305–INSTELLA0313. The new `external-files` install step (after `extract-payload`)
+  downloads to a partial file, checks size and hash, skips files already in place, and swaps them in
+  through a journal that recovery finishes or reverts after an interruption; a failure exits 10. The
+  installed manifest records them in the new `externalFiles` field (`ManifestExternalFile`;
+  `manifestVersion` stays 4). The test harness gains `AnswerDownload(url, DownloadAnswer.Bytes/Fail/Stall)`,
+  `Downloads`, `DownloadStallTimeout`, `Builder.WithKnownFoldersAt(root)` and
+  `ProgramRun.Environment`.
+- External files in updates: the updater reads the release's `instella-external.json`, downloads new
+  and changed files before services stop or the app closes, swaps them in with the update, drops entries
+  that are no longer declared (shared ones are kept), and reverts the swap when the update rolls back.
+  Repair re-checks the files' hashes. A failed download exits 20, or 21 when the server cannot be
+  reached.
+- External files at uninstall: the uninstall page lists each external file (name, size, path) as a row,
+  checked when it will be removed; by default unshared files are removed and shared files kept. A
+  silent uninstall takes the new reserved flags `--keep-external-files` or `--remove-external-files`
+  (both, or either with a mode other than uninstall, exits 40; without external files they are ignored).
+  A file that cannot be removed is a warning, not a failure.
 - Server download links ([docs/security-model.md](docs/security-model.md)): a link is a secret URL,
   `/get/{key}`, that offers the installers of every package carrying one of its tags, whatever the
   package's access mode. An admin creates and edits links on the new **Links** page (name, tags,
@@ -70,6 +100,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Three new reserved flags: `--remove-app-data`, `--keep-external-files` and
+  `--remove-external-files`. An author flag added with `AddCliFlag` under one of these names now fails
+  `Build()` (breaking for an installer that already defines one).
+- `installedAt` in the installed manifest now changes on an in-app update and on Manage → Repair, as
+  it already did on an installer upgrade (breaking for code that read it as the first install time).
 - The public download pages (`/download`, `/download/{packageId}`) and the new `/get` pages are
   plain HTML with no scripts. Their 404 and error pages are script-free too, including unhandled
   errors outside Development. The URLs are unchanged.

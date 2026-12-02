@@ -126,6 +126,12 @@ internal sealed class ManageModeRunner
     /// </summary>
     internal Instella.Core.Platform.IServiceManager? ServiceManager { get; init; }
 
+    /// <summary>Creates the uninstall page's window on the Uninstall hand-off; null uses a Win32 window.</summary>
+    internal InteractiveHostFactory? HostFactory { get; init; }
+
+    /// <summary>Where the Uninstall hand-off finds the known folders (external files, migrations); null uses the host's.</summary>
+    internal Migrations.KnownFolderResolver? KnownFolders { get; init; }
+
     private IUserMessages Dialogs => _messages ??= Messages ?? new UserMessages(silent: false);
     private IUserMessages? _messages;
 
@@ -259,7 +265,10 @@ internal sealed class ManageModeRunner
     }
 
     private Task<InstellaExitCode> DefaultUninstallHandoffAsync(DispatchResult dispatch, CancellationToken ct)
-        => new UninstallModeRunner(_config, _log, _platform, _fileSystem) { ServiceManager = ServiceManager }.RunAsync(dispatch, ct);
+        => new UninstallModeRunner(_config, _log, _platform, _fileSystem)
+        {
+            ServiceManager = ServiceManager, HostFactory = HostFactory, KnownFolders = KnownFolders,
+        }.RunAsync(dispatch, ct);
 
     /// <summary>
     /// Production update/repair: repair pins the installed version; an update first asks

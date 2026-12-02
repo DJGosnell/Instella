@@ -34,8 +34,10 @@ internal interface IProgramRunner
 /// <param name="Arguments">Passed as a list, never through a shell.</param>
 /// <param name="WorkingDirectory">The working directory.</param>
 /// <param name="Environment">Added to (or replacing values in) the inherited environment.</param>
+/// <param name="Unset">Removed from the inherited environment, so a value the installer itself was started with never reaches the program.</param>
 internal sealed record ProgramStart(
-    string ExePath, IReadOnlyList<string> Arguments, string WorkingDirectory, IReadOnlyDictionary<string, string> Environment);
+    string ExePath, IReadOnlyList<string> Arguments, string WorkingDirectory, IReadOnlyDictionary<string, string> Environment,
+    IReadOnlyCollection<string>? Unset = null);
 
 /// <summary>Which output stream a line came from.</summary>
 internal enum ProgramStream
@@ -109,6 +111,7 @@ internal sealed class ProcessProgramRunner : IProgramRunner
             StandardErrorEncoding = utf8,
         };
         foreach (var a in start.Arguments) psi.ArgumentList.Add(a);
+        foreach (var name in start.Unset ?? []) psi.Environment.Remove(name);
         foreach (var (name, value) in start.Environment) psi.Environment[name] = value;
 
         if (!File.Exists(start.ExePath))

@@ -59,6 +59,41 @@ public sealed class AppUpgradeContext
     /// <summary>The <c>arguments</c> of <c>instella-upgrade.json</c> (<c>InstellaUpgradeArguments</c>), after the contract's own.</summary>
     public IReadOnlyList<string> ExtraArguments { get; init; } = [];
 
+    /// <summary>
+    /// The environment variable that carries the uninstall data choice: <c>1</c> when the user chose to
+    /// remove the app's data (<c>WithUninstallDataChoice</c> in the installer), absent otherwise.
+    /// </summary>
+    public const string RemoveAppDataVariable = "INSTELLA_UNINSTALL_REMOVE_DATA";
+
+    private readonly bool _removeAppData;
+
+    /// <summary>
+    /// Whether the user chose to remove the app's data at uninstall: true only when <see cref="Mode"/> is
+    /// <see cref="AppUpgradeMode.Uninstall"/> and the environment had <see cref="RemoveAppDataVariable"/>
+    /// set to <c>1</c> (<see cref="InstellaUpgrade.RunAsync(string[], Func{AppUpgradeContext, IAppUpgradeProgress, CancellationToken, Task}, Func{AppUpgradeContext, CancellationToken, Task})"/>
+    /// reads it). The default is to keep the data. Instella never deletes it: the uninstall handler
+    /// decides what the app's data is and removes it. Not part of the arguments (<see cref="ToArguments"/>).
+    /// </summary>
+    public bool RemoveAppData
+    {
+        get => _removeAppData && Mode == AppUpgradeMode.Uninstall;
+        init => _removeAppData = value;
+    }
+
+    /// <summary>A copy with <see cref="RemoveAppData"/> set.</summary>
+    internal AppUpgradeContext WithRemoveAppData(bool removeAppData) => new()
+    {
+        Mode = Mode,
+        FromVersion = FromVersion,
+        ToVersion = ToVersion,
+        Scope = Scope,
+        InstallPath = InstallPath,
+        AppId = AppId,
+        ContractVersion = ContractVersion,
+        ExtraArguments = ExtraArguments,
+        RemoveAppData = removeAppData,
+    };
+
     /// <summary>Whether this is a downgrade: <see cref="FromVersion"/> is newer than <see cref="ToVersion"/>.</summary>
     public bool IsDowngrade => Mode == AppUpgradeMode.Downgrade;
 

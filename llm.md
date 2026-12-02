@@ -129,6 +129,7 @@ return await InstellaInstaller.Create()                    // -> InstallerBuilde
 | `WithFileAssociation(ext, description, icon?=null)` | Icon must be `ImageSource.FromFile` (else throws) |
 | `WithAutoStart(bool=true)` / `WithPathRegistration(bool=true)` | System-integration toggles |
 | `WithLaunchAfterInstall(bool checkedByDefault=true)` | Wizard's last page offers "Launch {app} when I click Finish" (interactive only; an elevated install starts the app via `explorer.exe`, as the signed-in user). `instella init` templates call it |
+| `WithUninstallDataChoice(string label)` | Opt-in "also remove the app's data" at uninstall (issue #9). Interactive uninstall shows the one-page uninstall window (`Runners/UninstallPage.cs`, `InteractivePages.BuildPage` on `UninstallModeRunner.HostFactory` / `InstallerServices.HostFactory`) with a check box carrying the label, unchecked; silent uses `--remove-app-data`. Chosen → the uninstall handler gets `INSTELLA_UNINSTALL_REMOVE_DATA=1` (SDK `AppUpgradeContext.RemoveAppData`); never on other modes. Instella never deletes the data. Blank label → `Build()` throws |
 | `WithNewerVersionPrompt(bool enabled=true)` | Interactive first install/upgrade only (not silent, not the elevated relaunch, not with `--no-newer-check`): before the scope page, `NewerVersionOffer` lists `packages/{id}/versions` (channel = `WithChannel`, non-deprecated, a build for this OS/arch with an `online` installer), takes the highest version above its own, verifies that version's signed release with the compiled publisher keys (`MustEqual`), and asks Yes (download + run it) / No (install this version) / Cancel (exit 1). The download goes to `%TEMP%\Instella\handoff\{guid}\{fileName}` and must match the signed size + SHA-256; it runs with the original args + `--no-newer-check`, and this process exits with its exit code. Any failure before the prompt (offline, 8 s timeout, private package, unsigned/untrusted release, no installer) is logged and the install carries on silently; a failed download shows a message and installs this version. Build() requires `WithServer` + a publisher key. `instella init` templates call it; the sample calls it when it has a key |
 | `WithVersionSelection(bool enabled=true)` | Accepts `--list-versions` (prints versions with an `online` installer for this OS/arch on `--channel`, non-deprecated, newest first, marks latest / this installer, full changelogs; attaches to the parent console), `--app-version <v\|latest>` (own version or `latest` when it is the latest → installs here; another listed version → verified handoff; not listed → 40) and `--choose-version` (Win32 page with a drop-down, this installer's version always offered; cancel → 1; with `--silent` → 40). The handed-over installer gets the args minus the selection flags and `--channel`, plus `--no-newer-check`. Without the call the flags exit 40. Needs `WithServer` + a publisher key. Server errors → 21; an installer that does not verify → 12. Sample: on; `init` template: commented out |
 | `WithPrerequisite(Action<PrerequisiteBuilder>)` | `WithName`(req)/`WithBundlePath`/`WithDownloadUrl`+`WithSha256`/`WithDetectionRegistry`/`WithInstallArguments`/`WithSuccessExitCodes` |
@@ -257,6 +258,8 @@ platform pattern-matches the closed `Widget` hierarchy (no per-widget renderer i
 --allow-downgrade     Let an older installer replace a newer installed version
 --force               Install into a non-empty folder with no installed manifest
 --force-close         Close programs using the app's files without asking (silent upgrade/repair: else exit 24; uninstall: else exit 32)
+--remove-app-data     With --uninstall only (other modes → 40): tell the uninstall handler to remove the app's data (WithUninstallDataChoice; else ignored, logged); interactive: starts the box checked
+--keep-external-files / --remove-external-files   With --uninstall only (other modes → 40; both → 40): keep / remove every external file (default: remove unshared, keep shared); ignored (logged) without externalFiles; interactive: set the boxes' starting state
 --no-newer-check      Do not offer a newer version (WithNewerVersionPrompt); added to the handed-over installer
 --list-versions       (WithVersionSelection) print installable versions + changelogs for --channel (default WithChannel)
 --app-version <v|latest>  (WithVersionSelection) install that version; works with --silent
@@ -568,7 +571,7 @@ or the stub, `.exe` added on Windows / dropped elsewhere; a newer `contractVersi
 fails the operation (15 / 25) and rolls back, an absent file means no program.
 `AppUpgradeRunner` checks the program is one of the version's files, runs it through
 `IProgramRunner.RunCapturedAsync` (no shell, stdin closed, cwd = install folder, env
-`INSTELLA_UPGRADE_CONTRACT`, Windows kill-on-close job object `ChildProcessJob`, time limit ends the tree),
+`INSTELLA_UPGRADE_CONTRACT`; uninstall with `AppUpgradeRequest.RemoveAppData` also `INSTELLA_UNINSTALL_REMOVE_DATA=1`, otherwise that variable is removed (`ProgramStart.Unset`), Windows kill-on-close job object `ChildProcessJob`, time limit ends the tree),
 logs stdout (Info) / stderr (Warn) with caps (4,096 chars per line, 1 MiB per run), parses
 `##instella progress <0-100> [text]`, and maps exit codes (0 ok, 1 failed, 2 refused, 3 not understood; all
 non-zero roll back). Contract v1 args (`AppUpgradeContract.BuildArguments`): `--instella-upgrade|--instella-uninstall
@@ -583,6 +586,55 @@ Uninstall: `--instella-uninstall` first (after `MigrationUndo.RecoverAsync`, bef
 only with `handlesUninstall` and only if the program's hash matches the installed manifest; failures are
 warnings. Seams: `InstallerServices.Programs` → `MigrationRuntime.Programs`, `UpdaterEngine.Programs`,
 `UninstallModeRunner.Programs`. Stubs from 0.1.0-rc.1/rc.2 don't run programs on in-app updates.
+
+### External files (docs/external-files.md)
+
+`instella-external.json` at the app's root (`contractVersion` 1, `files[]{name?,url,sha256,size,folder,path,shared?}`):
+files downloaded from outside Instella and placed under a known folder (`LocalAppData`, `RoamingAppData`,
+`ProgramData`). A release file, signed like the rest. `ExternalFilesDeclarations` (Core, internal; model
+`ExternalFilesDeclaration`/`ExternalFileEntry`, `ExternalFilesDeclarationJsonContext`) returns
+`Absent`/`Valid`/`Refused`: url absolute https (http only to loopback, no userinfo), sha256 64 hex (stored
+lower case), size > 0, folder exact spelling, path `SafePath` + at least 2 segments, no duplicate folder+path
+(case-insensitive); missing/zero/newer `contractVersion` refused ("Install the latest installer of the app").
+Messages name the file, `files[i] ('path')` and the field. `ExternalFileEntry.ToManifest()` →
+`ManifestExternalFile`. Generated by Instella.Sdk `InstellaExternalFile` items (Include = path; metadata
+`Folder Url Sha256 Size Name Shared`) through an inline `RoslynCodeTaskFactory` task in
+`build/Instella.Sdk.targets`: errors INSTELLA0305 missing metadata, 0306 url, 0307 sha256, 0308 size,
+0309 folder, 0310 path, 0311 shared, 0312 duplicate, 0313 items plus a hand-written file copied to the output.
+
+Install step `external-files` (`Installation/BuiltIn/ExternalFilesStep.cs`, Extract stage right after
+`extract-payload`, display "Downloading files"; the wizard line is the step's own status "Downloading {name}…
+(x of y)"). Reads the declaration from the staged payload (`txn.StagedPathOf`); Refused → fail. Runs also
+when the previous record has entries (to drop them). Per entry: `ExternalFileTargets.Resolve` (known folder for
+the scope via `context.Migrations.Folders`, then `MigrationFolderGuard.Resolve` on the file's folder - the
+overload without a MigrationContext; also refuses a folder or link at the final name). Skip when the record has
+the same folder+path+sha256+size and the file has that size (repair re-hashes); a file with the declared size
+and no matching record is hashed. Downloads go through `IExternalFileDownloader` (`context.ExternalDownloader`,
+from `InstallerServices.ExternalDownloads`; default `HttpExternalFileDownloader`: own HttpClient, no auth
+header, infinite timeout) via `ExternalFileDownload.DownloadAsync`: `{final}.instella-partial`, capped at size,
+SHA-256 while writing, flushed, stall timeout (`context.ExternalStallTimeout`, 2 min). Swap: final →
+`.instella-old`, partial → final. Write-ahead journal `.instella/external-files/journal.json`
+(`ExternalFilesJournal`: swaps {name, final, hadOld, createdFolders}, drops {path, knownFolderRoot}, target
+version, createdAt). Failure/rollback → `RevertAsync`; completion action (success or failure past a point of no
+return) → `FinishAsync` (delete old copies, drop non-shared unlisted files + empty parents up to the known
+folder). `ExternalFilesRecovery.RecoverAsync(fs, root, log, ct)` runs inside `ServiceRecovery.RecoverAsync`
+after the transaction recovery: committed (manifest version = target and installedAt ≥ createdAt) → finish,
+else revert. Record: `context.ExternalFilesRecord` → `write-manifest` `externalFiles` (null when the step did
+not run: previous record kept). All failures exit 10. Harness: `AnswerDownload(url, DownloadAnswer.Bytes|Fail|Stall())`,
+`Downloads`, `DownloadStallTimeout` (200 ms), `Builder.WithKnownFoldersAt(root)` (share known folders across
+harnesses); unanswered → fails. The in-app updater does the same for an update or repair (see "External files in
+the updater" under Update engine); stubs older than this ignore the declaration.
+
+Uninstall (issue #12, `Runners/UninstallPage.ExternalFiles.cs`): after recovery, `UninstallExternalFiles.Resolve`
+(manifest scope, `UninstallModeRunner.KnownFolders` ?? host, `ExternalFileTargets.Resolve`) → one
+`UninstallExternalFile` per record (choice id `external-file-{index}`, label "name (size) - resolved path",
+default `RemoveByDefault` = `--remove-external-files` || (!`--keep-external-files` && !shared)). Rows are added
+by `UninstallPage.Choices(config, dispatch, externals)`; non-empty → the page instead of the Yes/No box. Silent:
+the defaults. `UninstallExternalFiles.RemoveAsync` runs after the owned files are deleted (before the cleanup
+tombstone): deletes final + `.instella-partial`/`.instella-old`, `ExternalFilesJournal.RemoveEmptyParentsAsync`
+up to the known folder; missing → Info; refused/undeletable → warning, listed in an `IUserMessages.Info` notice
+when interactive, exit code unchanged, never in the tombstone. Manage → Uninstall hands off with
+`ManageModeRunner.HostFactory`/`KnownFolders` (from `InstallerServices`), so it shows the same page.
 
 ### Transactions (`Runtime/Core/Transactions/InstallTransaction.cs`)
 
@@ -655,6 +707,25 @@ any trust failure); 21 server unreachable; 22 commit failed, rolled back; 23 rol
 unknown journal (run `--recover`); 24 app would not close. 25 the app's upgrade program failed (rolled back).
 26 (`UpdateServiceFailed`) a recorded service would not stop or the new version's would not start.
 
+**External files in the updater** (`Core/Update/UpdaterExternalFiles.cs`, docs/external-files.md): after the plan,
+`ReadExternalDeclarationAsync` takes `instella-external.json` from the target release (downloaded through
+`IUpdateDownloader.DownloadFileAsync`, read up to size + 1, or the installed copy when its bytes equal the signed
+entry; the full build ZIP with `AllowUnsignedUpdates`), checks size + sha256 against the release entry (else
+`UpdateTrustException`, 20) and parses it (Refused → 20 with the reader's message). The bytes are staged from
+memory, not fetched twice. `UpdaterExternalFiles.PlanAsync` resolves every target (`ExternalFileTargets`,
+scope from `installedPerUser`, `KnownFolders` init, default host), tidies unjournaled leftovers, skips by
+record + size (repair re-hashes), lists drops (shared or refused → kept). Then, **before** the app is closed:
+journal written (target = release version), each file downloaded to `.instella-partial`
+(`ExternalDownloader` / `ExternalStallTimeout` inits, wired from `InstallerServices` in `UpdateModeRunner`;
+state `Downloading`, status "Downloading {name}… (x of y)", one report per MiB). Transport failure (open, read,
+stall, server status) → `ExternalFileUpdateException` Unreachable → 21; size/hash → 20. After `StageAsync`,
+before `Finalizing`/commit: `SwapAsync`. `RevertAsync` on commit rollback (22), `RollBackHeldCommitAsync` (25,
+26, unconfirmed commit), `AbandonAsync` (cancel, any pre-commit failure); not when the transaction rollback itself
+failed (23: recovery decides). After `CompleteAsync`: `FinishAsync` (old copies, drops; failures are warnings,
+journal kept). The staged manifest sets `externalFiles` = target declaration (null when none) and
+`installedAt` = now (recovery's committed test). Log: one line per file, "skipped", "downloaded (N bytes)" or
+"failed: reason".
+
 **Services in the updater** (`InstallationServices`, `Core/Services`): after `--parent-pid` exits and
 before the gate, the engine stops every running service the manifest records (dependents first,
 `StopTimeout` from the stub's `ServiceSpec` of that name, else 30 s; a stop stuck in `StopPending`
@@ -701,7 +772,12 @@ Uninstall/Update/Repair.
 
 ### Uninstall and cleanup
 
-Uninstall: recover → read installed manifest (missing → 31) → confirm (interactive Windows) →
+Uninstall: recover → read installed manifest (missing → 31) → confirm (interactive Windows; Yes/No message box, or with
+`WithUninstallDataChoice` the one-page uninstall window `UninstallPage`: one check box per `UninstallChoice`
+row, Cancel → 1; asked only in the process that runs the uninstall, i.e. the elevated child, which gets
+`--remove-app-data` forwarded by `ElevationGate.ForwardArgs`; window not available → Yes/No box, data kept,
+warning; also shown when the manifest has `externalFiles`: one row per file, checked unless shared,
+`--keep-external-files`/`--remove-external-files` forwarded likewise) →
 programs using the app's files (`RunningAppGate`): interactive asks (Cancel → 1), silent without
 `--force-close` → 32 with nothing changed → stop (dependents first, stuck `StopPending` → process ended)
 and delete every recorded service (`RemoveServicesAsync`; failure → restart the stopped ones, **33**,
@@ -711,7 +787,8 @@ needed, exit 0) → the app's uninstall handler (`--instella-uninstall`, when `h
 point into the install folder) → remove shortcuts/associations/PATH/auto-start/ARP/registry values (then
 created keys if empty) and `trackedItems` → delete recorded files (one still locked, e.g. a DLL
 loaded by Explorer: moved to `.instella/pending-delete/{guid}-{name}`, which a loaded DLL allows;
-exit 32) → delete owned files. What it cannot delete (its own running stub, locked files) goes into
+exit 32) → delete owned files → remove the chosen external files (see External files; failures are warnings,
+never exit codes, never in the tombstone). What it cannot delete (its own running stub, locked files) goes into
 `.instella/uninstall.tombstone` (`appId, installRoot, nonce, createdAt, remaining[]`); the stub
 copies itself to `%TEMP%\Instella\cleanup\{nonce}.exe` and starts
 `--cleanup --path {root} --token {nonce} --parent-pid {pid}`. No `cmd.exe` trampoline.
@@ -758,6 +835,8 @@ methods above. `InstallContext` has an internal constructor; tests get one from
   adoptedItems?(ManifestAdoptedItem{kind:"run-value",name,perUser,source: migration id | "app-managed"}),
   services?(ManifestService{name,executablePath (relative to the install dir),accountName?,startType:
   "automatic"|"automatic-delayed"|"manual"|"disabled",createdByInstella}),
+  externalFiles?(ManifestExternalFile{name,folder:"LocalAppData"|"RoamingAppData"|"ProgramData",path,sha256,size,shared};
+  additive, version stays 4; docs/external-files.md),
   declaredCliFlags(ManifestCliFlag{name,typeName,mapsTo}),
   logging(ManifestLoggingConfig{defaultLevel,fileSinkPath,retainCount})`. `trustedKeys` is copied
   from the build manifest's `PublisherKeys` on a first install or a newer-version installer; a
@@ -903,7 +982,7 @@ uninstall), `KnownFolderPath(KnownFolder, scope)` (the fake profile migrations s
 `StartProcess(exe, closes)` / `IsProcessRunning(exe)` (fake running programs). Programs (the app's upgrade
 program, migration programs) are never started: `WhenProgramRuns(run => ProgramOutcome.Exit(code, lines…) |
 TimeOut() | CannotStart(msg), .WithErrorOutput(…))` decides (default exit 0; the delegate may edit
-`FileSystem`), `ProgramRuns` records `ProgramRun(Path, Arguments, WorkingDirectory)`. `LogSink` also captures a
+`FileSystem`), `ProgramRuns` records `ProgramRun(Path, Arguments, WorkingDirectory)` with `Environment` (the variables Instella added). `LogSink` also captures a
 full run's log (`InstallerServices.Log`).
 
 **`MigrationHarness`** runs one migration alone:
@@ -1021,8 +1100,11 @@ The SDK does not change the app's DLL search policy.
 Exit mapping: not a contract call / newer contract / bad args → 3; `AppUpgradeRefusedException` → 2; any other
 exception → 1; success → 0 (a final `##instella progress 100` is written if the handler reported less); uninstall
 without a handler → 0. `TryParse(args, out context, out error)`, `IsInstellaInvocation(args)`,
-`AppUpgradeContext.ToArguments()` (exact contract arguments, for tests). The package's `build/Instella.Sdk.props`/
-`.targets` generate `instella-upgrade.json` (see "App upgrade programs" under the runtime).
+`AppUpgradeContext.ToArguments()` (exact contract arguments, for tests). `AppUpgradeContext.RemoveAppData`: true only on
+uninstall when `INSTELLA_UNINSTALL_REMOVE_DATA` (`AppUpgradeContext.RemoveAppDataVariable`) is `1`; `RunAsync` reads it
+from the environment (`TryParse` does not); not part of `ToArguments()`. The package's `build/Instella.Sdk.props`/
+`.targets` generate `instella-upgrade.json` (see "App upgrade programs" under the runtime) and
+`instella-external.json` (see "External files" under the runtime).
 
 ## Diff and checksum (in Instella.Core)
 

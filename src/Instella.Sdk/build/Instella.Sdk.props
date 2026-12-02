@@ -20,8 +20,28 @@
 
     The build writes instella-upgrade.json to the output and publish folders; it ships as an
     ordinary release file, signed with the app's other files.
+
+    External files (docs/external-files.md): files the installer downloads and places outside the
+    install folder. One item per file, in the APP's project:
+
+      <InstellaExternalFile Include="ExampleCorp/models/llm.gguf"   path under the folder, at least
+                                                                    one folder deep
+                            Folder="LocalAppData"                   LocalAppData, RoamingAppData or ProgramData
+                            Url="https://example.com/llm.gguf"      https (http only to a loopback host)
+                            Sha256="(64 hex characters)"
+                            Size="(bytes)"
+                            Name="Example LLM"                      optional; default the file name
+                            Shared="false" />                       optional; true keeps the file when a
+                                                                    later version drops it
+
+    The build writes instella-external.json (contractVersion 1) to the output and publish folders.
+    Bad metadata fails the build (INSTELLA0305 to INSTELLA0312), as do items together with a
+    hand-written instella-external.json in the output (INSTELLA0313). Without items a hand-written
+    file ships as it is. MSBuild reads %XX in metadata as an escaped character: write %25 for a
+    literal percent sign in a Url.
   -->
   <PropertyGroup>
     <InstellaUpgradeContractVersion Condition="'$(InstellaUpgradeContractVersion)' == ''">1</InstellaUpgradeContractVersion>
+    <InstellaExternalContractVersion Condition="'$(InstellaExternalContractVersion)' == ''">1</InstellaExternalContractVersion>
   </PropertyGroup>
 </Project>

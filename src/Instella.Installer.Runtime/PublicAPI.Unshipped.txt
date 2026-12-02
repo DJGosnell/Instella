@@ -119,3 +119,4 @@ static Instella.Installer.Runtime.Builders.ServiceAccount.FromInstaller(string? 
 static Instella.Installer.Runtime.Builders.ServiceAccount.ManagedServiceAccount(string! name) -> Instella.Installer.Runtime.Builders.ServiceAccount!
 static Instella.Installer.Runtime.UI.Widgets.PasswordInput.operator !=(Instella.Installer.Runtime.UI.Widgets.PasswordInput? left, Instella.Installer.Runtime.UI.Widgets.PasswordInput? right) -> bool
 static Instella.Installer.Runtime.UI.Widgets.PasswordInput.operator ==(Instella.Installer.Runtime.UI.Widgets.PasswordInput? left, Instella.Installer.Runtime.UI.Widgets.PasswordInput? right) -> bool
+Instella.Installer.Runtime.Builders.InstallerBuilder.WithUninstallDataChoice(string! label) -> Instella.Installer.Runtime.Builders.InstallerBuilder!

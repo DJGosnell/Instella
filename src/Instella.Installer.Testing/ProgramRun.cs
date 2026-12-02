@@ -9,7 +9,15 @@ namespace Instella.Installer.Testing;
 /// <param name="Path">The program's full path, inside the harness file system.</param>
 /// <param name="Arguments">The arguments, exactly as they would be passed.</param>
 /// <param name="WorkingDirectory">The working directory.</param>
-public sealed record ProgramRun(string Path, IReadOnlyList<string> Arguments, string WorkingDirectory);
+public sealed record ProgramRun(string Path, IReadOnlyList<string> Arguments, string WorkingDirectory)
+{
+    /// <summary>
+    /// The variables added to the inherited environment (for the app's upgrade program:
+    /// <c>INSTELLA_UPGRADE_CONTRACT</c>, and <c>INSTELLA_UNINSTALL_REMOVE_DATA</c> when an uninstall
+    /// removes the app's data). Empty for programs install migrations run.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
+}
 
 /// <summary>
 /// What a fake program does in a harness run (<see cref="InstellaTestHarness.WhenProgramRuns"/>):
@@ -82,7 +90,10 @@ internal sealed class HarnessProgramRunner : IProgramRunner
 
     public Task<ProgramExit> RunCapturedAsync(ProgramStart start, Action<ProgramStream, string> onLine, TimeSpan timeout, CancellationToken ct)
     {
-        var outcome = Run(new ProgramRun(start.ExePath, [.. start.Arguments], start.WorkingDirectory));
+        var outcome = Run(new ProgramRun(start.ExePath, [.. start.Arguments], start.WorkingDirectory)
+        {
+            Environment = new Dictionary<string, string>(start.Environment),
+        });
         if (outcome.StartError is { } error) throw new ProgramStartException(start.ExePath, error);
         foreach (var line in outcome.Output) onLine(ProgramStream.Output, line);
         foreach (var line in outcome.ErrorOutput) onLine(ProgramStream.Error, line);

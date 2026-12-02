@@ -35,11 +35,20 @@ internal static class MigrationFolderGuard
         Resolve(folder.Root, folder.RelativePath, context, forAction);
 
     /// <summary>Resolves <paramref name="relative"/> (already validated) under <paramref name="root"/>.</summary>
-    public static FolderResolution Resolve(KnownFolder root, string relative, MigrationContext context, bool forAction)
+    public static FolderResolution Resolve(KnownFolder root, string relative, MigrationContext context, bool forAction) =>
+        Resolve(root, relative, context.Runtime.Folders, context.Scope, context.InstallPath, context.FileSystem, forAction);
+
+    /// <summary>
+    /// The same rules without an install context (the updater and uninstall use them for external
+    /// files): <paramref name="folders"/> resolves the known folders for <paramref name="scope"/>, and
+    /// <paramref name="installPath"/> is the installation the path must stay out of.
+    /// </summary>
+    public static FolderResolution Resolve(KnownFolder root, string relative, KnownFolderResolver folders,
+        InstallationScope scope, string installPath, IFileSystem fs, bool forAction)
     {
-        var rootPath = context.GetFolderPath(root);
+        var rootPath = folders.Resolve(root, scope, installPath);
         if (rootPath is null)
-            return new(null, KnownFolderResolver.UnavailableReason(root, context.Scope) ?? $"{root} does not exist on this platform");
+            return new(null, KnownFolderResolver.UnavailableReason(root, scope) ?? $"{root} does not exist on this platform");
 
         string combined;
         try
@@ -57,18 +66,18 @@ internal static class MigrationFolderGuard
         var display = $"{root}/{relative}";
         if (root == KnownFolder.InstallFolder)
             return new(null, $"{display}: the folder being installed is for conditions only; the install itself owns what is in it");
-        if (PathGuards.RefusalFor(path, ExtraProtected(context)) is { } refusal)
+        if (PathGuards.RefusalFor(path, ExtraProtected(folders, scope, installPath)) is { } refusal)
             return new(null, $"{display}: {refusal}");
-        if (InstallPaths.TryNormalize(context.InstallPath, requireRooted: false, out var install, out _))
+        if (InstallPaths.TryNormalize(installPath, requireRooted: false, out var install, out _))
         {
             if (PathGuards.IsSameOrInside(path, install))
                 return new(null, $"{display} is the folder being installed, or inside it");
             if (PathGuards.IsSameOrInside(install, path))
                 return new(null, $"{display} contains the folder being installed");
         }
-        if (LinkBetween(context.FileSystem, rootPath, path, includeLast: true) is { } link)
+        if (LinkBetween(fs, rootPath, path, includeLast: true) is { } link)
             return new(null, $"{display}: '{link}' is a symbolic link or junction, which may lead anywhere");
-        if (OtherInstallation(path, rootPath, context) is { } installation)
+        if (OtherInstallation(path, rootPath, fs) is { } installation)
             return new(null, $"{display}: {installation}");
         return new(path, null);
     }
@@ -98,9 +107,8 @@ internal static class MigrationFolderGuard
     /// whole tree; links are not followed, the link check refuses them). Anything that cannot be
     /// read counts as touching one: the rule cannot be checked, so the action is refused.
     /// </summary>
-    private static string? OtherInstallation(string path, string rootPath, MigrationContext context)
+    private static string? OtherInstallation(string path, string rootPath, IFileSystem fs)
     {
-        var fs = context.FileSystem;
         for (var dir = path; !string.IsNullOrEmpty(dir) && PathGuards.IsSameOrInside(dir, rootPath); dir = Path.GetDirectoryName(dir))
         {
             switch (fs.GetEntryState(Path.Combine(dir, InstellaOwnedPaths.InstalledManifest)))
@@ -133,12 +141,12 @@ internal static class MigrationFolderGuard
         }
     }
 
-    private static IEnumerable<string> ExtraProtected(MigrationContext context)
+    private static IEnumerable<string> ExtraProtected(KnownFolderResolver folders, InstallationScope scope, string installPath)
     {
-        foreach (var r in context.Runtime.Folders.Roots(context.Scope))
+        foreach (var r in folders.Roots(scope))
             yield return r;
         foreach (var (root, relative) in SharedSubfolders)
-            if (context.GetFolderPath(root) is { } rootPath)
+            if (folders.Resolve(root, scope, installPath) is { } rootPath)
                 yield return Path.Combine(rootPath, relative);
     }
 }

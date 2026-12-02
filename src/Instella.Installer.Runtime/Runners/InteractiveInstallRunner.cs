@@ -354,11 +354,13 @@ internal sealed class InteractiveInstallRunner
                     // Migrations that close programs ask, as the upgrade gate does.
                     context.Migrations = new Migrations.MigrationRuntime
                     {
+                        Folders = Services?.KnownFolders ?? Migrations.KnownFolderResolver.Host,
                         ProcessFinder = ProcessFinder ?? DefaultLockingProcessFinder.Instance,
                         Prompt = _appRunningPrompt,
                         ForceClose = dispatch.ForceClose,
                         Programs = Programs ?? Migrations.ProcessProgramRunner.Instance,
                     };
+                    Services?.ApplyExternalDownloads(context);
                     await Migrations.MigrationUndo.RecoverAsync(context, pipelineCts.Token);
                     result = await RunStepPipelineAsync(context, host, progressState,
                         () => Volatile.Write(ref cancellationEnded.Value, true), pipelineCts.Token);
@@ -860,6 +862,8 @@ internal sealed class InteractiveInstallRunner
         internal static string Format(OverallProgress value, IReadOnlyDictionary<string, string> displayNames)
         {
             if (value.StepName is null) return "Working…";
+            // "Downloading {name}… (x of y)": the step names the file it is on.
+            if (value.StepName == Installation.BuiltIn.ExternalFilesStep.StepName && value.Status is not null) return value.Status;
             var name = displayNames.TryGetValue(value.StepName, out var display) ? display : value.StepName;
             return value.Status is null ? $"{name}…" : $"{name}… ({value.Status})";
         }
