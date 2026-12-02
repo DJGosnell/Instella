@@ -206,8 +206,8 @@ public sealed class DownloadLinkService(
         await db.DownloadLinks.Where(l => l.Id == id).ExecuteUpdateAsync(u => u.SetProperty(l => l.ExpiresAt, expiresAt), ct) > 0;
 
     /// <summary>
-    /// Sets or clears (null) the password. False when there is no such link. Unlock cookies already
-    /// issued stay valid (they carry the key generation, not the password); regenerate the key to end them.
+    /// Sets or clears (null) the password. False when there is no such link. Bumps
+    /// <see cref="DownloadLink.PasswordGeneration"/>, which ends every unlock cookie already issued.
     /// </summary>
     /// <exception cref="ArgumentException">An empty or whitespace password.</exception>
     public async Task<bool> SetPasswordAsync(long id, string? password, CancellationToken ct = default)
@@ -215,6 +215,7 @@ public sealed class DownloadLinkService(
         var link = await db.DownloadLinks.FirstOrDefaultAsync(l => l.Id == id, ct);
         if (link is null) return false;
         link.PasswordHash = password is null ? null : HashPassword(link, password);
+        link.PasswordGeneration++;
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -344,13 +345,15 @@ public sealed class DownloadLinkService(
     /// <summary>The backoff key for wrong passwords (<see cref="IRateLimitService"/>).</summary>
     public static string PasswordBackoffKey(DownloadLink link, string ipAddress) => $"link:{link.Id}@{ipAddress}";
 
-    /// <summary>The unlock cookie value: Data-Protection-protected link id and key generation.</summary>
-    public string CreateUnlockValue(DownloadLink link) =>
-        _unlock.Protect(string.Create(CultureInfo.InvariantCulture, $"{link.Id}:{link.KeyGeneration}"));
+    /// <summary>The unlock cookie value: Data-Protection-protected link id, key generation and password generation.</summary>
+    public string CreateUnlockValue(DownloadLink link) => _unlock.Protect(UnlockPayload(link));
+
+    private static string UnlockPayload(DownloadLink link) =>
+        string.Create(CultureInfo.InvariantCulture, $"{link.Id}:{link.KeyGeneration}:{link.PasswordGeneration}");
 
     /// <summary>
     /// Whether the request may use the link: always without a password; with one, only with an
-    /// unlock cookie for this link and its current key generation.
+    /// unlock cookie for this link, its current key generation and its current password generation.
     /// </summary>
     public bool IsUnlocked(DownloadLink link, string? cookieValue)
     {
@@ -358,7 +361,7 @@ public sealed class DownloadLinkService(
         if (string.IsNullOrEmpty(cookieValue)) return false;
         try
         {
-            return _unlock.Unprotect(cookieValue) == string.Create(CultureInfo.InvariantCulture, $"{link.Id}:{link.KeyGeneration}");
+            return _unlock.Unprotect(cookieValue) == UnlockPayload(link);
         }
         catch (CryptographicException)
         {

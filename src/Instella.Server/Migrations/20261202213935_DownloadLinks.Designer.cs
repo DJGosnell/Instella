@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Instella.Server.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261202212818_DownloadLinks")]
+    [Migration("20261202213935_DownloadLinks")]
     partial class DownloadLinks
     {
         /// <inheritdoc />
@@ -272,6 +272,11 @@ namespace Instella.Server.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("PasswordGeneration")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(1);
 
                     b.Property<string>("PasswordHash")
                         .HasMaxLength(500)

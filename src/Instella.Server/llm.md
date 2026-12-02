@@ -66,7 +66,7 @@ columns).
 - Baseline `Migrations/20260927011420_InitialCreate`, then `20260928162942_ReleaseApproval` (renames
   `VersionBuilds.IsDraft` to `State`, since 0/1 = Published/Draft; adds `PublishAfter`, `UploadedByApiKeyId`,
   `UploadedByKeyName`, `Packages.ReleaseApproval`/`ReleaseDelayMinutes`, `ApiKeys.CanApproveReleases`; `Down` maps
-  Pending to Draft), `20261202210807_PublicDownloadIndex` (`ServerSettings.PublicDownloadIndex`), `20261202212818_DownloadLinks`
+  Pending to Draft), `20261202210807_PublicDownloadIndex` (`ServerSettings.PublicDownloadIndex`), `20261202213935_DownloadLinks`
   (`PackageTags`, `DownloadLinks`, `DownloadLinkTags`, `RetiredDownloadLinkKeys`) (+ `AppDbContextModelSnapshot`). `Integration/MigrationDataTests` migrates old rows.
   `DesignTimeDbContextFactory` serves `dotnet ef`. `verify.ps1 -Stage Migrations` fails on
   `has-pending-model-changes`.
@@ -100,7 +100,7 @@ columns).
 | `IpBan` | IpAddress (unique, ≤45), Reason, CreatedByAdminId FK (restrict) |
 | `SecurityEvent` | EventType, IpAddress, Username?, ApiKeyName?, PackageId?, Details?, Timestamp (audit log) |
 | `PackageTag` (`PackageTags`) | PackageId FK (cascade), Name (`ChannelNames` rule, ≤32, unique per package, indexed) |
-| `DownloadLink` | Name ≤100 (admin label), KeyHash (SHA-256 hex of the 43-char base64url key, unique), KeyProtected (`SecretProtector`), KeyGeneration (starts 1), Alias? (unique, `ChannelNames` rule), Channel (default `stable`), DisplayMode (`LatestOnly`=0/`FullHistory`=1), PasswordHash? (`PasswordHasher<DownloadLink>`), ExpiresAt?, IsRevoked, CreatedAt → Tags |
+| `DownloadLink` | Name ≤100 (admin label), KeyHash (SHA-256 hex of the 43-char base64url key, unique), KeyProtected (`SecretProtector`), KeyGeneration (starts 1), PasswordGeneration (starts 1, bumped by every password change), Alias? (unique, `ChannelNames` rule), Channel (default `stable`), DisplayMode (`LatestOnly`=0/`FullHistory`=1), PasswordHash? (`PasswordHasher<DownloadLink>`), ExpiresAt?, IsRevoked, CreatedAt → Tags |
 | `DownloadLinkTag` (`DownloadLinkTags`) | LinkId FK (cascade), Name (unique per link) |
 | `RetiredDownloadLinkKey` (`RetiredDownloadLinkKeys`) | LinkId FK (cascade), KeyHash (unique), RetiredAt; only logs hits, never grants access |
 
@@ -222,8 +222,8 @@ lookup, else alias (normalised); unknown, revoked, expired and retired keys all 
 needs `FullHistory`, the link channel and not deprecated. Counted in `BuildInstaller.DownloadCount`. Password: plain form POST
 (Razor Pages antiforgery), backoff `link:{id}@{ip}` (3 free failures, then `RateLimitService` exponential; 429 while blocked),
 success → 303 + cookie `instella-link` (session, Secure, HttpOnly, SameSite=Lax, path `/get/{key-or-alias}`, value =
-Data Protection purpose `Instella.DownloadLink.Unlock.v1` of `{linkId}:{KeyGeneration}`). `RegenerateKeyAsync` retires the old
-hash, bumps `KeyGeneration` (ends unlock cookies), keeps the alias. A password change does not end issued cookies. Pages send
+Data Protection purpose `Instella.DownloadLink.Unlock.v1` of `{linkId}:{KeyGeneration}:{PasswordGeneration}`). `RegenerateKeyAsync` retires the old
+hash, bumps `KeyGeneration` (ends unlock cookies), keeps the alias. `SetPasswordAsync` (set, change or clear) bumps `PasswordGeneration`, which also ends issued cookies. Pages send
 `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Admin API for the Links page: `CreateAsync(DownloadLinkOptions)`,
 `ListAsync`, `GetAsync`, `GetKey`, `UpdateAsync`, `SetExpiryAsync`, `SetPasswordAsync`, `RevokeAsync`, `RegenerateKeyAsync`,
 `SetAliasAsync`, `GetMatchedPackagesAsync` (with `LinkUpdateWarning`: `PackageKeyRequired` → `NeedsDownloadToken`,
@@ -485,7 +485,7 @@ Api/{Upload,Download,Installer,Packages,Approvals,Auth,AdminFiles,LinkInstaller}
 Auth/{AdminAuthHandler,ApiKeyAuthHandler,ApiPermissions,DownloadAccess,PendingSecondFactor,RejectInvalidAntiforgeryAttribute}.cs
 Extensions/{HttpContextExtensions,IpAddresses}.cs
 Data/AppDbContext.cs, DesignTimeDbContextFactory.cs, Entities/ (24 entity types in 21 files)
-Migrations/20260927011420_InitialCreate*.cs, 20260928162942_ReleaseApproval*.cs, 20261202210807_PublicDownloadIndex*.cs, 20261202212818_DownloadLinks*.cs, AppDbContextModelSnapshot.cs
+Migrations/20260927011420_InitialCreate*.cs, 20260928162942_ReleaseApproval*.cs, 20261202210807_PublicDownloadIndex*.cs, 20261202213935_DownloadLinks*.cs, AppDbContextModelSnapshot.cs
 Models/ (TargetOS, Architecture, PlatformMapping, grid/paging models)
 Services/{Package,PackageTag,DownloadLink,DownloadPage,DownloadToken,Auth,Diff,StorageSettings,ContentStorage,Upload,ReleaseApproval,SecurityLog,IpBan,RateLimit}Service.cs
 Services/{BuildArchiveService,PatchJobWorker,DelayedReleaseWorker,BuildPurger,OrphanSweeper,ContentLocks,IpBanCache,SecurityEventThrottle,SecretProtector,SetupTokenService,DatabaseHealthCheck,UploadLimits}.cs

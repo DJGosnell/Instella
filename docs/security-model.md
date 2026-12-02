@@ -257,8 +257,8 @@ open.
 - **Password (optional).** A plain HTML form (antiforgery-protected, no scripts). Wrong passwords back
   off per link and client address (three free attempts, then an exponential delay up to 15 minutes).
   A right one sets a session cookie (Secure, HttpOnly, SameSite=Lax, scoped to that link's path)
-  holding the link id and key generation under Data Protection; installer downloads through the link
-  need it too. Changing the password does not end cookies already issued; regenerating the key does.
+  holding the link id, key generation and password generation under Data Protection; installer downloads through the link
+  need it too. Changing or removing the password ends cookies already issued, and so does regenerating the key.
 - **Limits.** The `/get` routes have their own rate limit per client address (`Links:PermitsPerMinute`,
   60). Pages send `Cache-Control: no-store` and `Referrer-Policy: no-referrer` so the key does not end
   up in caches or in other sites' logs.

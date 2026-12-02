@@ -327,6 +327,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .HasDefaultValue(Instella.Core.Wire.ChannelNames.Stable);
             entity.Property(e => e.PasswordHash).HasMaxLength(500);
             entity.Property(e => e.KeyGeneration).HasDefaultValue(1);
+            entity.Property(e => e.PasswordGeneration).HasDefaultValue(1);
         });
 
         modelBuilder.Entity<DownloadLinkTag>(entity =>

@@ -183,6 +183,27 @@ public sealed class DownloadLinkServiceTests
     }
 
     [Test]
+    public async Task ChangingOrClearingThePassword_EndsIssuedUnlockCookies()
+    {
+        var (link, _) = await _links.CreateAsync(new DownloadLinkOptions("x", ["t"], Password: "first"));
+        var cookie = _links.CreateUnlockValue((await _links.GetAsync(link.Id))!);
+        Assert.That(_links.IsUnlocked((await _links.GetAsync(link.Id))!, cookie), Is.True);
+
+        await _links.SetPasswordAsync(link.Id, "second");
+        var changed = (await _links.GetAsync(link.Id))!;
+        Assert.That(_links.IsUnlocked(changed, cookie), Is.False, "a password change ends the old cookie");
+        var second = _links.CreateUnlockValue(changed);
+        Assert.That(_links.IsUnlocked(changed, second), Is.True);
+
+        // Clearing and setting the password again must not revive either cookie.
+        await _links.SetPasswordAsync(link.Id, null);
+        await _links.SetPasswordAsync(link.Id, "first");
+        var again = (await _links.GetAsync(link.Id))!;
+        Assert.That(_links.IsUnlocked(again, cookie), Is.False);
+        Assert.That(_links.IsUnlocked(again, second), Is.False);
+    }
+
+    [Test]
     public async Task MatchedPackages_AreThoseWithAnyTag_WithUpdateWarningsByAccessMode()
     {
         var open = await Package("com.open", DownloadAccessMode.Open, "a");

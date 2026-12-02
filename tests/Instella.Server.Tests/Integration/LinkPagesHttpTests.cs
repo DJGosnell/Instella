@@ -160,6 +160,26 @@ public sealed partial class LinkPagesHttpTests
     }
 
     [Test]
+    public async Task Password_ChangeEndsTheUnlockCookie()
+    {
+        var (link, key) = await CreateLink(new DownloadLinkOptions("Partner", ["partner"], Password: "s3cret"));
+        using var form = await _client.GetAsync($"/get/{key}");
+        var token = Token(await form.Content.ReadAsStringAsync());
+        string unlock;
+        using (var right = await Post($"/get/{key}", Cookies(form), token, "s3cret"))
+            unlock = right.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(DownloadLinkService.UnlockCookieName + "=", StringComparison.Ordinal)).Split(';')[0];
+        var installerPath = $"/get/{key}/installer/com.test.private/latest/windows/x64/online";
+        Assert.That((await Get(installerPath, unlock)).Status, Is.EqualTo(HttpStatusCode.OK));
+
+        await Scoped<DownloadLinkService>(l => l.SetPasswordAsync(link.Id, "changed"));
+
+        var (status, html) = await Get($"/get/{key}", unlock);
+        Assert.That(status, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(html, Does.Contain("Password required"));
+        Assert.That((await Get(installerPath, unlock)).Status, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
     public async Task Password_WrongAttempts_BackOff()
     {
         var (_, key) = await CreateLink(new DownloadLinkOptions("Partner", ["partner"], Password: "s3cret"));

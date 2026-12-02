@@ -24,6 +24,7 @@ namespace Instella.Server.Migrations
                     Alias = table.Column<string>(type: "TEXT", maxLength: 32, nullable: true),
                     Channel = table.Column<string>(type: "TEXT", maxLength: 32, nullable: false, defaultValue: "stable"),
                     DisplayMode = table.Column<int>(type: "INTEGER", nullable: false),
+                    PasswordGeneration = table.Column<int>(type: "INTEGER", nullable: false, defaultValue: 1),
                     PasswordHash = table.Column<string>(type: "TEXT", maxLength: 500, nullable: true),
                     ExpiresAt = table.Column<DateTime>(type: "TEXT", nullable: true),
                     IsRevoked = table.Column<bool>(type: "INTEGER", nullable: false),

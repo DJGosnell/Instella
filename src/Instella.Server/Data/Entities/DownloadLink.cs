@@ -48,6 +48,12 @@ public class DownloadLink
     /// <summary>What the page lists.</summary>
     public DownloadLinkDisplayMode DisplayMode { get; set; } = DownloadLinkDisplayMode.LatestOnly;
 
+    /// <summary>
+    /// Bumped by every password change or removal; unlock cookies carry it, so changing the password
+    /// ends cookies already issued.
+    /// </summary>
+    public int PasswordGeneration { get; set; } = 1;
+
     /// <summary>Optional password (<c>PasswordHasher</c>); null when the link has none.</summary>
     public string? PasswordHash { get; set; }
 
