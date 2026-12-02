@@ -6,7 +6,8 @@
     A component is pending when the tag <component>-v<version> (packages-v0.2.0, cli-v0.2.0,
     server-v0.2.0) does not exist. The release workflow's plan job runs this; on a push to master
     each pending component is released. Locally, fetch the tags first (git fetch --tags) or a
-    component already released elsewhere shows as pending.
+    component already released elsewhere shows as pending. The Notes column names the release notes
+    file of each version (docs/releases/<component>/<version>.md) and says when it is missing.
 
     In a workflow it writes to GITHUB_OUTPUT, for each component <c>: <c>=true|false,
     <c>_version, <c>_tag, <c>_prerelease=true|false; plus pending=<comma list> and any=true|false.
@@ -31,6 +32,7 @@ $rows = foreach ($name in $versions.Keys) {
         Tag        = $tag
         Pending    = -not (Test-GitTag $tag)
         Prerelease = $version.Contains('-')
+        Notes      = $(if (Read-ReleaseNotesFile -Component $name -Version $version) { Get-ReleaseNotesPath $name $version } else { "missing: $(Get-ReleaseNotesPath $name $version)" })
     }
 }
 

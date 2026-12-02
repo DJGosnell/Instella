@@ -5,7 +5,7 @@ and publish builds to an Instella server.
 
 The tool has its own version, separate from the Instella packages: `instella init` references the
 Instella.Installer.Runtime and Instella.Installer.Build version this release of the tool was built with.
-Changes: [CHANGELOG]({{RepositoryUrl}}/blob/master/src/Instella.CLI/CHANGELOG.md).
+Changes: [release notes]({{RepositoryUrl}}/tree/master/docs/releases/cli).
 
 ```bash
 dotnet tool install --global instella-cli

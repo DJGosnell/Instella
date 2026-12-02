@@ -31,8 +31,8 @@ over the same S3 bucket with copies of the database, can lose files. Scale up th
 Images are published only by server releases (`.github/workflows/release.yml`, when a new
 `InstellaServerVersion` in `Version.props` reaches master; [releasing.md](releasing.md)): each release,
 including a pre-release such as `0.2.0-rc.1`, publishes `ghcr.io/djgosnell/instella-server:<version>`,
-and a release without a suffix also moves `:latest`. The server has its own version and changelog
-([src/Instella.Server/CHANGELOG.md](../src/Instella.Server/CHANGELOG.md)), separate from the packages and the CLI.
+and a release without a suffix also moves `:latest`. The server has its own version and release notes
+([docs/releases/server/](releases/server/)), separate from the packages and the CLI.
 `:edge` is a one-off build of an unreleased commit that a
 maintainer starts by hand (`.github/workflows/server-image.yml`); it is replaced each time and may not
 exist. The images are public and linux/amd64 only. Point the compose file at the registry in `.env`:
@@ -452,7 +452,7 @@ last health-check output and the command to restore the backup it made before de
 back by itself.
 
 Every schema change ships as a migration, so a newer server upgrades an existing database in place at
-startup. Before 1.0 that is the practice, not a promise: the [server CHANGELOG](../src/Instella.Server/CHANGELOG.md) says when a
+startup. Before 1.0 that is the practice, not a promise: the [server release notes](releases/server/) say when a
 release needs a fresh database instead.
 
 The container runs as uid 1654 (the .NET image's `app` user). Volumes created for a different uid need a

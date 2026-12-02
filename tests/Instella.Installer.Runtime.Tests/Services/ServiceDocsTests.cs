@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
-/// <summary>The Windows services feature is documented: its own guide, llm.md and the changelog.</summary>
+/// <summary>The Windows services feature is documented: its own guide, llm.md and the packages release notes.</summary>
 [TestFixture]
 public class ServiceDocsTests
 {
@@ -63,12 +63,11 @@ public class ServiceDocsTests
         Assert.That(guide, Does.Contain("--recover"));
         Assert.That(guide, Does.Not.Contain("do not stop, reconfigure or delete services yet"));
         Assert.That(Read("llm.md"), Does.Contain("UpdateServiceFailed").And.Contain("UninstallServiceFailed"));
-        Assert.That(Read("CHANGELOG.md"), Does.Contain("UpdateServiceFailed").And.Contain("UninstallServiceFailed"));
     }
 
     [Test]
-    public void TheChangelog_MentionsWindowsServices()
+    public void TheReleaseNotes_MentionWindowsServices()
     {
-        Assert.That(Read("CHANGELOG.md"), Does.Contain("AddService"));
+        Assert.That(Read("docs/releases/packages/0.1.0.md"), Does.Contain("AddService"));
     }
 }

@@ -10,8 +10,8 @@
 
       1. The working tree is clean.
       2. The component's version (Version.props) has no tag <component>-v<version> yet.
-      3. The component's changelog has a "## [<version>]" section with notes and no date in the
-         heading (eng/release/Get-ReleaseNotes.ps1).
+      3. The release notes docs/releases/<component>/<version>.md exist, are not empty and start
+         with "# <component title> <version>" (eng/release/Get-ReleaseNotes.ps1).
       4. ./scripts/verify.ps1 -NoSkip -Stage <GateStages> passes.
       5. packages and cli: eng/release/Invoke-ComponentPack.ps1 into artifacts/<tag>;
          server: scripts/build.ps1 builds and saves the image into artifacts/<tag>.
@@ -61,7 +61,7 @@ try {
 
     Step 'Release notes'
     try { $notes = Get-ReleaseNotes -Component $Component -Version $version } catch { Fail $_.Exception.Message }
-    if ($CheckOnly) { Write-Host $notes; return }
+    if ($CheckOnly) { Write-Host $notes.Text; return }
 
     if (-not $GateStages) {
         $GateStages = if ($Component -eq 'server') { @('Build', 'Test', 'Migrations', 'Docker') }
@@ -84,8 +84,8 @@ try {
     }
 
     Step 'Release notes'
-    Write-Host "## [$version]`n"
-    Write-Host $notes
+    Write-Host "$($notes.Path):`n"
+    Write-Host $notes.Text
     Write-Host "`nNothing was published. Merging this version to master runs .github/workflows/release.yml, which releases $tag."
 }
 finally {

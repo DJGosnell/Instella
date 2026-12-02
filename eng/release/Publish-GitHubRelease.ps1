@@ -6,8 +6,8 @@
     The last step of a component in the release job, after it was published (nuget.org, ghcr.io).
     When the tag already exists on -Target (a re-run of the job), it does nothing.
     gh release create makes the tag on the given commit, so the tag exists only once the release
-    did. The page's body is the component's changelog section for the version; a missing or empty
-    section fails. A pre-release version (0.2.0-rc.1) makes a pre-release page; only a final
+    did. The page is docs/releases/<component>/<version>.md word for word, titled with its first
+    heading ("Instella server 0.2.0"); a missing or empty file, or a wrong heading, fails. A pre-release version (0.2.0-rc.1) makes a pre-release page; only a final
     packages release is marked "Latest", so the repository's latest release stays the packages.
 
     Needs gh and GH_TOKEN (contents: write). -DryRun prints the command instead.
@@ -40,22 +40,21 @@ if (Test-GitTag $tag) {
 }
 
 $notes = Get-ReleaseNotes -Component $Component -Version $version
-$notesFile = Join-Path ([System.IO.Path]::GetTempPath()) "instella-notes-$tag.md"
-Set-Content -Path $notesFile -Value $notes -Encoding utf8
+$notesFile = Join-Path $script:RepoRoot $notes.Path
 
 $prerelease = $version.Contains('-')
 $latest = ($Component -eq 'packages') -and -not $prerelease
 $files = @($Assets | ForEach-Object { Get-ChildItem -Path $_ -File } | ForEach-Object FullName)
 $arguments = @('release', 'create', $tag) + $files + @(
     '--target', $Target,
-    '--title', "$($c.Title) $version",
+    '--title', $notes.Title,
     '--notes-file', $notesFile,
     "--prerelease=$($prerelease.ToString().ToLowerInvariant())",
     "--latest=$($latest.ToString().ToLowerInvariant())")
 
 if ($DryRun) {
     Write-Host "gh $($arguments -join ' ')"
-    Write-Host "--- notes ---`n$notes"
+    Write-Host "--- notes ---`n$($notes.Text)"
     return
 }
 & gh @arguments

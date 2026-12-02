@@ -209,7 +209,7 @@ Details, including what is out of scope, are in [security-model.md](docs/securit
 | [footer-format.md](docs/footer-format.md) | The installer payload footer |
 | [verification.md](docs/verification.md) | Running `scripts/verify.ps1` and its stages |
 | [roadmap.md](docs/roadmap.md) | What is not in Instella yet |
-| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| [releases/](docs/releases/) | Release notes of the packages, the CLI and the server, and how to write them |
 
 ## Building from source
 

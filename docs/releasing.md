@@ -1,12 +1,12 @@
 # Releasing
 
-Instella ships three components, each with its own version, changelog, tag and release page:
+Instella ships three components, each with its own version, release notes, tag and release page:
 
-| Component | What is published | Version (`Version.props`) | Changelog | Tag |
+| Component | What is published | Version (`Version.props`) | Release notes | Tag |
 |---|---|---|---|---|
-| `packages` | Instella.Core, Instella.Sdk, Instella.Installer.Runtime, Instella.Installer.Build, Instella.Installer.Testing on nuget.org (with symbol packages) | `InstellaPackagesVersion` | [CHANGELOG.md](../CHANGELOG.md) | `packages-v<version>` |
-| `cli` | the `instella-cli` .NET tool on nuget.org | `InstellaCliVersion` | [src/Instella.CLI/CHANGELOG.md](../src/Instella.CLI/CHANGELOG.md) | `cli-v<version>` |
-| `server` | the image `ghcr.io/djgosnell/instella-server` | `InstellaServerVersion` | [src/Instella.Server/CHANGELOG.md](../src/Instella.Server/CHANGELOG.md) | `server-v<version>` |
+| `packages` | Instella.Core, Instella.Sdk, Instella.Installer.Runtime, Instella.Installer.Build, Instella.Installer.Testing on nuget.org (with symbol packages) | `InstellaPackagesVersion` | [docs/releases/packages/](releases/packages/) | `packages-v<version>` |
+| `cli` | the `instella-cli` .NET tool on nuget.org | `InstellaCliVersion` | [docs/releases/cli/](releases/cli/) | `cli-v<version>` |
+| `server` | the image `ghcr.io/djgosnell/instella-server` | `InstellaServerVersion` | [docs/releases/server/](releases/server/) | `server-v<version>` |
 
 The five packages share one version because Installer.Build (the footer writer, with Core vendored)
 and Installer.Runtime (the reader) must match, and the Sdk and the installed stub speak one updater
@@ -30,15 +30,19 @@ request that should ship it.
 
 ## Release notes
 
-Every user-facing change adds a bullet to the changelog of the component it changes, under
-`## [Unreleased]` (a change to Instella.Core may need a bullet in more than one). The pull request that
-bumps a version renames `## [Unreleased]` to `## [<version>]` (no date: git records when the tag was
-created) and starts a new empty `## [Unreleased]` above it, plus the link line at the end of the
-file.
+Release notes are Markdown files, one per version: `docs/releases/<component>/<version>.md`.
+**[docs/releases/README.md](releases/README.md) says how to write them**; follow it for every
+user-visible change.
 
-The release page's text is that section, read by `eng/release/Get-ReleaseNotes.ps1`. A release fails
-before it publishes anything when the section is missing or empty, or when its heading has anything
-after the version, such as a date.
+Every user-visible change adds a short, plain-language bullet to `docs/releases/<component>/unreleased.md`
+of each component it changes (a change to Instella.Core may need a bullet in more than one). The pull
+request that bumps a version renames `unreleased.md` to `<version>.md` with `git mv`, sets its heading
+to `# <component title> <version>` (`# Instella CLI 0.2.0`; no date) and its summary, and adds a fresh
+`unreleased.md` from the template in the README.
+
+The release page is that file word for word, titled with its first heading, read by
+`eng/release/Get-ReleaseNotes.ps1`. A release fails before it publishes anything when the file is
+missing, holds nothing but headings and comments, or its heading is not `# <component title> <version>`.
 
 ## What the workflow does
 
@@ -92,8 +96,9 @@ On a pull request, `Test-VersionBumps.ps1` maps the changed files to components 
 annotation and a line in the job summary; never a failure) when a changed component:
 
 - has a version that is already tagged: merging releases nothing until the version is bumped;
-- gained no bullet in its changelog;
-- has a pending version but no `## [<version>]` section yet, or a dated one: its release would fail.
+- changed neither its `unreleased.md` nor the notes of its pending version;
+- has a pending version (changed or bumped in this pull request) without a usable
+  `docs/releases/<component>/<version>.md`: its release would fail.
 
 | Paths | Components |
 |---|---|
@@ -103,7 +108,7 @@ annotation and a line in the job summary; never a failure) when a changed compon
 | `src/Instella.Server/**`, `deploy/**`, `scripts/build.ps1`, `scripts/deploy.sh` | server |
 | `assets/**` | packages, cli |
 | `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props`, `global.json` | packages, cli, server |
-| anything else (tests, docs, samples, workflows, `scripts/verify.*`, changelogs, `llm.md`, `Version.props`) | none |
+| anything else (tests, docs including `docs/releases/`, samples, workflows, `scripts/verify.*`, `llm.md`, `Version.props`) | none |
 
 The map lives in `eng/release/ReleaseComponents.ps1`.
 

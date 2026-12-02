@@ -6,6 +6,16 @@ fluently in C#, and `dotnet publish` produces a single self-contained exe (or
 ELF / Mach-O) with the app payload appended and a manifest embedded. No external
 stub is downloaded; the user's compile IS the installer.
 
+## Pull requests and release notes
+
+Every PR with a user-visible change adds one short, plain-language bullet per change to
+`docs/releases/<component>/unreleased.md` under Added / Changed / Fixed / Breaking: `packages` (src/Instella.Core,
+Sdk, Installer.Runtime, Installer.Build, Installer.Testing, `assets/`), `cli` (src/Instella.CLI), `server`
+(src/Instella.Server, `deploy/`); a Core change can need bullets in all three. Say what users can now do; name
+only what they type or see (builder methods, CLI flags, settings), never internal classes, commit hashes,
+PR/issue numbers or test counts. Rules and examples: [docs/releases/README.md](docs/releases/README.md). A
+version bump in `Version.props` renames `unreleased.md` to `<version>.md` (`git mv`) and adds a fresh one.
+
 **Target framework**: .NET 10. Core, Sdk, Runtime and Testing set `IsAotCompatible` + `IsTrimmable`
 (trim/AOT analyzer warnings are build errors via `TreatWarningsAsErrors`); every `JsonSerializer`
 call uses a source-generated context. The end-to-end `PublishAot=true` check of the sample app and
@@ -32,10 +42,13 @@ on push to master (env `release`; nuget.org trusted publishing; image `:<version
 finals before the tag), tag + release page last via `gh release create --target`. Scripts:
 `eng/release/` (`Get-PendingReleases`, `Test-VersionBumps` (PR warnings, path map in
 `ReleaseComponents.ps1`), `Get-ReleaseNotes`, `Invoke-ComponentPack`, `Publish-GitHubRelease`);
-local rehearsal `scripts/release.ps1 -Component <packages|cli|server>`. **Every user-facing change adds
-a bullet under `## [Unreleased]` in the right changelog**: `CHANGELOG.md` (packages),
-`src/Instella.CLI/CHANGELOG.md`, `src/Instella.Server/CHANGELOG.md`; a release page is that
-component's `## [<version>]` section and a release fails without it or with a dated heading (`## [0.2.0]`, never `## [0.2.0] - <date>`).
+local rehearsal `scripts/release.ps1 -Component <packages|cli|server>`. **Every user-visible change adds
+one short, plain-language bullet to `docs/releases/<packages|cli|server>/unreleased.md`, following
+[docs/releases/README.md](docs/releases/README.md)** (what users can now do; names users type such as
+builder methods, CLI flags and settings are fine; no internal class names, commit hashes, PR/issue
+numbers or test counts). A version bump renames that file (`git mv`) to `<version>.md` with the heading
+`# <Instella packages|Instella CLI|Instella server> <version>` (no date) and adds a fresh `unreleased.md`;
+the release page is that file word for word and a release fails without it.
 The CLI embeds the packages version (`AssemblyMetadata InstellaPackagesVersion`): `init` writes it
 into Runtime/Build references (`ProjectTemplate.PackageVersion`), `ci init` installs the CLI's own
 version (`ProjectTemplate.CliVersion`).
@@ -1317,6 +1330,6 @@ server for integrity. Full reference:
 
 Instella is 0.x: formats, the updater command line, the wire protocol and the public API may change
 between releases (`docs/compatibility.md`). The current readers accept only footer v3, installed
-manifest version 4 and journal version 1. When a release breaks one of them, its CHANGELOG entry says
+manifest version 4 and journal version 1. When a release breaks one of them, its release notes say
 so, and installations are reinstalled: uninstall with the old installation's own stub, then install
 with the new installer.

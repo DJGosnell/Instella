@@ -1,6 +1,7 @@
 # Shared by the eng/release scripts and scripts/release.ps1 (dot-source it). Describes the three
-# released components, reads Version.props and the changelogs, and maps changed paths to
-# components. docs/releasing.md describes the flow.
+# released components, reads Version.props and the release notes (docs/releases/<component>/), and
+# maps changed paths to components. docs/releasing.md describes the flow; docs/releases/README.md how
+# to write the notes.
 
 Set-StrictMode -Version Latest
 
@@ -13,7 +14,7 @@ $script:ReleaseComponents = [ordered]@{
         Name        = 'packages'
         Title       = 'Instella packages'
         Property    = 'InstellaPackagesVersion'
-        Changelog   = 'CHANGELOG.md'
+        NotesDir    = 'docs/releases/packages'
         Projects    = @('src/Instella.Core', 'src/Instella.Sdk', 'src/Instella.Installer.Runtime',
                         'src/Instella.Installer.Build', 'src/Instella.Installer.Testing')
         Paths       = @('src/Instella.Core/**', 'src/Instella.Sdk/**', 'src/Instella.Installer.Runtime/**',
@@ -25,7 +26,7 @@ $script:ReleaseComponents = [ordered]@{
         Name        = 'cli'
         Title       = 'Instella CLI'
         Property    = 'InstellaCliVersion'
-        Changelog   = 'src/Instella.CLI/CHANGELOG.md'
+        NotesDir    = 'docs/releases/cli'
         Projects    = @('src/Instella.CLI')
         Paths       = @('src/Instella.CLI/**', 'src/Instella.Core/**', 'assets/**',
                         'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'global.json')
@@ -34,15 +35,15 @@ $script:ReleaseComponents = [ordered]@{
         Name        = 'server'
         Title       = 'Instella server'
         Property    = 'InstellaServerVersion'
-        Changelog   = 'src/Instella.Server/CHANGELOG.md'
+        NotesDir    = 'docs/releases/server'
         Projects    = @('src/Instella.Server')
         Paths       = @('src/Instella.Server/**', 'src/Instella.Core/**', 'deploy/**', 'scripts/build.ps1', 'scripts/deploy.sh',
                         'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'global.json')
     }
 }
 
-# Never a release on their own: the changelogs, notes for agents, and Version.props itself.
-$script:IgnoredPaths = @('CHANGELOG.md', '*/CHANGELOG.md', 'llm.md', '*/llm.md', 'Version.props')
+# Never a release on their own: notes for agents and Version.props itself. (docs/** matches no component.)
+$script:IgnoredPaths = @('llm.md', '*/llm.md', 'Version.props')
 
 function Get-ReleaseComponent([Parameter(Mandatory)][string]$Name) {
     if (-not $script:ReleaseComponents.Contains($Name)) {
@@ -93,43 +94,55 @@ function Get-ComponentsForPath([Parameter(Mandatory)][string]$Path) {
         ForEach-Object Name)
 }
 
-# The body of a changelog's "## [<version>]" section, or $null when there is none. Headings carry
-# no date ("## [0.2.0]"): the tag's commit records when it was released. Heading returns the line;
-# Plain is false when anything follows the version (a date, for example).
-function Get-ChangelogSection {
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Version)
-    if (-not (Test-Path $Path)) { return $null }
-    $lines = @(Get-Content $Path)
-    $escaped = [regex]::Escape($Version)
-    $start = -1
-    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match "^## \[$escaped\]") { $start = $i; break } }
-    if ($start -lt 0) { return $null }
-    $end = $lines.Count
-    for ($i = $start + 1; $i -lt $lines.Count; $i++) {
-        # The next version's section, or the link definitions at the end of the file.
-        if ($lines[$i] -match '^## \[' -or $lines[$i] -match '^\[[^\]]+\]: ') { $end = $i; break }
-    }
-    $body = if ($end -gt $start + 1) { ($lines[($start + 1)..($end - 1)] -join "`n").Trim() } else { '' }
+# The repository-relative paths of a component's release notes: the pending notes (unreleased.md)
+# and the notes of one version (<version>.md).
+function Get-UnreleasedNotesPath([Parameter(Mandatory)][string]$Component) {
+    "$((Get-ReleaseComponent $Component).NotesDir)/unreleased.md"
+}
+
+function Get-ReleaseNotesPath([Parameter(Mandatory)][string]$Component, [Parameter(Mandatory)][string]$Version) {
+    "$((Get-ReleaseComponent $Component).NotesDir)/$Version.md"
+}
+
+# Reads docs/releases/<component>/<version>.md, or returns $null when it does not exist.
+#   Text     the whole file, the GitHub release body as it is
+#   Title    the H1 text (the first line starting with "# "), or $null; the release page's title
+#   Expected the H1 text the release needs: "<component title> <version>"
+#   Empty    true when nothing is left after removing headings, HTML comments and blank lines
+function Read-ReleaseNotesFile {
+    param([Parameter(Mandatory)][string]$Component, [Parameter(Mandatory)][string]$Version)
+    $c = Get-ReleaseComponent $Component
+    $relative = Get-ReleaseNotesPath $Component $Version
+    $path = Join-Path $script:RepoRoot $relative
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+    $text = [System.IO.File]::ReadAllText($path)
+    $h1 = [regex]::Match($text, '(?m)^#[ \t]+(.+?)[ \t]*\r?$')
+    $content = [regex]::Replace($text, '(?s)<!--.*?-->', '')
+    $content = [regex]::Replace($content, '(?m)^#{1,6}[ \t].*$', '')
     [pscustomobject]@{
-        Heading = $lines[$start]
-        Plain   = $lines[$start] -match "^## \[$escaped\]\s*$"
-        Body    = $body
+        Path     = $relative
+        Text     = $text
+        Title    = if ($h1.Success) { $h1.Groups[1].Value } else { $null }
+        Expected = "$($c.Title) $Version"
+        Empty    = -not $content.Trim()
     }
 }
 
-# The release notes of a component's version; throws when the section is missing or empty, or its
-# heading carries anything after the version (release notes carry no dates). Every release page is this text.
+# The release notes of a component's version: the file and its title. Throws when the file is missing
+# or empty, or its H1 is not "<component title> <version>" (for example "# Instella CLI 0.2.0").
+# Every release page is this file, word for word.
 function Get-ReleaseNotes {
     param([Parameter(Mandatory)][string]$Component, [Parameter(Mandatory)][string]$Version)
-    $c = Get-ReleaseComponent $Component
-    $file = Join-Path $script:RepoRoot $c.Changelog
-    $section = Get-ChangelogSection -Path $file -Version $Version
-    if (-not $section) { throw "$($c.Changelog) has no '## [$Version]' section; add the release notes before releasing $Component $Version" }
-    if (-not $section.Body) { throw "the '## [$Version]' section of $($c.Changelog) is empty" }
-    if (-not $section.Plain) {
-        throw "the $($c.Changelog) heading must be '## [$Version]' with no date, found '$($section.Heading)'"
+    $notes = Read-ReleaseNotesFile -Component $Component -Version $Version
+    $relative = Get-ReleaseNotesPath $Component $Version
+    if (-not $notes) {
+        throw "$relative does not exist; rename $(Get-UnreleasedNotesPath $Component) to it (git mv) before releasing $Component $Version (docs/releases/README.md)"
     }
-    $section.Body
+    if ($notes.Empty) { throw "$relative has no release notes, only headings and comments" }
+    if ($notes.Title -ne $notes.Expected) {
+        throw "the first heading of $relative must be '# $($notes.Expected)', found $(if ($notes.Title) { "'# $($notes.Title)'" } else { 'none' })"
+    }
+    $notes
 }
 
 # Writes key=value lines to GITHUB_OUTPUT when running in a workflow.
