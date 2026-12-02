@@ -621,7 +621,8 @@ after the transaction recovery: committed (manifest version = target and install
 else revert. Record: `context.ExternalFilesRecord` → `write-manifest` `externalFiles` (null when the step did
 not run: previous record kept). All failures exit 10. Harness: `AnswerDownload(url, DownloadAnswer.Bytes|Fail|Stall())`,
 `Downloads`, `DownloadStallTimeout` (200 ms), `Builder.WithKnownFoldersAt(root)` (share known folders across
-harnesses); unanswered → fails.
+harnesses); unanswered → fails. The in-app updater does the same for an update or repair (see "External files in
+the updater" under Update engine); stubs older than this ignore the declaration.
 
 ### Transactions (`Runtime/Core/Transactions/InstallTransaction.cs`)
 
@@ -693,6 +694,25 @@ Exit mapping: 0 success; 1 cancelled (only before commit); 20 failure before com
 any trust failure); 21 server unreachable; 22 commit failed, rolled back; 23 rollback failed or
 unknown journal (run `--recover`); 24 app would not close. 25 the app's upgrade program failed (rolled back).
 26 (`UpdateServiceFailed`) a recorded service would not stop or the new version's would not start.
+
+**External files in the updater** (`Core/Update/UpdaterExternalFiles.cs`, docs/external-files.md): after the plan,
+`ReadExternalDeclarationAsync` takes `instella-external.json` from the target release (downloaded through
+`IUpdateDownloader.DownloadFileAsync`, read up to size + 1, or the installed copy when its bytes equal the signed
+entry; the full build ZIP with `AllowUnsignedUpdates`), checks size + sha256 against the release entry (else
+`UpdateTrustException`, 20) and parses it (Refused → 20 with the reader's message). The bytes are staged from
+memory, not fetched twice. `UpdaterExternalFiles.PlanAsync` resolves every target (`ExternalFileTargets`,
+scope from `installedPerUser`, `KnownFolders` init, default host), tidies unjournaled leftovers, skips by
+record + size (repair re-hashes), lists drops (shared or refused → kept). Then, **before** the app is closed:
+journal written (target = release version), each file downloaded to `.instella-partial`
+(`ExternalDownloader` / `ExternalStallTimeout` inits, wired from `InstallerServices` in `UpdateModeRunner`;
+state `Downloading`, status "Downloading {name}… (x of y)", one report per MiB). Transport failure (open, read,
+stall, server status) → `ExternalFileUpdateException` Unreachable → 21; size/hash → 20. After `StageAsync`,
+before `Finalizing`/commit: `SwapAsync`. `RevertAsync` on commit rollback (22), `RollBackHeldCommitAsync` (25,
+26, unconfirmed commit), `AbandonAsync` (cancel, any pre-commit failure); not when the transaction rollback itself
+failed (23: recovery decides). After `CompleteAsync`: `FinishAsync` (old copies, drops; failures are warnings,
+journal kept). The staged manifest sets `externalFiles` = target declaration (null when none) and
+`installedAt` = now (recovery's committed test). Log: one line per file, "skipped", "downloaded (N bytes)" or
+"failed: reason".
 
 **Services in the updater** (`InstallationServices`, `Core/Services`): after `--parent-pid` exits and
 before the gate, the engine stops every running service the manifest records (dependents first,

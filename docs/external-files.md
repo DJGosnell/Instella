@@ -6,8 +6,8 @@ external files in `instella-external.json` at the root of its files. The declara
 so it is signed with the app's other files, and both the installer and the in-app updater read it from
 the version being installed.
 
-> Status: the declaration, its generation, the install step and the installed-manifest record are in place.
-> The in-app updater and uninstall do not act on external files yet (issues #11 and #12).
+> Status: the declaration, its generation, the install step, the in-app updater and the installed-manifest record
+> are in place. Uninstall does not act on external files yet (issue #12).
 
 ## The declaration: `instella-external.json`
 
@@ -145,6 +145,45 @@ written) fails the install with exit code 10 and a message naming the file, and 
 
 The wizard shows the step as "Downloading {name}… (x MB of y MB)". `--preview` lists the step and downloads
 nothing.
+
+## In an in-app update
+
+The updater (the installed stub) reads `instella-external.json` of the version it updates to, never the copy in the
+install folder. It takes the file from the release and checks its size and SHA-256 against the release's signed
+entry before anything is downloaded (with `AllowUnsignedUpdates`, from the full build like every other file). A
+declaration this updater cannot read, such as a newer `contractVersion`, fails the update with exit code 20 and
+the reader's message ("... Install the latest installer of the app"); nothing is downloaded or changed.
+
+Then, for each declared file:
+
+1. The same folder rules as at install time, for the scope the app was installed in. Every file is checked first.
+2. The same skip rules: an update skips a file whose record names the same folder, path and SHA-256 and whose file
+   on disk has the recorded size; `--repair` hashes each file again and downloads it only on a mismatch, including a
+   file that was deleted.
+3. The download goes to `{file}.instella-partial` **while the app is still running**, so a long download does not
+   keep the app closed. The update window shows "Downloading {name}… (x MB of y MB)" with a progress bar, and the
+   log has one line per file: skipped, downloaded with its size, or failed with the reason.
+4. After the app is closed and the update's files are staged, before the update commits, the file is swapped in
+   (the previous one to `{file}.instella-old`).
+
+The journal is the install step's (`.instella/external-files/journal.json`), written before the first download.
+
+| What happens | Exit code | External files |
+|---|---|---|
+| A download fails in transit (connection, server error, nothing received for 2 minutes) | 21 | unchanged; partial files deleted |
+| A download has the wrong size or SHA-256, or a file cannot be written | 20 | unchanged; partial files deleted |
+| Cancel in the update window before the commit | 1 | unchanged; partial files deleted |
+| The commit fails and is rolled back | 22 | the previous files are put back byte for byte |
+| The app's upgrade program fails after the held commit | 25 | the previous files are put back byte for byte |
+| A service of the new version will not start | 26 | the previous files are put back byte for byte |
+| The update completes | 0 | the `.instella-old` copies are deleted, and so is every recorded file the new version no longer declares (or every recorded file, when the release has no `instella-external.json`), unless it is `shared`. A file that cannot be deleted is a warning in the log, not a failed update. |
+
+The refreshed installed manifest records what the target version declares in `externalFiles` (nothing when it
+declares nothing), on update and repair alike; a dropped file leaves the record whether or not it was deleted.
+
+A crash between the swap and the end of the update is handled by the next updater, installer or `--recover` run,
+as at install time: the previous files come back when the update did not commit, and the new files stay (with the
+previous copies deleted) when it did.
 
 ### Testing
 

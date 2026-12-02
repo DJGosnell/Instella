@@ -121,6 +121,10 @@ internal sealed class UpdateModeRunner
                 ServiceManager = Services?.ServiceManager,
                 DeclaredServices = _config.Services,
                 Programs = Services?.Programs ?? Migrations.ProcessProgramRunner.Instance,
+                KnownFolders = Services?.KnownFolders,
+                ExternalDownloader = Services?.ExternalDownloads,
+                ExternalStallTimeout = Services?.ExternalDownloadStallTimeout
+                    ?? Installation.ExternalFiles.ExternalFileDownload.DefaultStallTimeout,
             };
             engine.LogMessage += (_, msg) => _log.Info(msg);
 
