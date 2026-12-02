@@ -229,6 +229,9 @@ hooks, the removal of adopted Run values, then Instella's own cleanup. Uninstall
 reverse: migrations run last when installing, so they run first when uninstalling, while every file
 and registration is still there.
 
+Files an app places outside its folder through `instella-external.json` are not migrations: uninstall
+removes them itself, after the app's files (see [external-files.md](external-files.md#at-uninstall)).
+
 **`WithAppManagedAutoStart("name")`** is for an app with its own "start with Windows" setting, which
 writes a Run value Instella did not create. Uninstall deletes that value, but only while it points
 into the installation being removed, so a value pointing at another copy is left alone. The name is

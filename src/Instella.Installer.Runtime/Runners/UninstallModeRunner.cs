@@ -90,19 +90,27 @@ internal sealed class UninstallModeRunner
         // Interactive uninstall asks once: a Yes/No message box (per the 2026-04-17 "Uninstall UI
         // stays minimal" decision), or the one-page uninstall window when the app offers choices.
         // Silent uninstall skips the prompt so scripted/managed removals stay unattended; its
-        // choices come from the command line. Every choice defaults to keep.
+        // choices come from the command line. The data choice defaults to keep; an external file
+        // defaults to removed unless it is shared.
+        // Resolved now, after recovery: the page lists the files actually in place.
+        var externalFiles = UninstallExternalFiles.Resolve(manifest, KnownFolders ?? Migrations.KnownFolderResolver.Host, installPath, _fileSystem);
+        if (externalFiles.Count == 0 && (dispatch.KeepExternalFiles || dispatch.RemoveExternalFiles))
+            _log.Info($"uninstall: {(dispatch.KeepExternalFiles ? ModeDispatcher.KeepExternalFilesFlag : ModeDispatcher.RemoveExternalFilesFlag)} ignored: the installation records no external files");
+        var removeExternal = externalFiles.Where(f => f.RemoveByDefault(dispatch)).ToList();
+
         var removeAppData = dispatch.RemoveAppData && _config.OffersUninstallDataChoice;
         if (dispatch.RemoveAppData && !_config.OffersUninstallDataChoice)
             _log.Warn($"uninstall: {ModeDispatcher.RemoveAppDataFlag} ignored: this installer offers no data choice (WithUninstallDataChoice)");
         if (!dispatch.IsSilent)
         {
-            var answer = Confirm(manifest.AppName, UninstallPage.Choices(_config, dispatch), messages);
+            var answer = Confirm(manifest.AppName, UninstallPage.Choices(_config, dispatch, externalFiles), messages);
             if (answer is null)
             {
                 _log.Info("uninstall: user cancelled at the confirmation dialog");
                 return InstellaExitCode.UserCancelled;
             }
             removeAppData = answer.IsChecked(UninstallPage.RemoveAppDataId);
+            removeExternal = externalFiles.Where(f => answer.IsChecked(f.ChoiceId)).ToList();
         }
         if (removeAppData)
             _log.Info("uninstall: the app's uninstall handler is asked to remove the app's data");
@@ -144,11 +152,20 @@ internal sealed class UninstallModeRunner
             // left to a guarded cleanup run from a temporary copy.
             var remaining = await DeleteOwnedFilesAsync(installPath, ct);
             remaining.AddRange(locked);
+
+            // External files go after the app's own files and integrations. One that stays behind is a
+            // warning: it never changes the exit code and never goes to cleanup (install root only).
+            foreach (var kept in externalFiles.Except(removeExternal))
+                _log.Info($"uninstall: external file '{kept.Target.Final ?? kept.File.Path}' kept");
+            var notRemoved = await UninstallExternalFiles.RemoveAsync(_fileSystem, removeExternal, _log, ct);
             await held.DisposeAsync();
             if (remaining.Count > 0)
                 await ScheduleCleanupAsync(installPath, manifest.AppId, remaining, ct);
             else
                 await _fileSystem.DeleteDirectoryAsync(installPath, recursive: false, ct);
+
+            if (notRemoved.Count > 0 && !dispatch.IsSilent)
+                messages.Info(title, UninstallExternalFiles.NotRemovedMessage(manifest.AppName, notRemoved));
 
             if (locked.Count > 0)
             {
@@ -225,7 +242,8 @@ internal sealed class UninstallModeRunner
     internal InteractiveHostFactory? HostFactory { get; init; }
 
     /// <summary>
-    /// Asks whether to uninstall: the uninstall page when there are <paramref name="choices"/>, the
+    /// Asks whether to uninstall: the uninstall page when there are <paramref name="choices"/> (the data
+    /// choice, external files), the
     /// Yes/No message box otherwise. Returns the answer, or null when the user cancelled. Off Windows
     /// with no injected host there is nobody to ask: it proceeds and keeps every default.
     /// </summary>
@@ -243,7 +261,7 @@ internal sealed class UninstallModeRunner
                 return answer.Confirmed ? answer : null;
             }
             if (!OperatingSystem.IsWindows()) return keepDefaults;
-            _log.Warn("uninstall: the uninstall page cannot be shown; asking with a message box and keeping the app's data");
+            _log.Warn("uninstall: the uninstall page cannot be shown; asking with a message box and keeping the app's data and external files");
         }
         else if (!OperatingSystem.IsWindows())
         {
