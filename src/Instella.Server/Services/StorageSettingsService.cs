@@ -106,6 +106,21 @@ public class StorageSettingsService
         return settings;
     }
 
+    /// <summary>
+    /// Turns the public <c>/download</c> index on or off. Only the saved settings row changes; with
+    /// no row yet (before setup) nothing is saved and false is returned, because creating the row
+    /// here would replace the configured fallback storage with default storage settings.
+    /// </summary>
+    public async Task<bool> SetPublicDownloadIndexAsync(bool enabled)
+    {
+        var existing = await _db.ServerSettings.FirstOrDefaultAsync();
+        if (existing is null) return false;
+        existing.PublicDownloadIndex = enabled;
+        existing.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
     /// <summary>Null when the S3 endpoint is acceptable; otherwise why it is not.</summary>
     public static string? ValidateS3Endpoint(ServerSettings settings)
     {

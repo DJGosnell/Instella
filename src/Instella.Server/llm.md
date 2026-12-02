@@ -3,7 +3,7 @@
 ASP.NET Core (net10.0) package distribution + update server: content-addressed blob storage, durable
 upload sessions, durable background patch generation, publisher-signed release manifests relayed to
 clients, and a Blazor Server admin UI. Attribute-routed MVC controllers (not minimal API) + Razor
-Components. SQLite via EF Core migrations; local-disk or S3-compatible blob storage. Deployment guide:
+Components (admin) + Razor Pages (public, script-free). SQLite via EF Core migrations; local-disk or S3-compatible blob storage. Deployment guide:
 [docs/server-deployment.md](../../docs/server-deployment.md).
 
 ## Architecture
@@ -12,6 +12,7 @@ Components. SQLite via EF Core migrations; local-disk or S3-compatible blob stor
 Api/*Controller → Services → Data (AppDbContext, SQLite) → Storage (IStorageProviderAccessor → IStorageProvider)
 Auth: cookie "AdminCookie" (UI) + "ApiKey" bearer scheme (API)     Hosted: PatchJobWorker, OrphanSweeper
 Components/ (Blazor admin UI, interactive server)                    Wire contract: Instella.Core.Wire (ApiRoutes, DTOs)
+Pages/ (public Razor Pages: no Blazor, no scripts)
 ```
 
 DI (`Program.cs`):
@@ -22,15 +23,15 @@ DI (`Program.cs`):
 | Transient | `IStorageProvider` = `accessor.Current` (rebuilt after settings change, no restart) |
 | Scoped | `PackageService, DownloadPageService, AuthService, DownloadAccess, DownloadTokenService, DiffService, StorageSettingsService, ContentStorageService, BuildArchiveService, UploadService, ISecurityLogService→SecurityLogService, IIpBanService→IpBanService` |
 | Hosted | `PatchJobWorker`, `OrphanSweeper` |
-| Other | `AddProblemDetails`, `AddMemoryCache`, `AddCascadingAuthenticationState`, health check `DatabaseHealthCheck` ("database"), rate limiter policies `downloads` / `api` / `auth`, `Configure<UploadLimits>("Upload")`, Data Protection, controllers with `WireJsonContext` first in the JSON resolver chain |
+| Other | `AddRazorPages`, `AddProblemDetails`, `AddMemoryCache`, `AddCascadingAuthenticationState`, health check `DatabaseHealthCheck` ("database"), rate limiter policies `downloads` / `api` / `auth`, `Configure<UploadLimits>("Upload")`, Data Protection, controllers with `WireJsonContext` first in the JSON resolver chain |
 
 No `ManifestService`/`DownloadService`: download logic is in `DownloadController` + `PackageService`/`ContentStorageService`; the full-build ZIP stream is `BuildArchiveService.WriteZipAsync` (shared with `AdminFilesController`).
 `ContentLocks` is not registered: `ContentLocks.Shared` is one static instance per process.
 
 Pipeline order: `UseForwardedHeaders` (only if proxies configured) → `Migrate()` + setup-token check →
-exception handlers (non-Development) → status-code pages (UI only) → HSTS/HTTPS redirect (unless
+exception handlers (non-Development) → status-code pages (UI: `/not-found`; public prefixes: `/public-status`) → HSTS/HTTPS redirect (unless
 `Server:TlsTerminatedByProxy`) → static files → routing → `UseRateLimiter` → authN → authZ →
-`UseAntiforgery` → `/healthz`, controllers, Razor components.
+`UseAntiforgery` → `/healthz`, controllers, Razor Pages, Razor components.
 
 ## Configuration
 
@@ -92,7 +93,7 @@ columns).
 | `UploadSessionInstaller` (`UploadSessionInstallers`) | SessionId FK (cascade), Kind (one per session; a re-upload replaces), FileName, ContentHash, Size, Deduplicated; becomes a `BuildInstaller` at completion |
 | `ApiKey` | KeyHash (SHA-256 hex, unique), Name, Scope, PackageId? (cascade), CanUpload (default true), CanDownload (default false), CanManageVersions (default false), **CanApproveReleases** (default false; never together with CanUpload: `CreateApiKeyAsync` throws), IsRevoked, LastUsedAt |
 | `AdminUser` | Username (unique), PasswordHash (`PasswordHasher<AdminUser>`), TotpSecret? (**protected**), TotpEnabled, **LastTotpTimeStep** |
-| `ServerSettings` | singleton row: StorageProvider, LocalBasePath, S3Preset/Endpoint/Bucket/AccessKey/**S3SecretKey (protected)**/Region/UrlExpiryMinutes/AllowInsecureEndpoint |
+| `ServerSettings` | singleton row: StorageProvider, LocalBasePath, S3Preset/Endpoint/Bucket/AccessKey/**S3SecretKey (protected)**/Region/UrlExpiryMinutes/AllowInsecureEndpoint, **PublicDownloadIndex** (default false; Settings → Public Downloads, `StorageSettingsService.SetPublicDownloadIndexAsync`, which saves nothing while no row exists) |
 | `PendingPatchJob` | FromBuildId? (set null) / ToBuildId (cascade), Status, Attempts, LastError, NextAttemptAt, **LeaseExpiresAt?**, RowVersion (uint, concurrency token) |
 | `DownloadLog` | BuildId FK (cascade), IsPatch, IPHash (first 16 hex of SHA-256(ip)), UserAgent?, Timestamp |
 | `IpBan` | IpAddress (unique, ≤45), Reason, CreatedByAdminId FK (restrict) |
@@ -188,13 +189,21 @@ decisions by `ReleaseApprovalService` with `ReleaseActor.Key(key, ip)`.
 
 **Other**: `GET /healthz` (anonymous; `DatabaseHealthCheck` = `Database.CanConnectAsync()`; 200 `Healthy` /
 503 `Unhealthy`; no storage check). UI pages: `/` `/packages` `/api-keys` `/settings` `/docs` (Admin policy),
-`/login` `/logout` `/setup` `/Error` `/not-found` `/download/{packageId}[?channel=]` (`[AllowAnonymous]`).
-`/download/{packageId}` (`Pages/Download.razor`, `Services/DownloadPageService`) is the public download page:
-only `Open` packages (a private or unknown id shows the same "not found"); non-deprecated versions on the channel
+`/login` `/logout` `/setup` `/Error` `/not-found` (`[AllowAnonymous]`).
+**Public pages** are Razor Pages (`Pages/`), not Blazor components (`App.razor` makes every routed component
+interactive, which loads `blazor.web.js`): shared layout `Pages/Shared/_PublicLayout.cshtml` + `wwwroot/css/public.css`,
+no `<script>`. `Pages/PublicPages.cs` lists their path prefixes (`/download`); error responses under them re-execute
+to `/public-status` (`Pages/PublicStatus.cshtml`, a script-free "Not found" / "Error N"; 404 when requested
+directly) instead of the Blazor `/not-found`. A handler answers `NotFound()` and gets that page. The UI
+exception handler (`/Error`, non-Development) is still the Blazor page for every path.
+`/download/{packageId}[?channel=]` (`Pages/Download/Package.cshtml`, `Services/DownloadPageService`) is the public download page:
+only `Open` packages (a private or unknown id, or an unknown channel, is the same 404); non-deprecated versions on the channel
 (default stable) that have installers, newest first, with changelogs; the newest version per platform links
 through `installer/…/latest/…` (plus `?channel=` off stable), older ones by version. The admin package pane links
 to it; the build pane lists the build's installers with download counts and links installers, the ZIP and the patch
 through `admin/files/…`, so private packages and unpublished builds download for a signed-in admin.
+`/download` (`Pages/Download/Index.cshtml`, `DownloadPageService.GetIndexAsync`) lists every `Open` package
+(display name, description, link) while `ServerSettings.PublicDownloadIndex` is on; 404 while off (default).
 
 ## API key permission matrix (`Auth/ApiPermissions.cs`)
 
@@ -413,7 +422,7 @@ deadlock with an upload) and hold them until the blobs are deleted after commit.
 ## Error handling
 
 Non-Development: `/api/*` → `UseExceptionHandler()` → RFC 7807 ProblemDetails with `traceId`, no exception
-details; UI → re-execute `/Error` (shows request id). UI 404s → `/not-found` (API 404s untouched). Development
+details; UI → re-execute `/Error` (shows request id). UI 404s → `/not-found` (API 404s untouched; public page prefixes → `/public-status`). Development
 keeps the developer exception page. EF command logging is `Warning` in `appsettings.json`.
 
 ## Docker
@@ -440,6 +449,7 @@ key + upload key; signed, draft and sign-draft helpers), `ReleaseApprovalService
 `DelayedReleaseWorkerTests`, `Integration/ReleaseApprovalUiTests` (bUnit), `Contract.Tests/ReleaseApprovalContractTests`.
 `Integration/AdminFilesTests` hosts the real server (`WebApplicationFactory<Program>`, in-memory `TestStorageProvider`,
 a test-only startup-filter route that issues the admin cookie) for the `admin/files` routes.
+Public pages: `Integration/PublicPagesHttpTests` (`WebApplicationFactory`, `PublicPagesServer`: no `<script>`, 404s, index on/off).
 
 ## File structure
 
@@ -449,12 +459,13 @@ Api/{Upload,Download,Installer,Packages,Approvals,Auth,AdminFiles}Controller.cs,
 Auth/{AdminAuthHandler,ApiKeyAuthHandler,ApiPermissions,DownloadAccess,PendingSecondFactor,RejectInvalidAntiforgeryAttribute}.cs
 Extensions/{HttpContextExtensions,IpAddresses}.cs
 Data/AppDbContext.cs, DesignTimeDbContextFactory.cs, Entities/ (20 entity types in 18 files)
-Migrations/20260927011420_InitialCreate*.cs, 20260928162942_ReleaseApproval*.cs, AppDbContextModelSnapshot.cs
+Migrations/20260927011420_InitialCreate*.cs, 20260928162942_ReleaseApproval*.cs, 20261202210807_PublicDownloadIndex*.cs, AppDbContextModelSnapshot.cs
 Models/ (TargetOS, Architecture, PlatformMapping, grid/paging models)
 Services/{Package,DownloadPage,DownloadToken,Auth,Diff,StorageSettings,ContentStorage,Upload,ReleaseApproval,SecurityLog,IpBan,RateLimit}Service.cs
 Services/{BuildArchiveService,PatchJobWorker,DelayedReleaseWorker,BuildPurger,OrphanSweeper,ContentLocks,IpBanCache,SecurityEventThrottle,SecretProtector,SetupTokenService,DatabaseHealthCheck,UploadLimits}.cs
 Storage/{IStorageProvider,LocalStorageProvider,S3StorageProvider,StorageProviderAccessor,StorageResult}.cs
-Components/Pages/{Home,Packages,ApiKeys,Settings,Docs,Setup,Login,Logout,Error,NotFound,Download}.razor
+Components/Pages/{Home,Packages,ApiKeys,Settings,Docs,Setup,Login,Logout,Error,NotFound}.razor
 Components/{Layout,PackagesGrid,Shared}/, Routes.razor, App.razor
+Pages/ (Razor Pages): _ViewImports, _ViewStart, PublicPages.cs, PublicStatus, Shared/{_PublicLayout,_InstallerLinks}, Download/{Index,Package}
 Dockerfile, appsettings.json, wwwroot/
 ```
