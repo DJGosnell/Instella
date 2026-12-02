@@ -194,7 +194,7 @@ decisions by `ReleaseApprovalService` with `ReleaseActor.Key(key, ip)`.
 `POST login`, `POST totp`, `POST logout` (logout is POST-only).
 
 **Other**: `GET /healthz` (anonymous; `DatabaseHealthCheck` = `Database.CanConnectAsync()`; 200 `Healthy` /
-503 `Unhealthy`; no storage check). UI pages: `/` `/packages` `/api-keys` `/settings` `/docs` (Admin policy),
+503 `Unhealthy`; no storage check). UI pages: `/` `/packages` `/links` `/api-keys` `/settings` `/docs` (Admin policy),
 `/login` `/logout` `/setup` `/Error` `/not-found` (`[AllowAnonymous]`).
 **Public pages** are Razor Pages (`Pages/`), not Blazor components (`App.razor` makes every routed component
 interactive, which loads `blazor.web.js`): shared layout `Pages/Shared/_PublicLayout.cshtml` + `wwwroot/css/public.css`,
@@ -228,6 +228,12 @@ hash, bumps `KeyGeneration` (ends unlock cookies), keeps the alias. `SetPassword
 `ListAsync`, `GetAsync`, `GetKey`, `UpdateAsync`, `SetExpiryAsync`, `SetPasswordAsync`, `RevokeAsync`, `RegenerateKeyAsync`,
 `SetAliasAsync`, `GetMatchedPackagesAsync` (with `LinkUpdateWarning`: `PackageKeyRequired` → `NeedsDownloadToken`,
 `MasterKeyRequired` → `CannotUpdate`); tags: `PackageTagService.{GetTags,GetAllTagNames,AddTag,RemoveTag,SetTags}Async`.
+Admin UI: the package pane's "Tags" section adds (comma-separated, normalised) and removes tags; `/links`
+(`Components/Pages/Links.razor`, nav "Links") creates links and lists them; "Open" shows `Components/Shared/DownloadLinkProperties.razor`:
+URL and alias URL with Copy (`CopyableUrl`, `navigator.clipboard`; absolute from `NavigationManager.BaseUri`), Regenerate key
+behind a confirmation (the new URL is shown with Copy), name/tags/channel/display mode, alias set/rename/remove, expiry
+set/clear, password set/change/remove, Revoke behind a confirmation, and the matched packages with their `LinkUpdateWarning`
+text. Shared helpers (tag parsing, error text, status, warning text) in `Components/Shared/LinkUi.cs`; tag chip styles in `wwwroot/css/app.css`.
 
 ## API key permission matrix (`Auth/ApiPermissions.cs`)
 
@@ -475,7 +481,8 @@ key + upload key; signed, draft and sign-draft helpers), `ReleaseApprovalService
 a test-only startup-filter route that issues the admin cookie) for the `admin/files` routes.
 Public pages: `Integration/PublicPagesHttpTests` (`WebApplicationFactory`, `PublicPagesServer`: no `<script>`, 404s, index on/off;
 the server takes an environment and extra settings). Download links: `Services/DownloadLinkServiceTests` (service level) and
-`Integration/LinkPagesHttpTests` (pages, installer route, identical 404s, password + cookie, regeneration, rate limit, public error page).
+`Integration/LinkPagesHttpTests` (pages, installer route, identical 404s, password + cookie, regeneration, rate limit, public error page),
+`Integration/LinksUiTests` (bUnit: package-pane tag editor, Links page create/copy/regenerate/alias/password/expiry/revoke, update warnings).
 
 ## File structure
 
@@ -490,7 +497,7 @@ Models/ (TargetOS, Architecture, PlatformMapping, grid/paging models)
 Services/{Package,PackageTag,DownloadLink,DownloadPage,DownloadToken,Auth,Diff,StorageSettings,ContentStorage,Upload,ReleaseApproval,SecurityLog,IpBan,RateLimit}Service.cs
 Services/{BuildArchiveService,PatchJobWorker,DelayedReleaseWorker,BuildPurger,OrphanSweeper,ContentLocks,IpBanCache,SecurityEventThrottle,SecretProtector,SetupTokenService,DatabaseHealthCheck,UploadLimits}.cs
 Storage/{IStorageProvider,LocalStorageProvider,S3StorageProvider,StorageProviderAccessor,StorageResult}.cs
-Components/Pages/{Home,Packages,ApiKeys,Settings,Docs,Setup,Login,Logout,Error,NotFound}.razor
+Components/Pages/{Home,Packages,Links,ApiKeys,Settings,Docs,Setup,Login,Logout,Error,NotFound}.razor
 Components/{Layout,PackagesGrid,Shared}/, Routes.razor, App.razor
 Pages/ (Razor Pages): _ViewImports, _ViewStart, PublicPages.cs, PublicStatus, PublicError, Shared/{_PublicLayout,_InstallerLinks}, Download/{Index,Package}, Get/Index
 Dockerfile, appsettings.json, wwwroot/
