@@ -149,9 +149,13 @@ internal sealed class AppUpgradeRunner
         {
             [AppUpgradeContract.EnvironmentVariable] = declaration.ContractVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
-        if (request.Mode == AppUpgradeLaunchMode.Uninstall && request.RemoveAppData)
+        // Set only when an uninstall's user chose removal; otherwise explicitly unset, so a value
+        // inherited from the installer's own environment never reaches the program.
+        var removeAppData = request.Mode == AppUpgradeLaunchMode.Uninstall && request.RemoveAppData;
+        if (removeAppData)
             environment[RemoveAppDataVariable] = "1";
-        var start = new ProgramStart(exePath, args, request.InstallPath, environment);
+        var start = new ProgramStart(exePath, args, request.InstallPath, environment,
+            Unset: removeAppData ? null : [RemoveAppDataVariable]);
 
         _log.Info($"app-upgrade: running {program} {string.Join(' ', args.Select(Quote))} (time limit {declaration.TimeoutMinutes} min)");
         progress?.Report(new AppUpgradeProgress(0, DefaultStatus));

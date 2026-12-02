@@ -148,7 +148,7 @@ Versions are canonical (`1.2` is passed as `1.2.0`).
 - **Working directory:** the install folder. **stdin:** closed. **Environment:** inherited, plus
   `INSTELLA_UPGRADE_CONTRACT=1`. On uninstall only, also `INSTELLA_UNINSTALL_REMOVE_DATA=1` when the
   user chose to remove the app's data ([below](#removing-the-apps-data-at-uninstall)); otherwise the
-  variable is not set. It is additive within contract 1: the arguments do not change, and a program
+  variable is removed, even when the installer itself was started with it. It is additive within contract 1: the arguments do not change, and a program
   that does not know the variable ignores it.
 - **stdout:** a line `##instella progress <0-100> [text]` moves the progress bar and shows the text
   ("Upgrading your data…" until the program says otherwise). Every line is written to the install or

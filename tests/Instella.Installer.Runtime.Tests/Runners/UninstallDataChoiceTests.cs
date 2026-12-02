@@ -175,7 +175,43 @@ internal class UninstallDataChoiceTests
             RemoveAppData = true,
         }, progress: null, CancellationToken.None);
 
-        Assert.That(programs.CapturedRuns.Single().Environment.ContainsKey(Variable), Is.False);
+        var start = programs.CapturedRuns.Single();
+        Assert.That(start.Environment.ContainsKey(Variable), Is.False);
+        Assert.That(start.Unset, Does.Contain(Variable), "an inherited value is removed");
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TheRunner_OnUninstall_SetsOrUnsetsTheVariable(bool remove)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "instella-data-choice", Guid.NewGuid().ToString("N"));
+        _fs.AddFile(Path.Combine(root, "instella-upgrade.json"), Encoding.UTF8.GetBytes(Declaration));
+        _fs.AddFile(Path.Combine(root, Upgrade), Encoding.UTF8.GetBytes("program"));
+        var programs = new FakePrograms();
+
+        await new AppUpgradeRunner(_fs, programs, new NullLog()).RunAsync(new AppUpgradeRequest
+        {
+            Mode = AppUpgradeLaunchMode.Uninstall,
+            From = new Version(1, 0),
+            Scope = InstallationScope.PerUser,
+            InstallPath = root,
+            AppId = "com.example.app",
+            Platform = OperatingSystem.IsWindows() ? Instella.Core.Platform.TargetPlatform.Windows : Instella.Core.Platform.TargetPlatform.Linux,
+            InstalledFiles = ["instella-upgrade.json", Upgrade],
+            RemoveAppData = remove,
+        }, progress: null, CancellationToken.None);
+
+        var start = programs.CapturedRuns.Single();
+        if (remove)
+        {
+            Assert.That(start.Environment[Variable], Is.EqualTo("1"));
+            Assert.That(start.Unset ?? [], Does.Not.Contain(Variable));
+        }
+        else
+        {
+            Assert.That(start.Environment.ContainsKey(Variable), Is.False);
+            Assert.That(start.Unset, Does.Contain(Variable));
+        }
     }
 
     // ---- interactive: the uninstall page ----

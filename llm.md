@@ -570,7 +570,7 @@ or the stub, `.exe` added on Windows / dropped elsewhere; a newer `contractVersi
 fails the operation (15 / 25) and rolls back, an absent file means no program.
 `AppUpgradeRunner` checks the program is one of the version's files, runs it through
 `IProgramRunner.RunCapturedAsync` (no shell, stdin closed, cwd = install folder, env
-`INSTELLA_UPGRADE_CONTRACT`; uninstall with `AppUpgradeRequest.RemoveAppData` also `INSTELLA_UNINSTALL_REMOVE_DATA=1`, Windows kill-on-close job object `ChildProcessJob`, time limit ends the tree),
+`INSTELLA_UPGRADE_CONTRACT`; uninstall with `AppUpgradeRequest.RemoveAppData` also `INSTELLA_UNINSTALL_REMOVE_DATA=1`, otherwise that variable is removed (`ProgramStart.Unset`), Windows kill-on-close job object `ChildProcessJob`, time limit ends the tree),
 logs stdout (Info) / stderr (Warn) with caps (4,096 chars per line, 1 MiB per run), parses
 `##instella progress <0-100> [text]`, and maps exit codes (0 ok, 1 failed, 2 refused, 3 not understood; all
 non-zero roll back). Contract v1 args (`AppUpgradeContract.BuildArguments`): `--instella-upgrade|--instella-uninstall
