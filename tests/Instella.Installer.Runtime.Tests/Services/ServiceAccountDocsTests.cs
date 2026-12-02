@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
-/// <summary>Custom and gMSA service accounts are documented: the services guide, the security model, llm.md and the changelog.</summary>
+/// <summary>Custom and gMSA service accounts are documented: the services guide, the security model, llm.md and the packages release notes.</summary>
 [TestFixture]
 public class ServiceAccountDocsTests
 {
@@ -53,9 +53,9 @@ public class ServiceAccountDocsTests
     }
 
     [Test]
-    public void TheChangelog_MentionsTheAccountsAndTheNewReservedFlags()
+    public void TheReleaseNotes_MentionTheAccountsAndTheNewReservedFlags()
     {
-        var changelog = Read("CHANGELOG.md");
-        Assert.That(changelog, Does.Contain("FromInstaller").And.Contain("--service-account").And.Contain("--service-password-file"));
+        var notes = Read("docs/releases/packages/0.1.0.md");
+        Assert.That(notes, Does.Contain("FromInstaller").And.Contain("--service-account").And.Contain("--service-password-file"));
     }
 }

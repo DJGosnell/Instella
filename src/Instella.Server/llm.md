@@ -71,7 +71,7 @@ columns).
   `DesignTimeDbContextFactory` serves `dotnet ef`. `verify.ps1 -Stage Migrations` fails on
   `has-pending-model-changes`.
 - Every schema change is a new migration; released migrations are never edited. Before 1.0 a release
-  may still require an empty database (`src/Instella.Server/CHANGELOG.md` says so): recreate it (empty `/config` + `/packages`).
+  may still require an empty database (the server release notes in `docs/releases/server/` say so): recreate it (empty `/config` + `/packages`).
 - A database without `__EFMigrationsHistory` (created by `EnsureCreated`) is not upgradable:
   `Migrate()` tries to create existing tables and startup fails.
 

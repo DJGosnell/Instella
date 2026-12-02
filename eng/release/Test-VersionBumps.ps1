@@ -8,11 +8,13 @@
 
       - its version in Version.props already has a tag, so merging releases nothing: bump
         the version (pre-release or final) in Version.props;
-      - its changelog gained no entry: every user-facing change adds a bullet to the right
-        changelog's [Unreleased] section (or to the section of the new version);
-      - its version is untagged but the changelog has no "## [<version>]" section yet, or the
-        heading carries a date: the release would fail until it is exactly "## [<version>]" (an
-        [Unreleased] heading is renamed when the version is set).
+      - neither its pending notes (docs/releases/<component>/unreleased.md) nor the notes of its
+        pending version (docs/releases/<component>/<version>.md) changed: every user-visible change
+        adds a bullet there (docs/releases/README.md).
+
+    For each changed or bumped component (its version differs from the base's Version.props) whose
+    version is untagged it warns when docs/releases/<component>/<version>.md is missing, empty or
+    does not start with "# <component title> <version>": the release would fail.
 
     Warnings only: the exit code is 0 unless the script itself fails. In a workflow each warning
     is a ::warning:: annotation and the step summary lists them.
@@ -53,33 +55,45 @@ foreach ($f in $Files) {
 }
 
 $versions = Get-ComponentVersions
+
+# Components whose version differs from the base's Version.props (none when the base has no readable one).
+$bumped = @()
+$baseProps = git -C $script:RepoRoot show "$($Base):Version.props" 2>$null
+if ($LASTEXITCODE -eq 0 -and $baseProps) {
+    try {
+        $baseVersions = Get-ComponentVersions ($baseProps -join "`n")
+        $bumped = @($versions.Keys | Where-Object { $versions[$_] -ne $baseVersions[$_] })
+    }
+    catch { $bumped = @() }
+}
+$global:LASTEXITCODE = 0
+
 $warnings = [System.Collections.Generic.List[string]]::new()
-foreach ($name in $changed.Keys) {
+foreach ($name in $versions.Keys) {
+    $isChanged = $changed.Contains($name)
+    if (-not $isChanged -and $bumped -notcontains $name) { continue }
     $c = Get-ReleaseComponent $name
     $version = $versions[$name]
     $tag = Get-ComponentTag $name $version
-    $sample = ($changed[$name] | Select-Object -First 3) -join ', '
-    if ($changed[$name].Count -gt 3) { $sample += ", +$($changed[$name].Count - 3) more" }
+    $notesPath = Get-ReleaseNotesPath $name $version
+    $unreleasedPath = Get-UnreleasedNotesPath $name
+    $tagged = Test-GitTag $tag
 
-    if (Test-GitTag $tag) {
-        $warnings.Add("$name changed ($sample) but $($c.Property) $version is already released ($tag): merging releases nothing. Bump $($c.Property) in Version.props to release it.")
-    }
-    else {
-        $section = Get-ChangelogSection -Path (Join-Path $script:RepoRoot $c.Changelog) -Version $version
-        if (-not $section) {
-            $warnings.Add("$name $version is pending but $($c.Changelog) has no '## [$version]' section: its release fails until the section exists.")
+    if ($isChanged) {
+        $sample = ($changed[$name] | Select-Object -First 3) -join ', '
+        if ($changed[$name].Count -gt 3) { $sample += ", +$($changed[$name].Count - 3) more" }
+        if ($tagged) {
+            $warnings.Add("$name changed ($sample) but $($c.Property) $version is already released ($tag): merging releases nothing. Bump $($c.Property) in Version.props to release it.")
         }
-        elseif (-not $section.Plain) {
-            $warnings.Add("$name $version is pending but its $($c.Changelog) heading is '$($section.Heading)': its release fails until the heading is '## [$version]' with no date.")
+        $notesChanged = ($Files -contains $unreleasedPath) -or (-not $tagged -and $Files -contains $notesPath)
+        if (-not $notesChanged) {
+            $warnings.Add("$name changed ($sample) but its release notes did not: add a bullet to $unreleasedPath$(if (-not $tagged) { " (or $notesPath)" }) for every user-visible change (docs/releases/README.md).")
         }
     }
 
-    # Added bullets in the component's changelog, compared with the base.
-    $added = @(if ($diffed -or $Files -contains $c.Changelog) {
-        git -C $script:RepoRoot diff "$Base...$Head" -- $c.Changelog | Where-Object { $_ -match '^\+\s*[-*] \S' }
-    })
-    if ($added.Count -eq 0) {
-        $warnings.Add("$name changed ($sample) but $($c.Changelog) gained no entry: add a bullet under [Unreleased] (or under ## [$version]) for every user-facing change.")
+    if (-not $tagged) {
+        try { $null = Get-ReleaseNotes -Component $name -Version $version }
+        catch { $warnings.Add("$name $version is pending but its release would fail: $($_.Exception.Message)") }
     }
 }
 

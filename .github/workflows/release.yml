@@ -1,13 +1,13 @@
 # Instella verification and releases: one workflow for pull requests, pushes to master and manual runs.
 # Three components are released independently, each with its own version in Version.props and its
-# own changelog: packages (the Instella.* NuGet packages), cli (the instella-cli tool) and server
+# own release notes (docs/releases/<component>/<version>.md): packages (the Instella.* NuGet packages), cli (the instella-cli tool) and server
 # (ghcr.io/djgosnell/instella-server). A component is released when its version has no tag
 # <component>-v<version> yet. docs/releasing.md describes the flow; the logic lives in eng/release/*.ps1
 # and scripts/verify.ps1, so every step can be run locally.
 #
 #   plan             which components are pending (Get-PendingReleases.ps1); on a pull request,
-#                    warnings for changed components that would not be released or lack a changelog
-#                    entry (Test-VersionBumps.ps1)
+#                    warnings for changed components that would not be released or lack release
+#                    notes (Test-VersionBumps.ps1)
 #   verify-packages  Windows: verify.ps1 Build,Test,Audit,Pack (plus Signing,Aot,E2E when the packages
 #                    are released), then the packages component's .nupkg files
 #   verify-cli       the CLI tests, then the instella-cli .nupkg
@@ -176,7 +176,7 @@ jobs:
         with:
           global-json-file: global.json
       # Every pending component's notes are checked before anything is published.
-      - name: Release notes (fails without a changelog section)
+      - name: Release notes (fails without docs/releases/<component>/<version>.md)
         shell: pwsh
         run: |
           foreach ($c in @{ packages = $env:PACKAGES; cli = $env:CLI; server = $env:SERVER }.GetEnumerator()) {
