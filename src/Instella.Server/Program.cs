@@ -112,6 +112,7 @@ builder.Services.AddScoped<DiffService>();
 builder.Services.AddSingleton(new ServerConfigDirectory(configDir));
 builder.Services.AddScoped<StorageSettingsService>();
 builder.Services.AddScoped<ContentStorageService>();
+builder.Services.AddScoped<BuildArchiveService>();
 builder.Services.AddScoped<UploadService>();
 builder.Services.AddSingleton<SecurityEventThrottle>();
 builder.Services.AddScoped<ISecurityLogService, SecurityLogService>();
