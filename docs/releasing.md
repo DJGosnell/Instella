@@ -41,7 +41,7 @@ to `# <component title> <version>` (`# Instella CLI 0.2.0`; no date) and its sum
 `unreleased.md` from the template in the README.
 
 The release page is that file word for word, titled with its first heading, read by
-`eng/release/Get-ReleaseNotes.ps1`. A release fails before it publishes anything when the file is
+`scripts/Get-ReleaseNotes.ps1`. A release fails before it publishes anything when the file is
 missing, holds nothing but headings and comments, or its heading is not `# <component title> <version>`.
 
 ## What the workflow does
@@ -51,8 +51,8 @@ missing, holds nothing but headings and comments, or its heading is not `# <comp
 
 | Job | Runner | What |
 |---|---|---|
-| `plan` | ubuntu | `eng/release/Get-PendingReleases.ps1`: the pending components and their versions. On a pull request also `eng/release/Test-VersionBumps.ps1` (below). |
-| `verify-packages` | windows | `verify.ps1 -Stage Build,Test,Audit,Pack -NoSkip`; when the packages are being released also Signing, Aot and E2E, then `eng/release/Invoke-ComponentPack.ps1 -Component packages` |
+| `plan` | ubuntu | `scripts/Get-PendingReleases.ps1`: the pending components and their versions. On a pull request also `scripts/Test-VersionBumps.ps1` (below). |
+| `verify-packages` | windows | `verify.ps1 -Stage Build,Test,Audit,Pack -NoSkip`; when the packages are being released also Signing, Aot and E2E, then `scripts/Invoke-ComponentPack.ps1 -Component packages` |
 | `verify-cli` | windows | the CLI tests and `Invoke-ComponentPack.ps1 -Component cli` |
 | `verify-server` | ubuntu | the server tests and `verify.ps1 -Stage Migrations,Docker -NoSkip` |
 | `contract` | ubuntu | `tests/Instella.Contract.Tests` (clients against the server) |
@@ -65,7 +65,7 @@ components that ship together pass together. A failed verify job of a component 
 released blocks nothing.
 
 The job first checks the release notes of every pending component, then publishes each one and creates
-its tag after it with `eng/release/Publish-GitHubRelease.ps1` (`gh release create <tag> --target <commit>`).
+its tag after it with `scripts/Publish-GitHubRelease.ps1` (`gh release create <tag> --target <commit>`).
 So a tag exists only for a release that went out. A failed step stops the steps after it, so a failure
 in packages leaves cli and server unreleased in that run. Re-running the job is safe: `--skip-duplicate`
 on nuget.org, the image push is idempotent, and `Publish-GitHubRelease.ps1` skips a tag that already
@@ -110,17 +110,17 @@ annotation and a line in the job summary; never a failure) when a changed compon
 | `Directory.Build.props`, `Directory.Build.targets`, `Directory.Packages.props`, `global.json` | packages, cli, server |
 | anything else (tests, docs including `docs/releases/`, samples, workflows, `scripts/verify.*`, `llm.md`, `Version.props`) | none |
 
-The map lives in `eng/release/ReleaseComponents.ps1`.
+The map lives in `scripts/ReleaseComponents.ps1`.
 
 ## Locally
 
 ```powershell
 git fetch --tags                                       # the pending check reads local tags
-./eng/release/Get-PendingReleases.ps1                  # what a push to master would release
-./eng/release/Test-VersionBumps.ps1 -Base origin/master   # the pull request check for this branch
-./eng/release/Test-VersionBumps.ps1 -Base origin/master -Files src/Instella.Server/Program.cs   # try the map
-./eng/release/Get-ReleaseNotes.ps1 -Component cli      # the release page text, or the reason it fails
-./eng/release/Invoke-ComponentPack.ps1 -Component packages -OutputDir artifacts/packages
+./scripts/Get-PendingReleases.ps1                  # what a push to master would release
+./scripts/Test-VersionBumps.ps1 -Base origin/master   # the pull request check for this branch
+./scripts/Test-VersionBumps.ps1 -Base origin/master -Files src/Instella.Server/Program.cs   # try the map
+./scripts/Get-ReleaseNotes.ps1 -Component cli      # the release page text, or the reason it fails
+./scripts/Invoke-ComponentPack.ps1 -Component packages -OutputDir artifacts/packages
 ./scripts/release.ps1 -Component server                # rehearse one component's release
 ```
 

@@ -9,7 +9,7 @@
     PDBs ship inside the tool). Every .nupkg in -OutputDir must carry the component's version.
 
 .EXAMPLE
-    ./eng/release/Invoke-ComponentPack.ps1 -Component packages -OutputDir artifacts/packages
+    ./scripts/Invoke-ComponentPack.ps1 -Component packages -OutputDir artifacts/packages
 #>
 [CmdletBinding()]
 param(

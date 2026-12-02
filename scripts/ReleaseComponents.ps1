@@ -1,11 +1,11 @@
-# Shared by the eng/release scripts and scripts/release.ps1 (dot-source it). Describes the three
+# Shared by the release scripts in scripts/ and scripts/release.ps1 (dot-source it). Describes the three
 # released components, reads Version.props and the release notes (docs/releases/<component>/), and
 # maps changed paths to components. docs/releasing.md describes the flow; docs/releases/README.md how
 # to write the notes.
 
 Set-StrictMode -Version Latest
 
-$script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 # Paths are repository-relative with forward slashes; a pattern ending in /** matches the folder.
 # A change to src/Instella.Core counts for all three: the CLI and the server compile it.

@@ -10,8 +10,8 @@
     docs/releases/README.md says how to write the notes.
 
 .EXAMPLE
-    ./eng/release/Get-ReleaseNotes.ps1 -Component server
-    ./eng/release/Get-ReleaseNotes.ps1 -Component cli -Version 0.2.0-rc.1 -OutFile notes.md
+    ./scripts/Get-ReleaseNotes.ps1 -Component server
+    ./scripts/Get-ReleaseNotes.ps1 -Component cli -Version 0.2.0-rc.1 -OutFile notes.md
 #>
 [CmdletBinding()]
 param(

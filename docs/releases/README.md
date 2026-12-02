@@ -100,8 +100,8 @@ Use `Instella packages` or `Instella server` in place of `Instella CLI` for the 
 
 ## Checks
 
-- `./eng/release/Get-ReleaseNotes.ps1 -Component <packages|cli|server>` prints the notes of the
+- `./scripts/Get-ReleaseNotes.ps1 -Component <packages|cli|server>` prints the notes of the
   current version, or says why the release would fail.
-- On every pull request, `eng/release/Test-VersionBumps.ps1` warns when a component changed but its
+- On every pull request, `scripts/Test-VersionBumps.ps1` warns when a component changed but its
   `unreleased.md` (or the notes of its pending version) did not, and when a pending version has no
   usable `<version>.md`. [docs/releasing.md](../releasing.md) describes the whole release flow.
