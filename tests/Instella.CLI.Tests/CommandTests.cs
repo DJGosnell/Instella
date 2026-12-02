@@ -79,7 +79,9 @@ public class CommandTests
             Console.SetOut(saved);
         }
 
-        Assert.That(output.ToString(), Does.Contain("2. Run 'dotnet publish").And.Not.Contain("3."));
+        // Match a step line, not any "3." substring: the temp output path printed above is random
+        // (e.g. instella-cli-cwi4udp3.4ig) and can contain "3.".
+        Assert.That(output.ToString(), Does.Contain("2. Run 'dotnet publish").And.Not.Match(@"(?m)^\s*3\.\s"));
     }
 
     [Test]
