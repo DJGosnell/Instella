@@ -12,6 +12,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - 2026-09-27
 
+### Added since 0.1.0-rc.3
+
+- Server download links ([docs/security-model.md](../../docs/security-model.md)): a link is a secret URL,
+  `/get/{key}`, that offers the installers of every package carrying one of its tags, whatever the
+  package's access mode. An admin creates and edits links on the new **Links** page (name, tags,
+  channel, latest-only or full version history) and can set an alias (`/get/{alias}`), a password,
+  an expiry date, revoke a link, or regenerate its key, which stops the old URL and installer URLs
+  copied from it at once. The link pane shows each matched package and whether installs from it can
+  update (a `PackageKeyRequired` package needs a download token; `MasterKeyRequired` cannot
+  update). A wrong password is rate-limited per link and address, and changing or removing the
+  password ends issued unlocks. Unknown, revoked, expired and retired keys all get the same 404.
+  Link pages and installer downloads are rate-limited (`Links:PermitsPerMinute`, default 60).
+- Package tags: the package pane has a Tags editor; download links match packages by tag.
+- New security log entries for download links: created, revoked, key regenerated, alias changed and
+  retired key used.
+- `/download` lists the server's `Open` packages when **Public download index** is turned on in
+  Settings (off by default; 404 while off).
+
+### Changed since 0.1.0-rc.3
+
+- The public download pages (`/download`, `/download/{packageId}`) and the new `/get` pages are
+  plain HTML with no scripts. Their 404 and error pages are script-free too, including unhandled
+  errors outside Development. The URLs are unchanged.
+- The server database gains the `PublicDownloadIndex` and `DownloadLinks` migrations, applied at
+  startup. Existing data is kept; no empty database is needed.
+
+### Fixed since 0.1.0-rc.3
+
+- The installer, build ZIP and patch links in the admin build pane now download for private packages
+  (`PackageKeyRequired`, `MasterKeyRequired`) and for draft and pending builds. They go through the
+  new admin-only `/admin/files/...` routes, which do not change download counts.
+
 ### Added since 0.1.0-rc.2
 
 - **Release approval**, a package setting in the admin UI: `Automatic` (the default, unchanged
