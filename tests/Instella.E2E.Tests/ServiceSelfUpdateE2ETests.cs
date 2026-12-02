@@ -186,6 +186,7 @@ public sealed class ServiceSelfUpdateE2ETests
             </Project>
             """);
         File.WriteAllText(Path.Combine(project, "Program.cs"), $$"""
+            using Instella.Core.Manifest;
             using Instella.Installer.Runtime.Builders;
 
             return await InstellaInstaller.Create()
