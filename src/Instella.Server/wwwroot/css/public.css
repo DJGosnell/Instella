@@ -1,0 +1,19 @@
+/* The public pages (Pages/Shared/_PublicLayout.cshtml): download pages and the like. No scripts. */
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; background: #fff; }
+.public-page { max-width: 760px; margin: 2rem auto; padding: 0 16px; line-height: 1.5; }
+.public-page h1 { margin-bottom: .25rem; }
+.public-page h2 small, .public-page h3 small { font-weight: normal; color: #666; font-size: .8em; }
+.public-page .description { color: #444; }
+.public-page .channel-note { background: #fff8e1; padding: .5rem .75rem; border-radius: 4px; }
+.public-page .installer-links .platform { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+.public-page .platform-name { min-width: 9rem; font-weight: 600; }
+.public-page .btn-primary, .public-page .btn-secondary { display: inline-block; padding: .5rem 1rem; border-radius: 4px; text-decoration: none; }
+.public-page .btn-primary { background: #2563eb; color: #fff; }
+.public-page .btn-secondary { background: #e5e7eb; color: #111; }
+.public-page .changelog { white-space: pre-wrap; background: #f6f6f6; padding: .75rem; border-radius: 4px; }
+.public-page details.older { margin-top: 1.5rem; }
+.public-page .hint { color: #666; font-size: .9em; margin-top: 2rem; }
+.public-page .package-list { list-style: none; padding: 0; }
+.public-page .package-list li { padding: .75rem 0; border-bottom: 1px solid #e5e7eb; }
+.public-page .package-list li a { font-weight: 600; font-size: 1.1em; }
+.public-page .package-list .description { margin: .25rem 0 0; }

@@ -594,6 +594,9 @@ namespace Instella.Server.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("PublicDownloadIndex")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("S3AccessKey")
                         .IsRequired()
                         .HasMaxLength(200)
