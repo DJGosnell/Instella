@@ -17,32 +17,32 @@ env:
   IMAGE: ghcr.io/djgosnell/instella-server
 
 jobs:
-  # Test the server, then build and push ghcr.io/djgosnell/instella-server:edge.
+  # Test, build and push :edge.
   image:
-    name: Build and push the :edge server image
+    name: Edge image
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out the repository
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the .NET SDK from global.json
+      - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
-      - name: Server tests
+      - name: Test
         run: dotnet test tests/Instella.Server.Tests -c Release
-      - name: Read the server version from Version.props
+      - name: Read version
         id: version
         shell: pwsh
         run: '"version=$(./scripts/Get-ComponentVersion.ps1 -Component server)" >> $env:GITHUB_OUTPUT'
-      - name: Build the server with version <version>-edge.<run number>
+      - name: Build server
         run: dotnet publish src/Instella.Server -c Release -o src/Instella.Server/publish -p:Version=${{ steps.version.outputs.version }}-edge.${{ github.run_number }}
-      - name: Sign in to ghcr.io
+      - name: Log in to ghcr.io
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build the server image
+      - name: Build image
         run: docker build -t $IMAGE:edge src/Instella.Server
-      - name: Push the server image to ghcr.io as :edge
+      - name: Push :edge
         run: docker push $IMAGE:edge
