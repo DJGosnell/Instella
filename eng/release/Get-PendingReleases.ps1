@@ -50,5 +50,5 @@ $out = foreach ($r in $rows) {
 Write-GitHubOutput (@($out) + "pending=$($pending -join ',')" + "any=$(& $lower ($pending.Count -gt 0))")
 
 Write-StepSummary (@('### Release plan', '', '| Component | Version | Tag | Pending |', '|---|---|---|---|') +
-    @($rows | ForEach-Object { "| $($_.Component) | $($_.Version) | `$($_.Tag)` | $(if ($_.Pending) { 'yes' } else { 'no' }) |" }) + '')
+    @($rows | ForEach-Object { '| {0} | {1} | `{2}` | {3} |' -f $_.Component, $_.Version, $_.Tag, $(if ($_.Pending) { 'yes' } else { 'no' }) }) + '')
 exit 0
