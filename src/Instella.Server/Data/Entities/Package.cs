@@ -86,4 +86,7 @@ public class Package
 
     /// <summary>Publisher keys uploads must be signed with (optional, see <see cref="PackagePublisherKey"/>).</summary>
     public ICollection<PackagePublisherKey> PublisherKeys { get; set; } = [];
+
+    /// <summary>Tags download links select the package by (see <see cref="PackageTag"/>).</summary>
+    public ICollection<PackageTag> Tags { get; set; } = [];
 }

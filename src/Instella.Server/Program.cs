@@ -97,6 +97,7 @@ builder.Services.AddRateLimiter(o =>
     PerClient(DownloadRateLimit.Policy, builder.Configuration.GetValue("Downloads:PermitsPerMinute", 600));
     PerClient(ApiRateLimit.Policy, builder.Configuration.GetValue("Api:PermitsPerMinute", 300));
     PerClient(AuthRateLimit.Policy, builder.Configuration.GetValue("Auth:PermitsPerMinute", 20));
+    PerClient(LinkRateLimit.Policy, builder.Configuration.GetValue("Links:PermitsPerMinute", 60));
 });
 
 // ---- Storage and services -------------------------------------------------------------------
@@ -107,6 +108,8 @@ builder.Services.Configure<UploadLimits>(builder.Configuration.GetSection("Uploa
 
 builder.Services.AddScoped<PackageService>();
 builder.Services.AddScoped<DownloadPageService>();
+builder.Services.AddScoped<PackageTagService>();
+builder.Services.AddScoped<DownloadLinkService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<DownloadAccess>();
 builder.Services.AddScoped<DownloadTokenService>();
@@ -160,11 +163,15 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Errors: API callers get RFC 7807 ProblemDetails with a traceId and no exception
-// details; the UI re-executes to /Error. Development keeps the detailed exception page.
+// details; the UI re-executes to /Error, public pages to their script-free error page.
+// Development keeps the detailed exception page.
 if (!app.Environment.IsDevelopment())
 {
     app.UseWhen(c => c.Request.Path.StartsWithSegments("/api"), api => api.UseExceptionHandler());
-    app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api"), ui => ui.UseExceptionHandler("/Error", createScopeForErrors: true));
+    app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api") && !Instella.Server.Pages.PublicPages.IsPublicPath(c.Request.Path),
+        ui => ui.UseExceptionHandler("/Error", createScopeForErrors: true));
+    app.UseWhen(c => Instella.Server.Pages.PublicPages.IsPublicPath(c.Request.Path),
+        pub => pub.UseExceptionHandler(Instella.Server.Pages.PublicPages.ErrorPath, createScopeForErrors: true));
 }
 // Public pages re-execute to their own script-free status page, not the Blazor /not-found.
 app.UseWhen(c => !c.Request.Path.StartsWithSegments("/api") && !Instella.Server.Pages.PublicPages.IsPublicPath(c.Request.Path),

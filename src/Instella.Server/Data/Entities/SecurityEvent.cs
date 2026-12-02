@@ -43,7 +43,24 @@ public enum SecurityEventType
     PublisherKeyRemoved,
 
     /// <summary><c>instella publish</c> signed a draft.</summary>
-    DraftSigned
+    DraftSigned,
+
+    // Download links (/get/{key}). Stored as numbers: append only.
+
+    /// <summary>An admin created a download link.</summary>
+    DownloadLinkCreated,
+
+    /// <summary>An admin revoked a download link.</summary>
+    DownloadLinkRevoked,
+
+    /// <summary>An admin replaced a download link's key; the old key stopped working at once.</summary>
+    DownloadLinkKeyRegenerated,
+
+    /// <summary>An admin set, renamed or removed a download link's alias.</summary>
+    DownloadLinkAliasChanged,
+
+    /// <summary>Someone requested a download link by a key a regeneration retired (throttled).</summary>
+    DownloadLinkRetiredKeyUsed
 }
 
 /// <summary>

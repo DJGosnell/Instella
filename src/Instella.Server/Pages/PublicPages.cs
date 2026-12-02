@@ -17,8 +17,14 @@ public static class PublicPages
     /// </summary>
     public const string StatusPath = "/public-status";
 
-    // A new public page family adds its prefix here (for example "/get").
-    private static readonly PathString[] Prefixes = ["/download"];
+    /// <summary>
+    /// Unhandled exceptions under a public prefix re-execute here (outside Development) instead of the
+    /// Blazor <c>/Error</c> page. Requested directly, it is a 404.
+    /// </summary>
+    public const string ErrorPath = "/public-error";
+
+    // A new public page family adds its prefix here.
+    private static readonly PathString[] Prefixes = ["/download", "/get", ErrorPath];
 
     /// <summary>Whether <paramref name="path"/> belongs to a public page family (case-insensitive, whole segments).</summary>
     public static bool IsPublicPath(PathString path)

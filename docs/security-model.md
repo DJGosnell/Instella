@@ -235,6 +235,40 @@ could. It is a distribution control, not a per-user licence. When a token leaks,
 new one. Installations built with the revoked token then silently see "no update" (see above) until
 they are reinstalled or the app sets `DownloadTokenOverride`.
 
+### Download links
+
+A **download link** (`/get/{key}`) is a page an admin shares with people who should get installers
+without an account or a token: a partner, a customer, a test group. The link itself is the
+credential. It serves the packages that carry any of the link's tags, on the link's channel, whatever
+their download access mode, so a private package can be handed out through a link without making it
+open.
+
+- **Key.** 32 random bytes in base64url (43 characters). The server looks links up by the key's
+  SHA-256 and keeps a Data-Protection-encrypted copy only so the admin can copy the URL again. An
+  optional alias (`/get/partner-downloads`, at most 32 characters) is a second address with the same
+  power; it is as guessable as its name, so give an alias only to links whose content is not sensitive,
+  or protect the link with a password.
+- **No oracle.** An unknown, revoked, expired or retired key, and a package the link does not serve,
+  get the same 404 page. A request with a key that a regeneration retired is written to the Security
+  log (`DownloadLinkRetiredKeyUsed`); it never grants access.
+- **Regenerate.** A new key replaces the old one at once (no grace period) and ends every password
+  unlock; the alias stays. Creating, revoking, regenerating and alias changes are logged with the admin
+  who made them.
+- **Password (optional).** A plain HTML form (antiforgery-protected, no scripts). Wrong passwords back
+  off per link and client address (three free attempts, then an exponential delay up to 15 minutes).
+  A right one sets a session cookie (Secure, HttpOnly, SameSite=Lax, scoped to that link's path)
+  holding the link id and key generation under Data Protection; installer downloads through the link
+  need it too. Changing the password does not end cookies already issued; regenerating the key does.
+- **Limits.** The `/get` routes have their own rate limit per client address (`Links:PermitsPerMinute`,
+  60). Pages send `Cache-Control: no-store` and `Referrer-Policy: no-referrer` so the key does not end
+  up in caches or in other sites' logs.
+- **Updates.** A link only hands out installers. An app installed from one updates under its package's
+  normal rules: an open package updates as usual; a `PackageKeyRequired` package updates only if its
+  installer was built with `WithDownloadToken`; a `MasterKeyRequired` package cannot update.
+
+What a link does not protect against: anyone who has the URL (and the password, if set) can download
+what the link serves, as often as the rate limit allows. Revoke or regenerate it when it leaks.
+
 ## Transport (HTTPS policy)
 
 `ServerUrlPolicy` defines the rule for a server URL:

@@ -121,7 +121,10 @@ public sealed class PublicPagesHttpTests
 }
 
 /// <summary>The real server, in-process, on a temp config directory (SQLite database and local storage).</summary>
-internal sealed class PublicPagesServer : WebApplicationFactory<Instella.Server.Api.PackagesController>
+/// <param name="environment">Host environment (Production turns on the exception handlers).</param>
+/// <param name="settings">Extra configuration settings.</param>
+internal sealed class PublicPagesServer(string environment = "Development", IReadOnlyDictionary<string, string>? settings = null)
+    : WebApplicationFactory<Instella.Server.Api.PackagesController>
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"instella-public-{Guid.NewGuid():N}");
 
@@ -130,10 +133,12 @@ internal sealed class PublicPagesServer : WebApplicationFactory<Instella.Server.
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Directory.CreateDirectory(_root);
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(environment);
         builder.UseSetting("Instella:ConfigDir", _root);
         builder.UseSetting("Database:ConnectionString", $"Data Source={Path.Combine(_root, "instella.db")};Pooling=False");
         builder.UseSetting("Storage:Local:BasePath", StoragePath);
+        foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+            builder.UseSetting(key, value);
         // A fixed client address: bans and rate limits partition by it.
         builder.ConfigureServices(services => services.AddSingleton<IStartupFilter>(new FixedClientAddress()));
     }
