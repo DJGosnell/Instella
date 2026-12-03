@@ -15,7 +15,7 @@ server is and is not trusted with is in the [security model](../security-model.m
 
 | Part | Path | Who uses it |
 |---|---|---|
-| Update API | `/api/v1/...` | installers, installed apps (`Instella.Sdk`) and `instella` (the CLI) |
+| Update API | `/api/v1/...` | installers, installed apps ([`Instella.Sdk`](sdk.md)) and `instella` ([the CLI](cli.md)) |
 | Admin UI | `/`, `/packages`, `/links`, `/api-keys`, `/settings`, `/docs` | admins, after signing in |
 | Public pages | `/download/{packageId}`, `/download`, `/get/{key}` | anyone; plain HTML, no scripts |
 | Health check | `/healthz` | monitoring; anonymous, not rate limited |
@@ -240,7 +240,8 @@ setting never publishes anything, and switching to `Required` stops running dela
 Release approval only holds releases back. It does not change what installations verify, so it protects
 against a compromised CI or account, not a compromised server. How to choose a setting, and how to approve
 and reject from the CLI, is in
-[Publishing tiers and release approval](../publishing.md#publishing-tiers-and-release-approval).
+[Publishing tiers and release approval](../publishing.md#publishing-tiers-and-release-approval). The commands
+are listed in [The Instella CLI](cli.md#pending-approve-and-reject).
 
 ## Deleting packages, versions and builds
 
