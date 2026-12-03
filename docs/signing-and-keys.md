@@ -199,7 +199,7 @@ The environment variables `INSTELLA_SIGN_COMMAND` and `INSTELLA_SIGNING_PUBLIC_K
 
 Put the same public key into the installer with `.WithPublisherKey("<base64>")`.
 
-**Azure Key Vault** (key type EC, curve P-256; the pipeline signs in with OIDC, see the CI guide):
+**Azure Key Vault** (key type EC, curve P-256; the pipeline signs in with OIDC, see [Publishing from CI](publishing.md#publishing-from-ci)):
 
 ```bash
 # Public key once: az keyvault key download --id <key id> --encoding DER --file pub.der; base64 -w0 pub.der

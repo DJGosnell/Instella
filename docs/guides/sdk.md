@@ -1,6 +1,7 @@
 # In-App Updates (Instella.Sdk)
 
-`Instella.Sdk` is the package your **app** references (not the installer). With it the app reads its
+`Instella.Sdk` is the package your **app** references (not the installer, which is described in
+[The Installer Builder](builder.md)). With it the app reads its
 installation details, checks the server for an update, hands over to the installed updater, notices the
 first start after an update, and recovers from an interrupted update. Its upgrade-program API is
 described in [Upgrading the App's Data](../app-upgrade.md).

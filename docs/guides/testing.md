@@ -20,7 +20,7 @@ The package has two entry points:
 
 An installer with one custom step that records the install folder in the registry. The step is a class
 implementing `IInstallStepExecution`, so a test can run it alone, and the installer adds the same code with
-`AddStep`:
+`AddStep` (see [Custom steps](builder.md#custom-steps)):
 
 ```csharp
 using Instella.Core.Installation;
@@ -154,9 +154,11 @@ Both return an `ExecutionResult`: `Success`, `Error`, `Warnings`, and `Steps` wi
 `harness.Context`, an `InstallContext` built from the builder settings, with `FileSystem`, `Platform` and
 `Log` pointing at the harness's fakes.
 
-`WithPageState(pageId, state => state.Set(...))` seeds the harness's `PageStates` dictionary. The
-`Context.Pages` that a step reads is not filled from it, so a step that reads page values cannot be given
-them this way; pass such values to the step's constructor in tests.
+`WithPageState(pageId, state => state.Set(...))` seeds a page's state as if the user had filled the page
+in. The harness puts it in `Context.Pages`, so a step run with `RunStepAsync` or `RunInstallAsync` reads it
+as it would in a real install: `ctx.Pages["license"].Bool("agree")`. `harness.PageStates` is the same
+dictionary. A full run (`RunFullAsync`, `RunFullWithArgsAsync`) does not use it: the installer answers its
+pages itself, as a silent install does, from widget defaults and mapped CLI flags.
 
 ## Running the whole installer
 
@@ -211,7 +213,7 @@ the path of a known folder in the fake profile that migrations see. Two harnesse
 | `WithInstaller(IInstellaInstaller)` | The installer for full runs |
 | `WithPayload(files)` | The app files a full install installs |
 | `WithKnownFoldersAt(root)` | Known folders under a fixed root |
-| `WithPageState(pageId, configure)` | Seeds `PageStates` (see above) |
+| `WithPageState(pageId, configure)` | Seeds a page's state in `Context.Pages` and `PageStates` (see above) |
 
 Harness properties: `Context`, `FileSystem`, `Registry`, `PlatformServices`, `LogSink`, `Logger`,
 `PageStates`, `Elevation`, `ShownMessages`, `LaunchedPrograms`, `ProgramRuns`, `Downloads`. The harness

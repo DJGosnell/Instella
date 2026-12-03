@@ -7,7 +7,9 @@ appends your app to it.
 
 This page covers the builder, custom pages and steps, how the installer is built, and what an
 author needs to know about scope, uninstall, logging, preview mode and platforms. The installer's
-own command line and exit codes are on [The Installer Command Line](command-line.md).
+own command line and exit codes are on [The Installer Command Line](command-line.md). Testing an
+installer with in-memory fakes is on [Testing Installers](testing.md), and the app's side of updates
+on [In-App Updates](sdk.md).
 
 ## A complete installer
 
@@ -55,7 +57,7 @@ return await InstellaInstaller.Create()
 
 `Build()` returns an `IInstellaInstaller`; `RunAsync(args)` returns the process exit code. The
 [sample installer](https://github.com/DJGosnell/Instella/blob/master/samples/SampleApp.Installer/Program.cs)
-is a complete project, and `instella init` writes one for your app.
+is a complete project, and [`instella init`](cli.md#init) writes one for your app.
 
 The builder types (`InstallerBuilder`, `PageBuilder`, `StepBuilder`, `ShortcutBuilder`,
 `PrerequisiteBuilder`, `PayloadFilterBuilder`, `WindowsBuilder`, `RegistryKeyBuilder` and the
@@ -311,7 +313,7 @@ The tracking methods record what a step creates, so that rollback and uninstall 
 the installed manifest and reversed by uninstall.
 
 `InstallContext` has an internal constructor. Tests get one from `InstellaTestHarness` in
-Instella.Installer.Testing.
+Instella.Installer.Testing (see [Testing Installers](testing.md#running-steps)).
 
 ## Building the installer
 

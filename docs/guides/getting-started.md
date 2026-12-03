@@ -40,7 +40,7 @@ instella keys generate --out ~/keys/quicknotes-backup.key.pem --password-env QN_
 ```
 
 Each command prints the public key. Both go into the installer; see
-[signing-and-keys.md](../signing-and-keys.md).
+[signing-and-keys.md](../signing-and-keys.md). Every command is described in [The Instella CLI](cli.md).
 
 **2. Create the installer project** next to the app:
 
@@ -48,7 +48,8 @@ Each command prints the public key. Both go into the installer; see
 instella init --name QuickNotes --server https://updates.example.com --publisher-key <public key>
 ```
 
-`QuickNotes.Installer/Program.cs` is where the installer is described:
+`QuickNotes.Installer/Program.cs` is where the installer is described
+([The Installer Builder](builder.md) covers every option):
 
 ```csharp
 using Instella.Core.Manifest;                 // ElevationMode
@@ -86,7 +87,8 @@ The app is attached as the payload by a project reference in `QuickNotes.Install
 </ProjectReference>
 ```
 
-**3. Let the app update itself.** Reference `Instella.Sdk` from the app:
+**3. Let the app update itself.** Reference `Instella.Sdk` from the app
+([In-App Updates](sdk.md)):
 
 ```csharp
 using Instella.Sdk;

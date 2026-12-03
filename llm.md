@@ -337,7 +337,7 @@ build, stub, manifest, append stamp), removed by `InstellaClean` (`AfterTargets=
    project has no `<ApplicationIcon>` (Windows build hosts; otherwise `INSTELLA0205`, and
    `<ApplicationIcon>` is the way to set the exe icon); copies the exe to
    `obj/.../instella-stub/`, signs that copy with `InstellaSignCommand` (a command with `{0}` for
-   the path; `INSTELLA0204` on failure) and carries it as `.instella/instella[.exe]`; embeds the
+   the path; `INSTELLA0204` on failure) and carries it in the payload as `.instella/instella[.exe]`; embeds the
    app icon as `.instella/app.ico`; writes a deterministic Deflate ZIP (sorted entries, 1980-01-01
    timestamps, Unix modes in `ExternalAttributes`: 0755 for the main executable and stub); appends
    it with the resolved manifest (the emitted file is never rewritten); signs the finished
@@ -366,7 +366,8 @@ explicit level disables Windows' installer-detection auto-elevation of setup-nam
 default is chosen by the **build host** (`'$(OS)' == 'Windows_NT'`), not the target RID: a Windows
 installer built on Linux/macOS gets no manifest unless the project sets `<ApplicationManifest>`. At
 install time `StageUninstallerStubStep` stages the payload's `.instella/instella[.exe]` as the
-installed stub (so a signed installer installs a validly signed `instella.exe`); only a payload
+installed stub `instella[.exe]` at the install root (`.instella/` is only its place in the payload; so a
+signed installer installs a validly signed `instella.exe`); only a payload
 without one falls back to truncating the running installer, with a warning.
 
 ## Installer runtime (Instella.Installer.Runtime)
