@@ -149,7 +149,7 @@ so, and the previous service may need its password set again by hand.
 ## Steps and ordering
 
 When the installer declares services, or the installation it replaces recorded some, four built-in
-steps join the [install pipeline](../llm.md):
+steps join the [install pipeline](https://github.com/DJGosnell/Instella/blob/master/llm.md):
 
 | Step | Stage | What it does |
 |---|---|---|

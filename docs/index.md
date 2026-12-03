@@ -3,7 +3,7 @@ _layout: landing
 ---
 
 <div style="text-align: center; padding: 0.75rem 0 0.5rem;">
-  <img src="images/instella-icon.svg" alt="Instella" style="height: 64px; margin-bottom: 0.5rem;" />
+  <img src="../assets/logo/instella-icon.svg" alt="Instella" style="height: 64px; margin-bottom: 0.5rem;" />
   <h1 style="margin-bottom: 0.25rem; font-size: 2rem;">Instella</h1>
   <p style="font-size: 1.1rem; color: #666; max-width: 640px; margin: 0 auto;">
     An installer and update system for .NET applications. You describe the installer in C#, and
