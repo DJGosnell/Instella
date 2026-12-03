@@ -6,4 +6,4 @@ interfaces and update results.
 
 You normally do not reference this package directly: `Instella.Installer.Runtime`,
 `Instella.Sdk` and `Instella.Installer.Testing` bring it in. See the [repository]({{RepositoryUrl}})
-and [compatibility]({{DocsUrl}}/compatibility.md) (format versions and the public API policy).
+and [compatibility]({{DocsUrl}}/compatibility.html) (format versions and the public API policy).

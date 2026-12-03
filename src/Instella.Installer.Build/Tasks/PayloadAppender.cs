@@ -1,3 +1,4 @@
+using System.Reflection;
 using Instella.Core.Internal;
 
 namespace Instella.Installer.Build.Tasks;
@@ -24,6 +25,17 @@ public static class PayloadAppender
     private static readonly byte[] MagicBytes = PayloadFooterReader.MagicBytes;
 
     /// <summary>
+    /// Where signing is documented: the distribution-and-signing page on the documentation site
+    /// (<c>InstellaDocsUrl</c>, compiled in as assembly metadata), or the docs/ file when the
+    /// assembly carries no URL.
+    /// </summary>
+    internal static string SigningDocs { get; } =
+        typeof(PayloadAppender).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "InstellaDocsUrl")?.Value?.TrimEnd('/') is { Length: > 0 } url
+            ? $"{url}/distribution-and-signing.html"
+            : "docs/distribution-and-signing.md";
+
+    /// <summary>
     /// Makes <paramref name="exePath"/> ready to receive a payload: an existing
     /// Instella payload is stripped, so republishing without a clean build never stacks
     /// payloads. A signed exe that carries an Instella payload is Instella's own earlier
@@ -42,7 +54,7 @@ public static class PayloadAppender
 
         if (certificateTable > 0 && footer.Status != FooterStatus.Valid)
             throw new InstellaBuildException("INSTELLA0201",
-                $"the installer '{exePath}' is already signed; sign after Instella appends its payload (see docs/distribution-and-signing.md)");
+                $"the installer '{exePath}' is already signed; sign after Instella appends its payload (see {SigningDocs})");
 
         switch (footer.Status)
         {

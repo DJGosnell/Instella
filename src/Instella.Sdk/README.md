@@ -33,7 +33,7 @@ and restarts the app **without administrator rights and without arguments**. Wha
 passed as `UpdateOptions.AdditionalArgs` arrives in `InstellaClient.PostUpdateArguments`.
 An app running as a Windows service updates itself with `StartServiceUpdateAsync` instead (the
 desktop calls throw there; `IsRunningAsServiceAsync` tells them apart): see
-[Updating a service](../../docs/windows-services.md#updating-a-service).
+[Updating a service]({{DocsUrl}}/windows-services.html#updating-a-service).
 The SDK is trimming- and NativeAOT-compatible.
 
 ## App upgrade programs

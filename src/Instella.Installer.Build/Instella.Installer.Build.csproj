@@ -92,6 +92,12 @@
     <ProjectReference Include="..\Instella.Core\Instella.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Read by Tasks/PayloadAppender.cs for the documentation link in its errors. -->
+    <AssemblyMetadata Include="InstellaDocsUrl" Value="$(InstellaDocsUrl)" />
+    <InternalsVisibleTo Include="Instella.Installer.Build.Tests" />
+  </ItemGroup>
+
   <!-- Include .targets and .props files in package. This must be the only item packing
        build\: a second one (a Content item, say) packs the same files again and fails the
        pack with NU5118. -->
