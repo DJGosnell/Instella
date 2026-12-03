@@ -1,5 +1,12 @@
-- name: Home
-  href: index.md
+- name: Guides
+  href: guides/
+  homepage: guides/getting-started.md
+- name: Internals
+  href: internals/
+  homepage: security-model.md
 - name: API Reference
   href: api/
   homepage: api/index.md
+- name: Release Notes
+  href: releases/
+  homepage: releases/index.md
