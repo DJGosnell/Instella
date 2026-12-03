@@ -44,8 +44,9 @@ INSTELLA_PORT=8580
 ```
 
 and deploy or update with `scripts/deploy.sh <tag> --pull`. It pulls the image, backs up `.env`, the
-compose file, `config/` and `packages/`, restarts the container and waits for it to report healthy.
-Pin a version for a server others depend on; `edge` is only for trying an unreleased build.
+compose files, `config/` and `packages/`, restarts the container and waits for it to report healthy.
+Pin a version for a server others depend on; `edge` is only for trying an unreleased build. To install
+each new server release without logging in, see [Automatic Server Upgrades](server-upgrades.md).
 
 ### Building it yourself
 
@@ -61,10 +62,14 @@ that file and deploys it (`docker load -i instella-server-0.1.0.tar` by hand).
 
 ### What `deploy.sh` backs up
 
-The backup stops the container, then copies `.env`, the compose file, `config/` and `packages/`
-(hard-linked when the backup is on the same file system, since blobs never change in place) into
-`$BACKUP_DIR/instella-<version>-<timestamp>/`. `deploy.sh --restore <name>` puts all of them back. For
-backups between deployments, use the [backup procedure](#backups) below.
+The backup stops the container, then copies `.env`, `docker-compose.yml`, `docker-compose.override.yml`,
+`config/` and `packages/` (hard-linked when the backup is on the same file system, since blobs never
+change in place) into `instella-<version>-<timestamp>/` in the backup directory: `backup/` in the
+deployment directory, or `INSTELLA_BACKUP_DIR` in `.env`. `deploy.sh restore <name>` puts all of them
+back and starts the server. Once the new version reports healthy, `deploy.sh` deletes its older
+`instella-*` backups and keeps the one it just made; other folders in the backup directory are left
+alone. `deploy.sh backup` makes a backup on its own. For backups between deployments, use the
+[backup procedure](#backups) below.
 
 ## Docker Compose
 
@@ -74,8 +79,14 @@ Put the repository's `deploy/docker-compose.yml` (and `deploy/config/` beside it
 ```sh
 INSTELLA_IMAGE=ghcr.io/djgosnell/instella-server   # leave out to use a locally built image
 VERSION=0.1.0
-INSTELLA_PORT=8580
+INSTELLA_PORT=8580        # or address:port to listen on one address, such as 10.0.0.5:8580
 ```
+
+Keep `docker-compose.yml` as shipped and put settings of your own (`KnownProxies`, logging limits, extra
+environment variables) in `docker-compose.override.yml`, which docker compose reads on top of it;
+`deploy/docker-compose.override.example.yml` is a starting point. Automatic upgrades replace
+`docker-compose.yml` with each release's copy and never touch the override. Lists such as `ports` are
+added to by an override, not replaced, which is why the listening address is set with `INSTELLA_PORT`.
 
 ### Prepare the volumes
 
@@ -450,6 +461,13 @@ With the registry image, an upgrade is `scripts/deploy.sh <tag> --pull`. By hand
 `scripts/deploy.sh` waits up to 90 seconds for the container to report healthy. If it does not, it prints the
 last health-check output and the command to restore the backup it made before deploying; it does not roll
 back by itself.
+
+### Automatic upgrades
+
+A cron entry can install each new server release, with a backup before and a restore if the new version
+does not start: see [Automatic Server Upgrades](server-upgrades.md).
+
+### Database migrations
 
 Every schema change ships as a migration, so a newer server upgrades an existing database in place at
 startup. Before 1.0 that is the practice, not a promise: the [server release notes](releases/index.md#instella-server) say when a

@@ -22,6 +22,8 @@
   href: server.md
 - name: Server deployment
   href: ../server-deployment.md
+- name: Automatic server upgrades
+  href: ../server-upgrades.md
 - name: CLI
   href: cli.md
 - name: "In-app updates: SDK"
