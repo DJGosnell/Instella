@@ -1,0 +1,91 @@
+{
+  "metadata": [
+    {
+      "src": [
+        {
+          "files": [
+            "src/Instella.Core/Instella.Core.csproj",
+            "src/Instella.Sdk/Instella.Sdk.csproj",
+            "src/Instella.Installer.Runtime/Instella.Installer.Runtime.csproj",
+            "src/Instella.Installer.Testing/Instella.Installer.Testing.csproj"
+          ],
+          "src": ".."
+        }
+      ],
+      "dest": "api",
+      "properties": {
+        "TargetFramework": "net10.0"
+      },
+      "filter": "filterConfig.yml",
+      "includePrivateMembers": false
+    }
+  ],
+  "build": {
+    "content": [
+      {
+        "files": [
+          "api/**.yml",
+          "api/index.md"
+        ]
+      },
+      {
+        "files": [
+          "*.md",
+          "toc.yml"
+        ],
+        "exclude": [
+          "releasing.md",
+          "verification.md"
+        ]
+      },
+      {
+        "files": [
+          "guides/**.md",
+          "guides/**/toc.yml",
+          "internals/**.md",
+          "internals/**/toc.yml"
+        ]
+      },
+      {
+        "files": [
+          "releases/**.md",
+          "releases/**/toc.yml"
+        ],
+        "exclude": [
+          "releases/README.md"
+        ]
+      }
+    ],
+    "resource": [
+      {
+        "files": [
+          "instella-icon.svg",
+          "instella-icon-small.svg"
+        ],
+        "src": "../assets/logo",
+        "dest": "images"
+      }
+    ],
+    "dest": "_site",
+    "template": [
+      "default",
+      "modern",
+      "templates/instella"
+    ],
+    "globalMetadata": {
+      "_appTitle": "Instella Documentation",
+      "_appName": "Instella",
+      "_appLogoPath": "images/instella-icon.svg",
+      "_appFaviconPath": "images/instella-icon-small.svg",
+      "_enableSearch": true,
+      "_disableContribution": false,
+      "_gitContribute": {
+        "repo": "https://github.com/DJGosnell/Instella",
+        "branch": "master",
+        "apiSpecFolder": "docs/api"
+      }
+    },
+    "keepFileLink": false,
+    "disableGitFeatures": false
+  }
+}
