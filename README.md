@@ -1,8 +1,27 @@
-<p align="center">
-  <img src="assets/logo/instella-icon.svg" alt="Instella logo" width="128" />
-</p>
+# <img src="assets/logo/instella-icon.svg" height="48" alt="Instella logo"> Instella [![release](https://github.com/DJGosnell/Instella/actions/workflows/release.yml/badge.svg)](https://github.com/DJGosnell/Instella/actions/workflows/release.yml)
 
-<h1 align="center">Instella</h1>
+Installer and update system for .NET applications. The installer is a C# program, `dotnet publish` turns it into one self-contained executable, and every update is signed and applied in a way that cannot half-apply.
+
+**[Documentation](https://djgosnell.github.io/Instella/)** | **[Getting Started](https://djgosnell.github.io/Instella/guides/getting-started.html)** | **[API Reference](https://djgosnell.github.io/Instella/api/)** | **[Release Notes](https://djgosnell.github.io/Instella/releases/)**
+
+---
+
+## Packages
+
+| Name | NuGet | Description |
+|------|-------|-------------|
+| [`Instella.Installer.Runtime`](https://www.nuget.org/packages/Instella.Installer.Runtime) | [![Instella.Installer.Runtime](https://img.shields.io/nuget/v/Instella.Installer.Runtime.svg?maxAge=60)](https://www.nuget.org/packages/Instella.Installer.Runtime) | Referenced by your installer. Fluent builder, wizard UI, install/update/uninstall pipeline. |
+| [`Instella.Installer.Build`](https://www.nuget.org/packages/Instella.Installer.Build) | [![Instella.Installer.Build](https://img.shields.io/nuget/v/Instella.Installer.Build.svg?maxAge=60)](https://www.nuget.org/packages/Instella.Installer.Build) | Referenced by your installer. MSBuild targets that append the payload during `dotnet publish`. |
+| [`Instella.Sdk`](https://www.nuget.org/packages/Instella.Sdk) | [![Instella.Sdk](https://img.shields.io/nuget/v/Instella.Sdk.svg?maxAge=60)](https://www.nuget.org/packages/Instella.Sdk) | Referenced by your application. `InstellaClient`: update checks, launching the updater, post-update detection. |
+| [`Instella.Installer.Testing`](https://www.nuget.org/packages/Instella.Installer.Testing) | [![Instella.Installer.Testing](https://img.shields.io/nuget/v/Instella.Installer.Testing.svg?maxAge=60)](https://www.nuget.org/packages/Instella.Installer.Testing) | Referenced by your tests. In-memory file system and registry, fake platform services. |
+| [`Instella.Core`](https://www.nuget.org/packages/Instella.Core) | [![Instella.Core](https://img.shields.io/nuget/v/Instella.Core.svg?maxAge=60)](https://www.nuget.org/packages/Instella.Core) | Transitive. Shared types: manifests, platform abstractions, exit codes. |
+| [`instella-cli`](https://www.nuget.org/packages/instella-cli) | [![instella-cli](https://img.shields.io/nuget/v/instella-cli.svg?maxAge=60)](https://www.nuget.org/packages/instella-cli) | `dotnet tool`. `instella init \| keys \| upload \| publish \| list \| delete \| ci`. |
+
+`Instella.Server` is not a NuGet package; it ships as a container image, `ghcr.io/djgosnell/instella-server` ([deployment](https://djgosnell.github.io/Instella/server-deployment.html)).
+
+---
+
+## Why Instella
 
 Instella is an installer and update system for .NET applications. You describe the installer in
 C#, in a small `*.Installer` project next to your app, and `dotnet publish` produces **one
@@ -27,6 +46,8 @@ app as `instella.exe`, later updates, repairs and uninstalls it.
 - **A server to distribute releases.** An ASP.NET Core server with an admin UI, API keys,
   content-addressed storage (local disk or S3) and background patch generation, shipped as a
   container image.
+
+---
 
 ## Support
 
@@ -64,7 +85,7 @@ dotnet publish -r win-x64 -c Release
 # -> bin/Release/net10.0/win-x64/publish/QuickNotes.Installer.exe
 ```
 
-[Getting started](docs/guides/getting-started.md) covers the whole lifecycle: the installer's
+[Getting started](https://djgosnell.github.io/Instella/guides/getting-started.html) covers the whole lifecycle: the installer's
 `Program.cs`, in-app updates, the server, publishing a release and updating. A complete,
 buildable example is in [`samples/`](samples/).
 
@@ -80,23 +101,10 @@ buildable example is in [`samples/`](samples/).
 
 Details, including what is out of scope, are in [security-model.md](docs/security-model.md).
 
-## Packages
-
-| Package | Reference it from | Purpose |
-|---|---|---|
-| `Instella.Installer.Runtime` | your **installer** | Fluent builder, wizard UI, install/update/uninstall pipeline |
-| `Instella.Installer.Build` | your **installer** | MSBuild targets that append the payload during `dotnet publish` |
-| `Instella.Sdk` | your **application** | `InstellaClient`: update checks, launching the updater, post-update detection |
-| `Instella.Installer.Testing` | your **tests** | In-memory file system and registry, fake platform services |
-| `Instella.Core` | (transitive) | Shared types: manifests, platform abstractions, exit codes |
-| `instella-cli` | `dotnet tool` | `instella init \| keys \| upload \| publish \| list \| delete \| ci` |
-
-`Instella.Server` is not a NuGet package; it ships as a container image.
-
 ## Documentation
 
-The documentation site is at **https://djgosnell.github.io/Instella**: guides, internals, the API
-reference and release notes. Start with [getting started](docs/guides/getting-started.md).
+The documentation site is at **[djgosnell.github.io/Instella](https://djgosnell.github.io/Instella/)**: guides, internals, the API
+reference and release notes. Start with [getting started](https://djgosnell.github.io/Instella/guides/getting-started.html).
 [`llm.md`](llm.md) and [`src/Instella.Server/llm.md`](src/Instella.Server/llm.md) are the full
 reference for the runtime and the server.
 
