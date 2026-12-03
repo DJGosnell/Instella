@@ -10,16 +10,7 @@ sections, and add a new unreleased.md (the template is in docs/releases/README.m
 
 ## Added
 
-- **Automatic upgrades.** A cron entry on the Docker host installs each new server release: it backs up,
-  upgrades, and puts the backup back if the new version does not start. Each release now carries its
-  deployment files as `instella-deploy-<version>.tar.gz`. Setup:
-  https://github.com/DJGosnell/Instella/blob/master/docs/server-upgrades.md
-- `docker-compose.override.yml` holds settings of your own; upgrades replace only `docker-compose.yml`.
-
 ## Changed
-
-- `scripts/deploy.sh` keeps only the backup made before the last deployment, also backs up
-  `docker-compose.override.yml`, and has `backup` and `restore` commands of its own.
 
 ## Fixed
 

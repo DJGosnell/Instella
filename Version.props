@@ -10,6 +10,6 @@
     <!-- The instella-cli tool. Tag cli-v<version>. -->
     <InstellaCliVersion>0.1.0</InstellaCliVersion>
     <!-- The server image ghcr.io/djgosnell/instella-server. Tag server-v<version>. -->
-    <InstellaServerVersion>0.1.0</InstellaServerVersion>
+    <InstellaServerVersion>0.1.1</InstellaServerVersion>
   </PropertyGroup>
 </Project>
