@@ -1,8 +1,8 @@
 # Automatic Instella server upgrades: copy to /etc/cron.d/instella-deploy and set DEPLOY_DIR.
-# Every 15 minutes the installed version's deploy.sh checks for a newer server release and, if there
+# Every 10 minutes the installed version's deploy.sh checks for a newer server release and, if there
 # is one, backs up, upgrades with the release's own deploy.sh, and restores the backup if the new
 # version does not start. It prints nothing when there is nothing to do.
 # docs/server-upgrades.md describes the setup.
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 DEPLOY_DIR=/opt/instella
-*/15 * * * * root "$DEPLOY_DIR/scripts/current/deploy.sh" auto >> /var/log/instella-deploy.log 2>&1
+*/10 * * * * root "$DEPLOY_DIR/scripts/current/deploy.sh" auto >> /var/log/instella-deploy.log 2>&1

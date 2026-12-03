@@ -1,7 +1,7 @@
 # Automatic Server Upgrades
 
 A Docker host can install each new Instella server release by itself: a cron entry checks for a new
-release every 15 minutes, backs up, upgrades, and puts the backup back if the new version does not
+release every 10 minutes, backs up, upgrades, and puts the backup back if the new version does not
 start. It needs nothing from this repository on the host but the release's deployment files, and no
 git checkout.
 
@@ -109,7 +109,7 @@ The host needs Docker Compose v2, `curl`, `tar` and `flock`. In the deployment d
    cp scripts/current/instella-deploy.cron /etc/cron.d/instella-deploy
    ```
 
-   It runs `scripts/current/deploy.sh auto` every 15 minutes and appends to
+   It runs `scripts/current/deploy.sh auto` every 10 minutes and appends to
    `/var/log/instella-deploy.log`.
 4. Run it once by hand to check: `DEPLOY_DIR=$PWD scripts/current/deploy.sh auto` prints nothing when the
    installed version is the newest.
