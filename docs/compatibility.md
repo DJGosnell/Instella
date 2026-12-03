@@ -16,15 +16,15 @@ stay compatible between releases**:
 Every release's notes list its breaking changes under "Breaking" and say whether installations must
 be reinstalled (uninstall with the old stub, then install the new version) or the server database
 recreated. The packages, the CLI and the server each have their own release notes
-([docs/releases/packages/](releases/packages/), [docs/releases/cli/](releases/cli/),
-[docs/releases/server/](releases/server/), also on the GitHub release pages). Pin exact versions of the
+([packages](releases/index.md#instella-packages), [CLI](releases/index.md#instella-cli),
+[server](releases/index.md#instella-server), also on the GitHub release pages). Pin exact versions of the
 packages, the CLI and the server image, and read the release notes before updating.
 
 ## Server and client versions
 
 The packages (Instella.Core, Sdk, Installer.Runtime, Installer.Build, Installer.Testing), the
 `instella-cli` tool and the server image are released with separate version numbers
-([releasing.md](releasing.md)); equal numbers say nothing about compatibility. The five packages always
+([releasing.md](https://github.com/DJGosnell/Instella/blob/master/docs/releasing.md)); equal numbers say nothing about compatibility. The five packages always
 share one version: use the same version of each in a project. The CLI writes the packages version it
 was built with into a project it scaffolds (`instella init`), and installs its own version in a workflow
 it writes (`instella ci init`). Clients (the CLI, installers, the SDK) and the server talk over

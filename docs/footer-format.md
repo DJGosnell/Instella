@@ -50,5 +50,5 @@ See [compatibility.md](compatibility.md) for the policy across all versioned for
 
 ## Source of Truth
 
-- Writer: [`PayloadAppender.cs`](../src/Instella.Installer.Build/Tasks/PayloadAppender.cs)
-- Reader and hash: [`PayloadFooterReader.cs`](../src/Instella.Core/Internal/PayloadFooterReader.cs), [`PeLayout.cs`](../src/Instella.Core/Internal/PeLayout.cs)
+- Writer: [`PayloadAppender.cs`](https://github.com/DJGosnell/Instella/blob/master/src/Instella.Installer.Build/Tasks/PayloadAppender.cs)
+- Reader and hash: [`PayloadFooterReader.cs`](https://github.com/DJGosnell/Instella/blob/master/src/Instella.Core/Internal/PayloadFooterReader.cs), [`PeLayout.cs`](https://github.com/DJGosnell/Instella/blob/master/src/Instella.Core/Internal/PeLayout.cs)
