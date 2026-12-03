@@ -12,6 +12,8 @@ on:
       - 'src/Instella.Sdk/**'
       - 'src/Instella.Installer.Runtime/**'
       - 'src/Instella.Installer.Testing/**'
+      - 'scripts/Write-ReleaseNotesToc.ps1'
+      - 'scripts/ReleaseComponents.ps1'
       - '.github/workflows/docs.yml'
   push:
     branches: [master]
@@ -22,6 +24,8 @@ on:
       - 'src/Instella.Sdk/**'
       - 'src/Instella.Installer.Runtime/**'
       - 'src/Instella.Installer.Testing/**'
+      - 'scripts/Write-ReleaseNotesToc.ps1'
+      - 'scripts/ReleaseComponents.ps1'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
@@ -51,6 +55,9 @@ jobs:
           global-json-file: global.json
       - name: Install DocFX
         run: dotnet tool install -g docfx --version 2.81.0
+      - name: Release notes toc
+        shell: pwsh
+        run: ./scripts/Write-ReleaseNotesToc.ps1
       - name: Build site
         run: docfx docs/docfx.json
       - name: Upload site

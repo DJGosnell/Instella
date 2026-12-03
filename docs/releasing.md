@@ -40,6 +40,10 @@ request that bumps a version renames `unreleased.md` to `<version>.md` with `git
 to `# <component title> <version>` (`# Instella CLI 0.2.0`; no date) and its summary, and adds a fresh
 `unreleased.md` from the template in the README.
 
+The documentation site lists the release notes automatically: `scripts/Write-ReleaseNotesToc.ps1` writes
+its Release Notes menu (`docs/releases/toc.yml`, not committed) from the file names before DocFX runs, so
+a new `<version>.md` needs no manual step.
+
 The release page is that file word for word, titled with its first heading, read by
 `scripts/Get-ReleaseNotes.ps1`. A release fails before it publishes anything when the file is
 missing, holds nothing but headings and comments, or its heading is not `# <component title> <version>`.
@@ -129,3 +133,7 @@ is not tagged yet, the release notes exist, `verify.ps1 -NoSkip` passes (package
 Build,Test,Audit,Pack,Signing,Aot,E2E; server: Build,Test,Migrations,Docker; `-GateStages` overrides),
 then it packs into `artifacts/<tag>/` or builds and saves the server image there (`scripts/build.ps1`).
 `-CheckOnly` stops after the notes. It publishes nothing.
+
+To build the documentation site locally, run `./scripts/Write-ReleaseNotesToc.ps1`, then
+`docfx docs/docfx.json` (DocFX 2.81.0, `dotnet tool install -g docfx --version 2.81.0`); the site is
+written to `docs/_site`.
