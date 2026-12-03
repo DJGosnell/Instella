@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Core.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -10,55 +10,56 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// re-install probe all compare folders): <c>D:\Apps\QN\</c> once became <c>D:\Apps\QN"</c>
 /// on the uninstall command line.
 /// </summary>
-[TestFixture]
 public class InstallPathsTests
 {
-    [TestCase(@"D:\Apps\QN\", @"D:\Apps\QN")]
-    [TestCase(@"D:\Apps\QN\\", @"D:\Apps\QN")]
-    [TestCase(@"D:\Apps\QN", @"D:\Apps\QN")]
-    [TestCase(@"C:\", @"C:\")]
-    [TestCase(@"C:\a\..\b", @"C:\b")]
-    [TestCase(@"C:/Apps/QN/", @"C:\Apps\QN")]
-    [Platform("Win")]
-    public void Normalizes(string raw, string expected)
+    [Test]
+    [Arguments(@"D:\Apps\QN\", @"D:\Apps\QN")]
+    [Arguments(@"D:\Apps\QN\\", @"D:\Apps\QN")]
+    [Arguments(@"D:\Apps\QN", @"D:\Apps\QN")]
+    [Arguments(@"C:\", @"C:\")]
+    [Arguments(@"C:\a\..\b", @"C:\b")]
+    [Arguments(@"C:/Apps/QN/", @"C:\Apps\QN")]
+    [RunOn(OS.Windows)]
+    public async Task Normalizes(string raw, string expected)
     {
-        Assert.That(InstallPaths.TryNormalize(raw, requireRooted: true, out var path, out var problem), Is.True, problem);
-        Assert.That(path, Is.EqualTo(expected));
+        await Assert.That(InstallPaths.TryNormalize(raw, requireRooted: true, out var path, out var problem)).IsTrue().Because(problem ?? "");
+        await Assert.That(path).IsEqualTo(expected);
     }
 
     [Test]
-    public void RelativePath_IsRootedAgainstTheCurrentDirectory_WhenAllowed()
+    public async Task RelativePath_IsRootedAgainstTheCurrentDirectory_WhenAllowed()
     {
-        Assert.That(InstallPaths.TryNormalize("apps" + Path.DirectorySeparatorChar + "qn", requireRooted: false, out var path, out _), Is.True);
-        Assert.That(path, Is.EqualTo(Path.Combine(Environment.CurrentDirectory, "apps", "qn")));
+        await Assert.That(InstallPaths.TryNormalize("apps" + Path.DirectorySeparatorChar + "qn", requireRooted: false, out var path, out _)).IsTrue();
+        await Assert.That(path).IsEqualTo(Path.Combine(Environment.CurrentDirectory, "apps", "qn"));
     }
 
     [Test]
-    public void RelativePath_IsRefused_WhenARootIsRequired()
+    public async Task RelativePath_IsRefused_WhenARootIsRequired()
     {
-        Assert.That(InstallPaths.TryNormalize("apps", requireRooted: true, out _, out var problem), Is.False);
-        Assert.That(problem, Does.Contain("not a full folder path"));
-    }
-
-    [TestCase(@"\\?\C:\x")]
-    [TestCase(@"\\.\C:\x")]
-    [TestCase("")]
-    [TestCase("   ")]
-    [TestCase(null)]
-    public void Refused(string? raw)
-    {
-        Assert.That(InstallPaths.TryNormalize(raw, requireRooted: false, out var path, out var problem), Is.False);
-        Assert.That(path, Is.Null);
-        Assert.That(problem, Is.Not.Empty);
+        await Assert.That(InstallPaths.TryNormalize("apps", requireRooted: true, out _, out var problem)).IsFalse();
+        await Assert.That(problem).Contains("not a full folder path");
     }
 
     [Test]
-    [Platform("Win")]
-    public void SameFolder_IgnoresCaseOnWindows() =>
-        Assert.That(InstallPaths.SameFolder(@"C:\Apps\QN", @"c:\apps\qn"), Is.True);
+    [Arguments(@"\\?\C:\x")]
+    [Arguments(@"\\.\C:\x")]
+    [Arguments("")]
+    [Arguments("   ")]
+    [Arguments(null)]
+    public async Task Refused(string? raw)
+    {
+        await Assert.That(InstallPaths.TryNormalize(raw, requireRooted: false, out var path, out var problem)).IsFalse();
+        await Assert.That(path).IsNull();
+        await Assert.That(problem).IsNotEmpty();
+    }
 
     [Test]
-    [Platform(Exclude = "Win")]
-    public void SameFolder_IsCaseSensitiveElsewhere() =>
-        Assert.That(InstallPaths.SameFolder("/opt/QN", "/opt/qn"), Is.False);
+    [RunOn(OS.Windows)]
+    public async Task SameFolder_IgnoresCaseOnWindows() =>
+        await Assert.That(InstallPaths.SameFolder(@"C:\Apps\QN", @"c:\apps\qn")).IsTrue();
+
+    [Test]
+    [ExcludeOn(OS.Windows)]
+    public async Task SameFolder_IsCaseSensitiveElsewhere() =>
+        await Assert.That(InstallPaths.SameFolder("/opt/QN", "/opt/qn")).IsFalse();
 }

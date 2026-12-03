@@ -4,11 +4,10 @@ using Instella.Server.Models;
 using Instella.Server.Data.Entities;
 using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Services;
 
-[TestFixture]
 public class UploadServiceTests
 {
     private DatabaseFixture _dbFixture = null!;
@@ -19,7 +18,7 @@ public class UploadServiceTests
     private UploadService _service = null!;
     private Package _testPackage = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _dbFixture = new DatabaseFixture();
@@ -33,7 +32,7 @@ public class UploadServiceTests
         _testPackage = await _dbFixture.SeedPackageAsync("com.test.app", "Test App");
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _dbFixture.Dispose();
@@ -48,27 +47,27 @@ public class UploadServiceTests
             "com.test.app", "1.0.0", "stable", TargetOS.Windows, Architecture.X64);
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(session.Id, Is.Not.EqualTo(Guid.Empty));
-            Assert.That(session.PackageId, Is.EqualTo("com.test.app"));
-            Assert.That(session.Version, Is.EqualTo("1.0.0"));
-            Assert.That(session.Channel, Is.EqualTo("stable"));
-            Assert.That(session.OS, Is.EqualTo(TargetOS.Windows));
-            Assert.That(session.Architecture, Is.EqualTo(Architecture.X64));
-            Assert.That(session.Files, Is.Empty);
-        });
+            await Assert.That(session.Id).IsNotEqualTo(Guid.Empty);
+            await Assert.That(session.PackageId).IsEqualTo("com.test.app");
+            await Assert.That(session.Version).IsEqualTo("1.0.0");
+            await Assert.That(session.Channel).IsEqualTo("stable");
+            await Assert.That(session.OS).IsEqualTo(TargetOS.Windows);
+            await Assert.That(session.Architecture).IsEqualTo(Architecture.X64);
+            await Assert.That(session.Files).IsEmpty();
+        }
     }
 
     [Test]
     public async Task StartSessionAsync_ThrowsException_WhenPackageNotFound()
     {
         // Act & Assert
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.StartSessionAsync(
                 "nonexistent.package", "1.0.0", "stable", TargetOS.Windows, Architecture.X64));
 
-        Assert.That(ex!.Message, Does.Contain("not found"));
+        await Assert.That(ex!.Message).Contains("not found");
     }
 
     [Test]
@@ -79,11 +78,11 @@ public class UploadServiceTests
         await _dbFixture.SeedBuildAsync(version, TargetOS.Windows, Architecture.X64);
 
         // Act & Assert
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.StartSessionAsync(
                 "com.test.app", "1.0.0", "stable", TargetOS.Windows, Architecture.X64));
 
-        Assert.That(ex!.Message, Does.Contain("already exists"));
+        await Assert.That(ex!.Message).Contains("already exists");
     }
 
     [Test]
@@ -98,7 +97,7 @@ public class UploadServiceTests
             "com.test.app", "1.0.0", "stable", TargetOS.Linux, Architecture.X64);
 
         // Assert
-        Assert.That(session, Is.Not.Null);
+        await Assert.That(session).IsNotNull();
     }
 
     [Test]
@@ -112,18 +111,18 @@ public class UploadServiceTests
         var retrieved = _service.GetSession(session.Id);
 
         // Assert
-        Assert.That(retrieved, Is.Not.Null);
-        Assert.That(retrieved!.Id, Is.EqualTo(session.Id));
+        await Assert.That(retrieved).IsNotNull();
+        await Assert.That(retrieved!.Id).IsEqualTo(session.Id);
     }
 
     [Test]
-    public void GetSession_ReturnsNull_WhenNotExists()
+    public async Task GetSession_ReturnsNull_WhenNotExists()
     {
         // Act
         var result = _service.GetSession(Guid.NewGuid());
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -141,17 +140,17 @@ public class UploadServiceTests
         var result = await _service.UploadFileAsync(session.Id, "lib/test.dll", hash, stream);
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.RelativePath, Is.EqualTo("lib/test.dll"));
-            Assert.That(result.ContentHash, Is.EqualTo(hash));
-            Assert.That(result.Size, Is.EqualTo(content.Length));
-            Assert.That(result.Deduplicated, Is.False);
-        });
+            await Assert.That(result.RelativePath).IsEqualTo("lib/test.dll");
+            await Assert.That(result.ContentHash).IsEqualTo(hash);
+            await Assert.That(result.Size).IsEqualTo(content.Length);
+            await Assert.That(result.Deduplicated).IsFalse();
+        }
 
         // Verify file is in session
         var updatedSession = _service.GetSession(session.Id);
-        Assert.That(updatedSession!.Files, Contains.Key("lib/test.dll"));
+        await Assert.That(updatedSession!.Files).ContainsKey("lib/test.dll");
     }
 
     [Test]
@@ -167,7 +166,7 @@ public class UploadServiceTests
 
         // Act / Assert - a rooted path is not silently rewritten into a relative one;
         // SafePath rejects it (UploadFile_BackslashPath_IsStoredCanonically covers '\').
-        Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             _service.UploadFileAsync(session.Id, @"\lib\test.dll", hash, stream));
     }
 
@@ -183,10 +182,10 @@ public class UploadServiceTests
         using var stream = new MemoryStream(content);
 
         // Act & Assert
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.UploadFileAsync(session.Id, "test.dll", wrongHash, stream));
 
-        Assert.That(ex!.Message, Does.Contain("Hash mismatch"));
+        await Assert.That(ex!.Message).Contains("Hash mismatch");
     }
 
     [Test]
@@ -198,10 +197,10 @@ public class UploadServiceTests
         using var stream = new MemoryStream(content);
 
         // Act & Assert
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.UploadFileAsync(Guid.NewGuid(), "test.dll", hash, stream));
 
-        Assert.That(ex!.Message, Does.Contain("not found"));
+        await Assert.That(ex!.Message).Contains("not found");
     }
 
     [Test]
@@ -223,7 +222,7 @@ public class UploadServiceTests
         var result = await _service.UploadFileAsync(session.Id, "test.dll", hash, stream);
 
         // Assert
-        Assert.That(result.Deduplicated, Is.True);
+        await Assert.That(result.Deduplicated).IsTrue();
     }
 
     [Test]
@@ -242,26 +241,26 @@ public class UploadServiceTests
         var result = await _service.CompleteSessionAsync(session.Id, "Initial release");
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.Success, Is.True);
-            Assert.That(result.FileCount, Is.EqualTo(1));
-            Assert.That(result.TotalSize, Is.EqualTo(content.Length));
-        });
+            await Assert.That(result.Success).IsTrue();
+            await Assert.That(result.FileCount).IsEqualTo(1);
+            await Assert.That(result.TotalSize).IsEqualTo(content.Length);
+        }
 
         // Verify entities created
         using var db = _dbFixture.CreateNewContext();
         var version = db.PackageVersions.FirstOrDefault(v => v.VersionString == "1.0.0");
-        Assert.That(version, Is.Not.Null);
-        Assert.That(version!.Changelog, Is.EqualTo("Initial release"));
+        await Assert.That(version).IsNotNull();
+        await Assert.That(version!.Changelog).IsEqualTo("Initial release");
 
         var build = db.VersionBuilds.FirstOrDefault(b => b.VersionId == version.Id);
-        Assert.That(build, Is.Not.Null);
-        Assert.That(build!.TotalSize, Is.EqualTo(content.Length));
+        await Assert.That(build).IsNotNull();
+        await Assert.That(build!.TotalSize).IsEqualTo(content.Length);
 
         var files = db.BuildFiles.Where(f => f.BuildId == build.Id).ToList();
-        Assert.That(files, Has.Count.EqualTo(1));
-        Assert.That(files[0].RelativePath, Is.EqualTo("test.dll"));
+        await Assert.That(files).Count().IsEqualTo(1);
+        await Assert.That(files[0].RelativePath).IsEqualTo("test.dll");
     }
 
     [Test]
@@ -272,20 +271,20 @@ public class UploadServiceTests
             "com.test.app", "1.0.0", "stable", TargetOS.Windows, Architecture.X64);
 
         // Act & Assert - no files uploaded
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.CompleteSessionAsync(session.Id, null));
 
-        Assert.That(ex!.Message, Does.Contain("no files"));
+        await Assert.That(ex!.Message).Contains("no files");
     }
 
     [Test]
     public async Task CompleteSessionAsync_ThrowsException_WhenSessionNotFound()
     {
         // Act & Assert
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.CompleteSessionAsync(Guid.NewGuid(), null));
 
-        Assert.That(ex!.Message, Does.Contain("not found"));
+        await Assert.That(ex!.Message).Contains("not found");
     }
 
     [Test]
@@ -306,7 +305,7 @@ public class UploadServiceTests
         var result = await _service.CompleteSessionAsync(session.Id, "Linux version");
 
         // Assert - should use existing version ID
-        Assert.That(result.VersionId, Is.EqualTo(existingVersion.Id));
+        await Assert.That(result.VersionId).IsEqualTo(existingVersion.Id);
     }
 
     [Test]
@@ -334,11 +333,11 @@ public class UploadServiceTests
         var result = await _service.CompleteSessionAsync(session.Id, null);
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.FileCount, Is.EqualTo(2));
-            Assert.That(result.DeduplicatedCount, Is.EqualTo(1));
-        });
+            await Assert.That(result.FileCount).IsEqualTo(2);
+            await Assert.That(result.DeduplicatedCount).IsEqualTo(1);
+        }
     }
 
     [Test]
@@ -353,7 +352,7 @@ public class UploadServiceTests
 
         // Assert
         var retrieved = _service.GetSession(session.Id);
-        Assert.That(retrieved, Is.Null);
+        await Assert.That(retrieved).IsNull();
     }
 
     [Test]
@@ -370,15 +369,15 @@ public class UploadServiceTests
 
         // Content uploaded into a session is counted only when the session completes.
         var storedBefore = await _contentStorage.GetByHashAsync(hash);
-        Assert.That(storedBefore!.ReferenceCount, Is.Zero);
-        Assert.That(storedBefore.PendingSince, Is.Not.Null);
+        await Assert.That(storedBefore!.ReferenceCount).IsZero();
+        await Assert.That(storedBefore.PendingSince).IsNotNull();
 
         // Act
         await _service.CancelSessionAsync(session.Id);
 
         // Assert - the session is gone; the pending content waits for the orphan sweeper
-        Assert.That(_service.GetSession(session.Id), Is.Null);
-        Assert.That(await _contentStorage.GetByHashAsync(hash), Is.Not.Null);
+        await Assert.That(_service.GetSession(session.Id)).IsNull();
+        await Assert.That(await _contentStorage.GetByHashAsync(hash)).IsNotNull();
     }
 
     [Test]
@@ -414,8 +413,8 @@ public class UploadServiceTests
 
         // Assert
         var expectedSize = files.Sum(f => f.Item2.Length);
-        Assert.That(result.TotalSize, Is.EqualTo(expectedSize));
-        Assert.That(result.FileCount, Is.EqualTo(3));
+        await Assert.That(result.TotalSize).IsEqualTo(expectedSize);
+        await Assert.That(result.FileCount).IsEqualTo(3);
     }
 
     [Test]
@@ -439,8 +438,8 @@ public class UploadServiceTests
 
         // Assert
         var updatedSession = _service.GetSession(session.Id);
-        Assert.That(updatedSession!.Files["test.dll"].ContentHash, Is.EqualTo(hash2));
-        Assert.That(updatedSession.Files.Count, Is.EqualTo(1));
+        await Assert.That(updatedSession!.Files["test.dll"].ContentHash).IsEqualTo(hash2);
+        await Assert.That(updatedSession.Files.Count).IsEqualTo(1);
     }
 
     // ---- channels are free names ---------------------------------------------
@@ -453,12 +452,12 @@ public class UploadServiceTests
 
         await _service.CompleteSessionAsync(session.Id, null);
 
-        Assert.That(session.Channel, Is.EqualTo("beta"));
+        await Assert.That(session.Channel).IsEqualTo("beta");
         using var db = _dbFixture.CreateNewContext();
         var version = db.PackageVersions.Single(v => v.VersionString == "1.0.0");
-        Assert.That(version.Channel, Is.EqualTo("beta"));
-        Assert.That(version.VersionKey, Is.EqualTo("0000000001.0000000000.0000000000.0000000000"));
-        Assert.That(db.PackageChannels.Select(c => c.Name), Is.EqualTo(new[] { "beta" }));
+        await Assert.That(version.Channel).IsEqualTo("beta");
+        await Assert.That(version.VersionKey).IsEqualTo("0000000001.0000000000.0000000000.0000000000");
+        await Assert.That(db.PackageChannels.Select(c => c.Name)).IsEquivalentTo(new[] { "beta" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -469,19 +468,20 @@ public class UploadServiceTests
         await _service.CompleteSessionAsync(session.Id, null);
 
         using var db = _dbFixture.CreateNewContext();
-        Assert.That(db.PackageVersions.Single().Channel, Is.EqualTo("rc"));
+        await Assert.That(db.PackageVersions.Single().Channel).IsEqualTo("rc");
     }
 
-    [TestCase("beta_2")]
-    [TestCase("-beta")]
-    [TestCase("")]
-    [TestCase("abcdefghijabcdefghijabcdefghijabc")]   // 33 characters
-    public void InvalidChannel_IsRefused(string channel)
+    [Test]
+    [Arguments("beta_2")]
+    [Arguments("-beta")]
+    [Arguments("")]
+    [Arguments("abcdefghijabcdefghijabcdefghijabc")]   // 33 characters
+    public async Task InvalidChannel_IsRefused(string channel)
     {
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             _service.StartSessionAsync("com.test.app", "1.0.0", channel, TargetOS.Windows, Architecture.X64));
 
-        Assert.That(ex!.Message, Does.Contain(Instella.Core.Wire.ChannelNames.Rule));
+        await Assert.That(ex!.Message).Contains(Instella.Core.Wire.ChannelNames.Rule);
     }
 
     // ---- upload validation ----------------------------------------------------
@@ -493,21 +493,22 @@ public class UploadServiceTests
         await UploadOneAsync(session.Id);
         await _service.CompleteSessionAsync(session.Id, null);
 
-        Assert.That(session.Version, Is.EqualTo("1.2.0"));
+        await Assert.That(session.Version).IsEqualTo("1.2.0");
         using var db = _dbFixture.CreateNewContext();
-        Assert.That(db.PackageVersions.Single().VersionString, Is.EqualTo("1.2.0"));
+        await Assert.That(db.PackageVersions.Single().VersionString).IsEqualTo("1.2.0");
     }
 
-    [TestCase("latest")]
-    [TestCase("1.2-beta")]
-    [TestCase("v1.2.3")]
-    [TestCase("")]
-    public void InvalidVersion_IsRefused(string version)
+    [Test]
+    [Arguments("latest")]
+    [Arguments("1.2-beta")]
+    [Arguments("v1.2.3")]
+    [Arguments("")]
+    public async Task InvalidVersion_IsRefused(string version)
     {
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             _service.StartSessionAsync("com.test.app", version, "stable", TargetOS.Windows, Architecture.X64));
 
-        Assert.That(ex!.Message, Does.StartWith($"invalid version '{version}'"));
+        await Assert.That(ex!.Message).StartsWith($"invalid version '{version}'");
     }
 
     [Test]
@@ -517,10 +518,10 @@ public class UploadServiceTests
         await UploadOneAsync(first.Id);
         await _service.CompleteSessionAsync(first.Id, null);
 
-        var ex = Assert.ThrowsAsync<UploadConflictException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<UploadConflictException>(() =>
             _service.StartSessionAsync("com.test.app", "1.3", "stable", TargetOS.Linux, Architecture.X64));
 
-        Assert.That(ex!.Message, Is.EqualTo("version 1.3.0 is on channel 'beta'; a version belongs to one channel"));
+        await Assert.That(ex!.Message).IsEqualTo("version 1.3.0 is on channel 'beta'; a version belongs to one channel");
     }
 
     [Test]
@@ -532,9 +533,9 @@ public class UploadServiceTests
         _dbFixture.Context.PackageVersions.Add(new PackageVersion { PackageId = _testPackage.Id, VersionString = "1.3.0", Channel = "beta" });
         await _dbFixture.Context.SaveChangesAsync();
 
-        Assert.ThrowsAsync<UploadConflictException>(() => _service.CompleteSessionAsync(session.Id, null));
+        await Assert.ThrowsExactlyAsync<UploadConflictException>(() => _service.CompleteSessionAsync(session.Id, null));
         using var db = _dbFixture.CreateNewContext();
-        Assert.That(db.VersionBuilds.Count(), Is.Zero, "nothing was stored");
+        await Assert.That(db.VersionBuilds.Count()).IsZero().Because("nothing was stored");
     }
 
     private async Task UploadOneAsync(Guid sessionId)
@@ -550,21 +551,22 @@ public class UploadServiceTests
         return Convert.ToHexString(hashBytes).ToLowerInvariant();
     }
 
-    [TestCase("../escape.dll")]
-    [TestCase("a/../../escape.dll")]
-    [TestCase(@"C:\escape.dll")]
-    [TestCase(@"\\?\C:\escape.dll")]
-    [TestCase("CON")]
-    [TestCase("a:b")]
+    [Test]
+    [Arguments("../escape.dll")]
+    [Arguments("a/../../escape.dll")]
+    [Arguments(@"C:\escape.dll")]
+    [Arguments(@"\\?\C:\escape.dll")]
+    [Arguments("CON")]
+    [Arguments("a:b")]
     public async Task UploadFile_UnsafePath_IsRejectedBeforeStorage(string path)
     {
         var session = await _service.StartSessionAsync("com.test.app", "1.0.0", "stable", TargetOS.Windows, Architecture.X64);
         var content = Encoding.UTF8.GetBytes("payload");
         var hash = Convert.ToHexStringLower(SHA256.HashData(content));
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             _service.UploadFileAsync(session.Id, path, hash, new MemoryStream(content)));
-        Assert.That(ex!.Message, Does.Contain("Invalid file path"));
+        await Assert.That(ex!.Message).Contains("Invalid file path");
     }
 
     [Test]
@@ -575,6 +577,6 @@ public class UploadServiceTests
         var hash = Convert.ToHexStringLower(SHA256.HashData(content));
 
         var result = await _service.UploadFileAsync(session.Id, @"lib\a.dll", hash, new MemoryStream(content));
-        Assert.That(result.RelativePath, Is.EqualTo("lib/a.dll"));
+        await Assert.That(result.RelativePath).IsEqualTo("lib/a.dll");
     }
 }

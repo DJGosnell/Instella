@@ -11,11 +11,10 @@ using Instella.Core.Installation;
 using Instella.Core.Trust;
 using Instella.Installer.Runtime.Core.Transactions;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
-[TestFixture]
 public class InstallTransactionTests
 {
     private static readonly TimeSpan[] NoDelays = [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero];
@@ -24,7 +23,7 @@ public class InstallTransactionTests
 
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _root = Path.Combine(Path.GetTempPath(), "instella-txn-tests", Guid.NewGuid().ToString("N"));
 
     [Test]
@@ -43,9 +42,9 @@ public class InstallTransactionTests
         await txn.CompleteAsync();
 
         var tree = Tree(fs);
-        Assert.That(tree.Keys, Is.EquivalentTo(new[] { "app.exe", "same.txt", "sub/new.dll", InstellaOwnedPaths.InstalledManifest }));
-        Assert.That(Encoding.UTF8.GetString(tree["app.exe"]), Is.EqualTo("v2"));
-        Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true), Is.Empty);
+        await Assert.That(tree.Keys).IsEquivalentTo(new[] { "app.exe", "same.txt", "sub/new.dll", InstellaOwnedPaths.InstalledManifest });
+        await Assert.That(Encoding.UTF8.GetString(tree["app.exe"])).IsEqualTo("v2");
+        await Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true)).IsEmpty();
     }
 
     [Test]
@@ -55,21 +54,22 @@ public class InstallTransactionTests
         Seed(fs, new Dictionary<string, byte[]> { ["app.exe"] = B("v1") });
         var txn = await InstallTransaction.BeginAsync(fs, _root, TxnKind.Update, V1, V2, CancellationToken.None);
 
-        Assert.ThrowsAsync<UpdateTrustException>(() =>
+        await Assert.ThrowsExactlyAsync<UpdateTrustException>(() =>
             txn.StageFileAsync("app.exe", new MemoryStream(B("evil")), Sha(B("v2")), null, false, CancellationToken.None));
-        Assert.That(txn.IsStaged("app.exe"), Is.False);
-        Assert.That(Encoding.UTF8.GetString(Tree(fs)["app.exe"]), Is.EqualTo("v1"));
+        await Assert.That(txn.IsStaged("app.exe")).IsFalse();
+        await Assert.That(Encoding.UTF8.GetString(Tree(fs)["app.exe"])).IsEqualTo("v1");
     }
 
-    [TestCase(".instella-manifest.json")]
-    [TestCase("instella.exe")]
-    [TestCase(".instella/txn/x/journal.json")]
-    [TestCase("../escape.dll")]
+    [Test]
+    [Arguments(".instella-manifest.json")]
+    [Arguments("instella.exe")]
+    [Arguments(".instella/txn/x/journal.json")]
+    [Arguments("../escape.dll")]
     public async Task StageFile_RejectsOwnedAndUnsafePaths(string path)
     {
         var fs = new InMemoryFileSystem();
         var txn = await InstallTransaction.BeginAsync(fs, _root, TxnKind.Update, V1, V2, CancellationToken.None);
-        Assert.ThrowsAsync<UnsafePathException>(() =>
+        await Assert.ThrowsExactlyAsync<UnsafePathException>(() =>
             txn.StageFileAsync(path, new MemoryStream(B("x")), null, null, false, CancellationToken.None));
     }
 
@@ -84,8 +84,8 @@ public class InstallTransactionTests
 
         await txn.CommitAsync();
 
-        Assert.That(Encoding.UTF8.GetString(Tree(fs.Inner)["app.exe"]), Is.EqualTo("v2"));
-        Assert.That(fs.LockedAttempts, Is.EqualTo(2));
+        await Assert.That(Encoding.UTF8.GetString(Tree(fs.Inner)["app.exe"])).IsEqualTo("v2");
+        await Assert.That(fs.LockedAttempts).IsEqualTo(2);
     }
 
     [Test]
@@ -103,8 +103,8 @@ public class InstallTransactionTests
         await txn.RollbackAsync();
         await txn.CompleteAsync();
 
-        AssertTree(fs, old);
-        Assert.That(fs.DirectoryExists(Path.Combine(_root, "deep")), Is.False, "directories created by commit are removed");
+        await AssertTree(fs, old);
+        await Assert.That(fs.DirectoryExists(Path.Combine(_root, "deep"))).IsFalse().Because("directories created by commit are removed");
     }
 
     [Test]
@@ -119,17 +119,17 @@ public class InstallTransactionTests
             var txn = await InstallTransaction.BeginAsync(fs, root, TxnKind.Update, V1, V2, CancellationToken.None, retryDelays: NoDelays);
             await Stage(txn, "app.exe", B("v2"));
             await txn.VerifyAsync(CancellationToken.None);
-            Assert.That(TransactionJournal.HasInterruptedCommit(root), Is.False);
+            await Assert.That(TransactionJournal.HasInterruptedCommit(root)).IsFalse();
 
             // Journal tmp write + rename to Committing succeed, the first live rename fails.
             fs.Arm(2);
-            Assert.ThrowsAsync<IOException>(() => txn.CommitAsync());
+            await Assert.ThrowsExactlyAsync<IOException>(() => txn.CommitAsync());
             fs.Arm(null);
-            Assert.That(TransactionJournal.HasInterruptedCommit(root), Is.True);
+            await Assert.That(TransactionJournal.HasInterruptedCommit(root)).IsTrue();
 
-            Assert.That(await InstallTransaction.RecoverAsync(fs, root, CancellationToken.None), Is.True);
-            Assert.That(TransactionJournal.HasInterruptedCommit(root), Is.False);
-            Assert.That(File.ReadAllText(Path.Combine(root, "app.exe")), Is.EqualTo("v1"));
+            await Assert.That(await InstallTransaction.RecoverAsync(fs, root, CancellationToken.None)).IsTrue();
+            await Assert.That(TransactionJournal.HasInterruptedCommit(root)).IsFalse();
+            await Assert.That(File.ReadAllText(Path.Combine(root, "app.exe"))).IsEqualTo("v1");
         }
         finally
         {
@@ -147,15 +147,15 @@ public class InstallTransactionTests
         await Stage(txn, "app.exe", B("v2"));
         var journalPath = fs.EnumerateFiles(Path.Combine(_root, ".instella"), TransactionJournal.FileName, recursive: true).Single();
         var json = Encoding.UTF8.GetString((await fs.ReadAllBytesAsync(journalPath, CancellationToken.None)).Value!);
-        Assert.That(json, Does.Contain("\"journalVersion\": 1"));
+        await Assert.That(json).Contains("\"journalVersion\": 1");
         await fs.WriteAllBytesAsync(journalPath, B(json.Replace("\"journalVersion\": 1", "\"journalVersion\": 2")), CancellationToken.None);
         var before = Tree(fs);
 
-        var ex = Assert.ThrowsAsync<UnsupportedJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
+        var ex = await Assert.ThrowsExactlyAsync<UnsupportedJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
 
-        Assert.That(ex!.Version, Is.EqualTo(2));
-        Assert.That(fs.Exists(journalPath), Is.True, "the journal is left for the version that wrote it");
-        Assert.That(SameTree(Tree(fs), before), Is.True);
+        await Assert.That(ex!.Version).IsEqualTo(2);
+        await Assert.That(fs.Exists(journalPath)).IsTrue().Because("the journal is left for the version that wrote it");
+        await Assert.That(SameTree(Tree(fs), before)).IsTrue();
     }
 
     // ---- an unreadable journal is never deleted ----
@@ -168,13 +168,12 @@ public class InstallTransactionTests
         var before = Tree(fs);
         var backups = fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true).Count(f => f.Contains("backup"));
 
-        var ex = Assert.ThrowsAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
+        var ex = await Assert.ThrowsExactlyAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
 
-        Assert.That(ex!.Message, Does.Contain("cannot read").And.Contain("Nothing was changed"));
-        Assert.That(backups, Is.GreaterThan(0));
-        Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true).Count(f => f.Contains("backup")), Is.EqualTo(backups),
-            "backup/ holds the only copy of the originals");
-        Assert.That(SameTree(Tree(fs), before), Is.True);
+        await Assert.That(ex!.Message).Contains("cannot read").And.Contains("Nothing was changed");
+        await Assert.That(backups).IsGreaterThan(0);
+        await Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true).Count(f => f.Contains("backup"))).IsEqualTo(backups).Because("backup/ holds the only copy of the originals");
+        await Assert.That(SameTree(Tree(fs), before)).IsTrue();
     }
 
     [Test]
@@ -184,9 +183,9 @@ public class InstallTransactionTests
         var json = Encoding.UTF8.GetString((await fs.ReadAllBytesAsync(journalPath, CancellationToken.None)).Value!);
         await fs.WriteAllBytesAsync(journalPath, B(json.Replace("\"journalVersion\": 1,", "")), CancellationToken.None);
 
-        var ex = Assert.ThrowsAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("no journalVersion"));
-        Assert.That(fs.Exists(journalPath), Is.True);
+        var ex = await Assert.ThrowsExactlyAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
+        await Assert.That(ex!.Message).Contains("no journalVersion");
+        await Assert.That(fs.Exists(journalPath)).IsTrue();
     }
 
     [Test]
@@ -195,8 +194,8 @@ public class InstallTransactionTests
         var (fs, journalPath) = await InterruptedCommitAsync();
         await fs.DeleteFileAsync(journalPath, CancellationToken.None);
 
-        var ex = Assert.ThrowsAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("backup/ holds files"));
+        var ex = await Assert.ThrowsExactlyAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
+        await Assert.That(ex!.Message).Contains("backup/ holds files");
     }
 
     [Test]
@@ -207,9 +206,9 @@ public class InstallTransactionTests
         // A crash before the first journal write: only staged files.
         fs.AddFile(Path.Combine(_root, ".instella", "txn", Guid.NewGuid().ToString("N"), "stage", "app.exe"), B("v2"));
 
-        Assert.That(await InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None), Is.False);
-        Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true), Is.Empty);
-        Assert.That(Encoding.UTF8.GetString(Tree(fs)["app.exe"]), Is.EqualTo("v1"));
+        await Assert.That(await InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None)).IsFalse();
+        await Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true)).IsEmpty();
+        await Assert.That(Encoding.UTF8.GetString(Tree(fs)["app.exe"])).IsEqualTo("v1");
     }
 
     [Test]
@@ -220,8 +219,8 @@ public class InstallTransactionTests
         var folder = Path.GetFileName(Path.GetDirectoryName(journalPath)!);
         await fs.WriteAllBytesAsync(journalPath, B(json.Replace(folder, new string('0', 32))), CancellationToken.None);
 
-        var ex = Assert.ThrowsAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("belongs to transaction"));
+        var ex = await Assert.ThrowsExactlyAsync<UnreadableJournalException>(() => InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None));
+        await Assert.That(ex!.Message).Contains("belongs to transaction");
     }
 
     /// <summary>A commit interrupted after its first live rename: the journal says Committing and backup/ holds v1.</summary>
@@ -235,7 +234,7 @@ public class InstallTransactionTests
         await Stage(txn, "lib.dll", B("lib2"));
         await txn.VerifyAsync(CancellationToken.None);
         faulty.Arm(4);
-        Assert.CatchAsync<IOException>(() => txn.CommitAsync());
+        await Assert.ThrowsAsync<IOException>(() => txn.CommitAsync());
         var journalPath = fs.EnumerateFiles(Path.Combine(_root, ".instella"), TransactionJournal.FileName, recursive: true).Single();
         return (fs, journalPath);
     }
@@ -243,6 +242,7 @@ public class InstallTransactionTests
     // ---- staged bytes are on the disk before the commit is journalled ----
 
     [Test]
+    [NotInParallel]
     public async Task EveryStagedFile_IsFlushed_BeforeTheJournalSaysCommitting()
     {
         var events = new List<string>();
@@ -264,9 +264,9 @@ public class InstallTransactionTests
         }
 
         var committing = events.IndexOf("journal:Committing");
-        Assert.That(committing, Is.GreaterThan(0), string.Join(", ", events));
-        Assert.That(events.Take(committing).Where(e => e.StartsWith("flushed:")), Is.EquivalentTo(new[] { "flushed:app.exe", "flushed:lib/a.dll" }));
-        Assert.That(events.Skip(committing).Where(e => e.StartsWith("flushed:")), Is.Empty);
+        await Assert.That(committing).IsGreaterThan(0).Because(string.Join(", ", events));
+        await Assert.That(events.Take(committing).Where(e => e.StartsWith("flushed:"))).IsEquivalentTo(new[] { "flushed:app.exe", "flushed:lib/a.dll" });
+        await Assert.That(events.Skip(committing).Where(e => e.StartsWith("flushed:"))).IsEmpty();
     }
 
     // ---- no staged file can exceed its signed size ----
@@ -277,11 +277,11 @@ public class InstallTransactionTests
         var fs = new InMemoryFileSystem();
         var txn = await InstallTransaction.BeginAsync(fs, _root, TxnKind.Update, V1, V2, CancellationToken.None, retryDelays: NoDelays);
 
-        var ex = Assert.ThrowsAsync<UpdateTrustException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<UpdateTrustException>(() =>
             txn.StageFileAsync("app.exe", new EndlessStream(), Sha(B("x")), expectedSize: 1000, false, CancellationToken.None));
 
-        Assert.That(ex!.Message, Does.Contain("larger than the 1000 bytes"));
-        Assert.That(txn.IsStaged("app.exe"), Is.False);
+        await Assert.That(ex!.Message).Contains("larger than the 1000 bytes");
+        await Assert.That(txn.IsStaged("app.exe")).IsFalse();
     }
 
     private sealed class EndlessStream : Stream
@@ -330,7 +330,8 @@ public class InstallTransactionTests
     // ---- Fault-injection property test ----
 
     [Test]
-    public async Task FaultAtEveryCommitStep_RecoveryConvergesToOldOrNewTree([Range(0, 24)] int seed)
+    [MatrixDataSource]
+    public async Task FaultAtEveryCommitStep_RecoveryConvergesToOldOrNewTree([MatrixRange<int>(0, 24)] int seed)
     {
         var scenario = Scenario.Random(seed);
         var commitCalls = await CountCommitCallsAsync(scenario);
@@ -349,15 +350,16 @@ public class InstallTransactionTests
             var tree = Tree(fs);
             var isNew = SameTree(tree, scenario.NewTree);
             var isOld = SameTree(tree, scenario.OldTree);
-            Assert.That(isNew || isOld, $"seed {seed}, fault at {k}: tree is neither old nor new");
-            if (!crashed) Assert.That(isNew, $"seed {seed}: a commit that finished must leave the new tree");
-            AssertManifestMatchesTree(tree);
-            Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true), Is.Empty);
+            await Assert.That(isNew || isOld).IsTrue().Because($"seed {seed}, fault at {k}: tree is neither old nor new");
+            if (!crashed) await Assert.That(isNew).IsTrue().Because($"seed {seed}: a commit that finished must leave the new tree");
+            await AssertManifestMatchesTree(tree);
+            await Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true)).IsEmpty();
         }
     }
 
     [Test]
-    public async Task FaultDuringRecovery_RerunConverges([Range(0, 7)] int seed)
+    [MatrixDataSource]
+    public async Task FaultDuringRecovery_RerunConverges([MatrixRange<int>(0, 7)] int seed)
     {
         var scenario = Scenario.Random(100 + seed);
         var commitCalls = await CountCommitCallsAsync(scenario);
@@ -378,9 +380,8 @@ public class InstallTransactionTests
                 await InstallTransaction.RecoverAsync(faulty, _root, CancellationToken.None, retryDelays: NoDelays);
 
                 var tree = Tree(fs);
-                Assert.That(SameTree(tree, scenario.NewTree) || SameTree(tree, scenario.OldTree),
-                    $"seed {seed}, commit fault {k}, recovery fault {j}: did not converge");
-                AssertManifestMatchesTree(tree);
+                await Assert.That(SameTree(tree, scenario.NewTree) || SameTree(tree, scenario.OldTree)).IsTrue().Because($"seed {seed}, commit fault {k}, recovery fault {j}: did not converge");
+                await AssertManifestMatchesTree(tree);
                 if (!recoveryFailed) break;
             }
         }
@@ -458,10 +459,10 @@ public class InstallTransactionTests
             .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
             .Select(kv => $"{kv.Key}:{Sha(kv.Value)}")));
 
-    private static void AssertManifestMatchesTree(Dictionary<string, byte[]> tree)
+    private static async Task AssertManifestMatchesTree(Dictionary<string, byte[]> tree)
     {
-        Assert.That(tree.TryGetValue(InstellaOwnedPaths.InstalledManifest, out var manifest), Is.True, "manifest missing");
-        Assert.That(manifest, Is.EqualTo(ManifestFor(tree)), "installed manifest does not describe the tree");
+        await Assert.That(tree.TryGetValue(InstellaOwnedPaths.InstalledManifest, out var manifest)).IsTrue().Because("manifest missing");
+        await Assert.That(manifest).IsEquivalentTo(ManifestFor(tree), CollectionOrdering.Matching).Because("installed manifest does not describe the tree");
     }
 
     private void Seed(InMemoryFileSystem fs, Dictionary<string, byte[]> tree)
@@ -481,8 +482,8 @@ public class InstallTransactionTests
             .ToDictionary(x => x.Rel, x => x.Value, StringComparer.OrdinalIgnoreCase);
     }
 
-    private void AssertTree(InMemoryFileSystem fs, Dictionary<string, byte[]> expected) =>
-        Assert.That(SameTree(Tree(fs), expected), Is.True);
+    private async Task AssertTree(InMemoryFileSystem fs, Dictionary<string, byte[]> expected) =>
+        await Assert.That(SameTree(Tree(fs), expected)).IsTrue();
 
     private static bool SameTree(Dictionary<string, byte[]> a, Dictionary<string, byte[]> b) =>
         a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var v) && v.SequenceEqual(kv.Value));

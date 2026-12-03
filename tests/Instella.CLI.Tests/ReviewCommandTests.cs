@@ -7,7 +7,6 @@ using Instella.CLI.Services;
 using Instella.Core.Platform;
 using Instella.Core.Trust;
 using Instella.Core.Wire;
-using NUnit.Framework;
 
 namespace Instella.CLI.Tests;
 
@@ -16,7 +15,6 @@ namespace Instella.CLI.Tests;
 /// hash of exactly the manifest it showed, never acts without confirmation, and maps the server's answers
 /// to exit codes; upload and publish report a pending release as a success.
 /// </summary>
-[TestFixture]
 public class ReviewCommandTests
 {
     private static readonly ReleaseTarget Target = new("com.app", new Version(1, 2, 0), TargetPlatform.Windows, Architecture.X64);
@@ -30,12 +28,11 @@ public class ReviewCommandTests
 
         var exit = await ApproveCommand.RunAsync(server.Client, Target, null, null, null, yes: false, console, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(ExitCodes.Success), console.Error.ToString());
+        await Assert.That(exit).IsEqualTo(ExitCodes.Success).Because(console.Error.ToString()!);
         var output = console.Out.ToString()!;
-        Assert.That(output, Does.Contain("Pending com.app 1.2.0 windows/x64").And.Contain("Signed by: abcd1234abcd1234 (ci)")
-            .And.Contain("Uploaded by API key: ci-upload").And.Contain("Approved 1.2.0"));
+        await Assert.That(output).Contains("Pending com.app 1.2.0 windows/x64").And.Contains("Signed by: abcd1234abcd1234 (ci)").And.Contains("Uploaded by API key: ci-upload").And.Contains("Approved 1.2.0");
         var body = JsonDocument.Parse(server.Bodies["approve"]).RootElement;
-        Assert.That(body.GetProperty("manifestSha256").GetString(), Is.EqualTo(Convert.ToHexStringLower(SHA256.HashData(bytes))));
+        await Assert.That(body.GetProperty("manifestSha256").GetString()).IsEqualTo(Convert.ToHexStringLower(SHA256.HashData(bytes)));
     }
 
     [Test]
@@ -46,9 +43,9 @@ public class ReviewCommandTests
 
         var exit = await ApproveCommand.RunAsync(server.Client, Target, null, null, null, yes: false, console, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(ExitCodes.Usage));
-        Assert.That(console.Error.ToString(), Does.Contain("Pass --yes"));
-        Assert.That(server.Bodies.ContainsKey("approve"), Is.False);
+        await Assert.That(exit).IsEqualTo(ExitCodes.Usage);
+        await Assert.That(console.Error.ToString()).Contains("Pass --yes");
+        await Assert.That(server.Bodies.ContainsKey("approve")).IsFalse();
     }
 
     [Test]
@@ -59,8 +56,8 @@ public class ReviewCommandTests
 
         var exit = await ApproveCommand.RunAsync(server.Client, Target, null, null, null, yes: true, console, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(ExitCodes.Usage));
-        Assert.That(console.Error.ToString(), Does.Contain("instella publish"));
+        await Assert.That(exit).IsEqualTo(ExitCodes.Usage);
+        await Assert.That(console.Error.ToString()).Contains("instella publish");
     }
 
     [Test]
@@ -75,9 +72,9 @@ public class ReviewCommandTests
 
             var exit = await ApproveCommand.RunAsync(server.Client, Target, new DirectoryInfo(dir), null, null, yes: true, console, CancellationToken.None);
 
-            Assert.That(exit, Is.EqualTo(ExitCodes.Usage));
-            Assert.That(console.Error.ToString(), Does.Contain("Refusing to approve"));
-            Assert.That(server.Bodies.ContainsKey("approve"), Is.False);
+            await Assert.That(exit).IsEqualTo(ExitCodes.Usage);
+            await Assert.That(console.Error.ToString()).Contains("Refusing to approve");
+            await Assert.That(server.Bodies.ContainsKey("approve")).IsFalse();
         }
         finally
         {
@@ -85,8 +82,9 @@ public class ReviewCommandTests
         }
     }
 
-    [TestCase(HttpStatusCode.Forbidden, ExitCodes.Auth)]
-    [TestCase(HttpStatusCode.Conflict, ExitCodes.Server)]
+    [Test]
+    [Arguments(HttpStatusCode.Forbidden, ExitCodes.Auth)]
+    [Arguments(HttpStatusCode.Conflict, ExitCodes.Server)]
     public async Task Approve_ServerRefusal_MapsToTheExitCode(HttpStatusCode status, int expected)
     {
         var server = new ScriptedServer().Release(ManifestBytes(), ReleaseStates.Pending)
@@ -95,8 +93,8 @@ public class ReviewCommandTests
 
         var exit = await ApproveCommand.RunAsync(server.Client, Target, null, null, null, yes: true, console, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(expected));
-        Assert.That(console.Error.ToString(), Does.Contain("Approve failed: An API key cannot approve its own upload"));
+        await Assert.That(exit).IsEqualTo(expected);
+        await Assert.That(console.Error.ToString()).Contains("Approve failed: An API key cannot approve its own upload");
     }
 
     [Test]
@@ -107,9 +105,9 @@ public class ReviewCommandTests
 
         var exit = await RejectCommand.RunAsync(server.Client, Target, "wrong tag", yes: true, console, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(ExitCodes.Success), console.Error.ToString());
-        Assert.That(console.Out.ToString(), Does.Contain("Draft com.app 1.2.0"));
-        Assert.That(JsonDocument.Parse(server.Bodies["reject"]).RootElement.GetProperty("reason").GetString(), Is.EqualTo("wrong tag"));
+        await Assert.That(exit).IsEqualTo(ExitCodes.Success).Because(console.Error.ToString()!);
+        await Assert.That(console.Out.ToString()).Contains("Draft com.app 1.2.0");
+        await Assert.That(JsonDocument.Parse(server.Bodies["reject"]).RootElement.GetProperty("reason").GetString()).IsEqualTo("wrong tag");
     }
 
     [Test]
@@ -123,17 +121,17 @@ public class ReviewCommandTests
 
         var exit = await PendingCommand.RunAsync(server.Client, "com.app", console, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(ExitCodes.Success));
-        Assert.That(console.Out.ToString(), Does.Contain("pending, publishes at 2026-09-29 10:00:00Z").And.Contain("signed by ci key")
-            .And.Contain("draft (unsigned)"));
+        await Assert.That(exit).IsEqualTo(ExitCodes.Success);
+        await Assert.That(console.Out.ToString()).Contains("pending, publishes at 2026-09-29 10:00:00Z").And.Contains("signed by ci key").And.Contains("draft (unsigned)");
     }
 
-    [TestCase(ReleaseStates.Published, null, "published")]
-    [TestCase(ReleaseStates.Pending, null, "Pending approval")]
-    [TestCase(ReleaseStates.Pending, "2026-09-29T10:00:00Z", "publishes it automatically at 2026-09-29 10:00:00Z")]
-    [TestCase(ReleaseStates.Draft, null, "Draft uploaded")]
-    [TestCase(null, null, "Upload successful.")]
-    public void Upload_ReportsTheServersState(string? state, string? publishAfter, string expected)
+    [Test]
+    [Arguments(ReleaseStates.Published, null, "published")]
+    [Arguments(ReleaseStates.Pending, null, "Pending approval")]
+    [Arguments(ReleaseStates.Pending, "2026-09-29T10:00:00Z", "publishes it automatically at 2026-09-29 10:00:00Z")]
+    [Arguments(ReleaseStates.Draft, null, "Draft uploaded")]
+    [Arguments(null, null, "Upload successful.")]
+    public async Task Upload_ReportsTheServersState(string? state, string? publishAfter, string expected)
     {
         var result = new UploadResult(true, null, null)
         {
@@ -141,7 +139,7 @@ public class ReviewCommandTests
             PublishAfter = publishAfter is null ? null : DateTime.Parse(publishAfter, null, System.Globalization.DateTimeStyles.AdjustToUniversal),
         };
 
-        Assert.That(UploadCommand.SuccessMessage(result, draft: false, "instella publish ..."), Does.Contain(expected));
+        await Assert.That(UploadCommand.SuccessMessage(result, draft: false, "instella publish ...")).Contains(expected);
     }
 
     private static byte[] ManifestBytes() => JsonSerializer.SerializeToUtf8Bytes(new ReleaseManifest

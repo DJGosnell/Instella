@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Text.Json;
-using NUnit.Framework;
+using TUnit.Core.Enums;
 
 namespace Instella.E2E.Tests;
 
@@ -12,12 +12,11 @@ namespace Instella.E2E.Tests;
 /// and calls <c>InstellaClient.StartServiceUpdateAsync</c>; the updater stops the service, swaps the
 /// files and starts it again, now running 1.1.0. Needs an elevated run (it registers a service).
 /// </summary>
-[TestFixture]
 [Category("E2E")]
 [Explicit("Installs a machine-wide Windows service; run elevated through verify.ps1 -Stage E2E")]
-[Platform("Win")]
+[RunOn(OS.Windows)]
 [SupportedOSPlatform("windows")]
-[NonParallelizable]
+[NotInParallel(["E2E", "DotnetBuild", "Registry", "Services"])]
 public sealed class ServiceSelfUpdateE2ETests
 {
     private const string AppExe = "E2EService.exe";
@@ -36,11 +35,11 @@ public sealed class ServiceSelfUpdateE2ETests
     private string InstallDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Publisher, AppName);
 
-    [OneTimeSetUp]
+    [Before(Test)]
     public void SetUp()
     {
         if (!Environment.IsPrivilegedProcess)
-            Assert.Ignore("registering a Windows service needs an elevated test run");
+            Skip.Test("registering a Windows service needs an elevated test run");
         _repo = FindRepo();
         _work = Directory.CreateTempSubdirectory("instella-e2e-svc-").FullName;
         // The service runs as LocalSystem: it can write here whatever the folder's ACL.
@@ -50,7 +49,7 @@ public sealed class ServiceSelfUpdateE2ETests
         _server.StartServer();
     }
 
-    [OneTimeTearDown]
+    [After(Test)]
     public void TearDown()
     {
         _server?.Dispose();
@@ -61,7 +60,7 @@ public sealed class ServiceSelfUpdateE2ETests
         if (Environment.GetEnvironmentVariable("INSTELLA_E2E_KEEP") != "1")
             try { Directory.Delete(_work, recursive: true); } catch { }
         else
-            TestContext.Out.WriteLine($"E2E work directory kept: {_work}");
+            TestContext.Current!.Output.WriteLine($"E2E work directory kept: {_work}");
     }
 
     [Test]
@@ -70,38 +69,38 @@ public sealed class ServiceSelfUpdateE2ETests
         var server = _server!;
         var apiKey = await server.SeedPackageAndKeyAsync(AppId);
         var keyFile = Path.Combine(_work, "publisher.key.pem");
-        var keys = Cli("keys", "generate", "--out", keyFile);
+        var keys = await Cli("keys", "generate", "--out", keyFile);
         var publicKey = keys.Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("Public key:", StringComparison.Ordinal))["Public key:".Length..].Trim();
 
         var payloads = BuildService();
-        var installer = BuildInstaller(publicKey, payloads["1.0.0"]);
+        var installer = await BuildInstaller(publicKey, payloads["1.0.0"]);
 
         try
         {
             // 1. Install v1.0.0 machine-wide; the Manual service is registered, not started.
-            Upload(apiKey, keyFile, "1.0.0", payloads["1.0.0"]);
+            await Upload(apiKey, keyFile, "1.0.0", payloads["1.0.0"]);
             var install = ProcessRunner.Run(installer, ["--silent", "--scope", "machine"]);
-            Assert.That(install.ExitCode, Is.Zero, install.Output);
-            Assert.That(InstalledVersion(), Is.EqualTo("1.0.0"));
+            await Assert.That(install.ExitCode).IsEqualTo(0).Because(install.Output);
+            await Assert.That(InstalledVersion()).IsEqualTo("1.0.0");
 
             // 2. Upload v1.1.0, then start the service: it finds the update and starts the updater.
-            Upload(apiKey, keyFile, "1.1.0", payloads["1.1.0"]);
+            await Upload(apiKey, keyFile, "1.1.0", payloads["1.1.0"]);
             await server.WaitForPatchJobAsync(AppId, "1.1.0", TimeSpan.FromMinutes(2));
             var start = ProcessRunner.Run("sc.exe", ["start", ServiceName]);
-            Assert.That(start.ExitCode, Is.Zero, start.Output);
+            await Assert.That(start.ExitCode).IsEqualTo(0).Because(start.Output);
 
             var running = await WaitForFileAsync("running-1.0.0.txt", TimeSpan.FromMinutes(1));
-            Assert.That(running, Is.EqualTo("IsRunningAsService=True"));
+            await Assert.That(running).IsEqualTo("IsRunningAsService=True");
             var started = await WaitForFileAsync("start-1.0.0.txt", TimeSpan.FromMinutes(1));
-            Assert.That(started, Does.StartWith("IsStarted=True;"), started);
+            await Assert.That(started).StartsWith("IsStarted=True;").Because(started);
 
             // 3. The updater stopped the service, updated and started it again: 1.1.0 runs.
             var updated = await WaitForFileAsync("running-1.1.0.txt", TimeSpan.FromMinutes(3));
-            Assert.That(updated, Is.EqualTo("IsRunningAsService=True"));
+            await Assert.That(updated).IsEqualTo("IsRunningAsService=True");
             await WaitUntilAsync(() => !Directory.Exists(Path.Combine(InstallDir, ".instella", "txn")), TimeSpan.FromMinutes(1),
                 "the update transaction is cleaned up");
-            Assert.That(InstalledVersion(), Is.EqualTo("1.1.0"));
-            Assert.That(File.ReadAllText(Path.Combine(InstallDir, "version.txt")), Is.EqualTo("1.1.0"));
+            await Assert.That(InstalledVersion()).IsEqualTo("1.1.0");
+            await Assert.That(File.ReadAllText(Path.Combine(InstallDir, "version.txt"))).IsEqualTo("1.1.0");
         }
         finally
         {
@@ -110,7 +109,7 @@ public sealed class ServiceSelfUpdateE2ETests
             if (File.Exists(stub))
             {
                 var uninstall = ProcessRunner.Run(stub, ["--uninstall", "--silent"]);
-                TestContext.Out.WriteLine(uninstall.Output);
+                TestContext.Current!.Output.WriteLine(uninstall.Output);
             }
         }
     }
@@ -160,7 +159,7 @@ public sealed class ServiceSelfUpdateE2ETests
     }
 
     /// <summary>A single-file, self-contained v1.0.0 installer declaring the LocalSystem service.</summary>
-    private string BuildInstaller(string publicKey, string payload)
+    private async Task<string> BuildInstaller(string publicKey, string payload)
     {
         ProcessRunner.Dotnet(_repo, "build", Path.Combine("src", "Instella.Installer.Build"), "-c", "Release", "-nodeReuse:false");
 
@@ -209,21 +208,21 @@ public sealed class ServiceSelfUpdateE2ETests
             "-p:SelfContained=true", "-p:PublishSingleFile=true", "-p:PublishAot=false",
             "-p:UseArtifactsOutput=true", $"-p:ArtifactsPath={Path.Combine(_work, "artifacts")}", $"-p:PublishDir={output}{Path.DirectorySeparatorChar}");
         var exe = Path.Combine(output, "E2E.ServiceInstaller.exe");
-        Assert.That(File.Exists(exe), Is.True, "installer published");
+        await Assert.That(File.Exists(exe)).IsTrue().Because("installer published");
         return exe;
     }
 
     // ---- Server and CLI ---------------------------------------------------------------
 
-    private string Cli(params string[] args)
+    private async Task<string> Cli(params string[] args)
     {
-        var cli = Path.Combine(TestContext.CurrentContext.TestDirectory, "Instella.CLI.dll");
+        var cli = Path.Combine(AppContext.BaseDirectory, "Instella.CLI.dll");
         var result = ProcessRunner.Run("dotnet", new[] { "exec", cli }.Concat(args), _work);
-        Assert.That(result.ExitCode, Is.Zero, $"instella {string.Join(' ', args)}:\n{result.Output}");
+        await Assert.That(result.ExitCode).IsEqualTo(0).Because($"instella {string.Join(' ', args)}:\n{result.Output}");
         return result.Output;
     }
 
-    private void Upload(string apiKey, string keyFile, string version, string payload) =>
+    private Task Upload(string apiKey, string keyFile, string version, string payload) =>
         Cli("upload", "--server", _server!.BaseUrl, "--api-key", apiKey, "--package", AppId, "--version", version,
             "--path", payload, "--os", "windows", "--arch", "x64", "--signing-key", keyFile);
 
@@ -265,7 +264,7 @@ public sealed class ServiceSelfUpdateE2ETests
 
     private static string FindRepo()
     {
-        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Instella.sln")))
             dir = dir.Parent;
         return dir?.FullName ?? throw new InvalidOperationException("repository root not found");

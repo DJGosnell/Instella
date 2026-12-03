@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 using Instella.Installer.Runtime.Core.Processes;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
@@ -10,47 +10,47 @@ namespace Instella.Installer.Runtime.Tests.Runners;
 /// directly would inherit its admin token. An elevated launcher therefore starts the app through
 /// Explorer, which runs as the signed-in user, when there is an unelevated token to fall back to.
 /// </summary>
-[TestFixture]
 public class AppLauncherTests
 {
     [Test]
-    public void Elevated_StartsTheAppThroughExplorer_ByAbsolutePath_WithoutArguments()
+    public async Task Elevated_StartsTheAppThroughExplorer_ByAbsolutePath_WithoutArguments()
     {
         var psi = AppLauncher.BuildStartInfo(@"C:\Program Files\QN\QuickNotes.exe", @"C:\Program Files\QN", dropElevation: true);
 
-        Assert.That(psi.FileName, Is.EqualTo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")));
-        Assert.That(Path.IsPathFullyQualified(psi.FileName) || !OperatingSystem.IsWindows(), Is.True, "never a search-path lookup");
-        Assert.That(psi.ArgumentList, Is.EqualTo(new[] { @"C:\Program Files\QN\QuickNotes.exe" }));
-        Assert.That(psi.UseShellExecute, Is.False);
+        await Assert.That(psi.FileName).IsEqualTo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
+        await Assert.That(Path.IsPathFullyQualified(psi.FileName) || !OperatingSystem.IsWindows()).IsTrue().Because("never a search-path lookup");
+        await Assert.That(psi.ArgumentList).IsEquivalentTo(new[] { @"C:\Program Files\QN\QuickNotes.exe" }, CollectionOrdering.Matching);
+        await Assert.That(psi.UseShellExecute).IsFalse();
     }
 
-    [TestCase(true, (int)TokenElevationType.Full, true, TestName = "Elevated half of a UAC pair: through Explorer")]
-    [TestCase(true, (int)TokenElevationType.Default, false, TestName = "UAC off or built-in Administrator: directly")]
-    [TestCase(false, (int)TokenElevationType.Limited, false, TestName = "Not elevated: directly")]
-    [TestCase(false, (int)TokenElevationType.Default, false, TestName = "Standard user without UAC: directly")]
-    public void DropsElevation_OnlyWhenAnUnelevatedTokenExists(bool privileged, int elevationType, bool expected)
+    [Test]
+    [Arguments(true, (int)TokenElevationType.Full, true, DisplayName = "Elevated half of a UAC pair: through Explorer")]
+    [Arguments(true, (int)TokenElevationType.Default, false, DisplayName = "UAC off or built-in Administrator: directly")]
+    [Arguments(false, (int)TokenElevationType.Limited, false, DisplayName = "Not elevated: directly")]
+    [Arguments(false, (int)TokenElevationType.Default, false, DisplayName = "Standard user without UAC: directly")]
+    public async Task DropsElevation_OnlyWhenAnUnelevatedTokenExists(bool privileged, int elevationType, bool expected)
     {
         // With UAC off there is no unelevated token, and Explorer may not be running at all (a
         // service session or a headless build machine), where the Explorer route starts nothing.
-        Assert.That(AppLauncher.ShouldDropElevation(privileged, (TokenElevationType)elevationType), Is.EqualTo(expected));
+        await Assert.That(AppLauncher.ShouldDropElevation(privileged, (TokenElevationType)elevationType)).IsEqualTo(expected);
     }
 
     [Test]
-    public void TheCurrentProcessHasAReadableElevationType()
+    public async Task TheCurrentProcessHasAReadableElevationType()
     {
         if (OperatingSystem.IsWindows())
-            Assert.That(Enum.IsDefined(TokenElevation.Current()), Is.True);
+            await Assert.That(Enum.IsDefined(TokenElevation.Current())).IsTrue();
         else
-            Assert.Ignore("Windows tokens only");
+            Skip.Test("Windows tokens only");
     }
 
     [Test]
-    public void NotElevated_StartsTheAppDirectly_InItsFolder()
+    public async Task NotElevated_StartsTheAppDirectly_InItsFolder()
     {
         var psi = AppLauncher.BuildStartInfo(@"C:\Users\me\QN\QuickNotes.exe", @"C:\Users\me\QN", dropElevation: false);
 
-        Assert.That(psi.FileName, Is.EqualTo(@"C:\Users\me\QN\QuickNotes.exe"));
-        Assert.That(psi.ArgumentList, Is.Empty);
-        Assert.That(psi.WorkingDirectory, Is.EqualTo(@"C:\Users\me\QN"));
+        await Assert.That(psi.FileName).IsEqualTo(@"C:\Users\me\QN\QuickNotes.exe");
+        await Assert.That(psi.ArgumentList).IsEmpty();
+        await Assert.That(psi.WorkingDirectory).IsEqualTo(@"C:\Users\me\QN");
     }
 }

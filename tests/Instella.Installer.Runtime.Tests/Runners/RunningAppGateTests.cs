@@ -16,7 +16,8 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Core.Processes;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
@@ -25,20 +26,19 @@ namespace Instella.Installer.Runtime.Tests.Runners;
 /// (found by Restart Manager, whatever the program is called) before touching them, and a
 /// file that stays locked never makes the folder unusable for the next install.
 /// </summary>
-[TestFixture]
 public class RunningAppGateTests
 {
     private string _root = null!;
     private readonly List<Process> _blockers = [];
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _root = Path.Combine(Path.GetTempPath(), "instella-gate-tests", Guid.NewGuid().ToString("N"), "QuickNotes");
         Directory.CreateDirectory(_root);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         foreach (var p in _blockers)
@@ -50,19 +50,19 @@ public class RunningAppGateTests
         try { Directory.Delete(Path.GetDirectoryName(_root)!, recursive: true); } catch { /* best effort */ }
     }
 
-    [Test, Platform("Win"), SupportedOSPlatform("windows")]
-    public void RestartManager_FindsTheProgramHoldingAFile_WhateverItIsCalled()
+    [Test, RunOn(OS.Windows), SupportedOSPlatform("windows")]
+    public async Task RestartManager_FindsTheProgramHoldingAFile_WhateverItIsCalled()
     {
         var file = Path.Combine(_root, "notes.log");
         var blocker = HoldOpen(file);
 
         var found = RestartManager.FindLockingProcesses([file]);
 
-        Assert.That(found.Select(p => p.Id), Does.Contain(blocker.Id));
-        Assert.That(found.Single(p => p.Id == blocker.Id).CanClose, Is.True);
+        await Assert.That(found.Select(p => p.Id)).Contains(blocker.Id);
+        await Assert.That(found.Single(p => p.Id == blocker.Id).CanClose).IsTrue();
     }
 
-    [Test, Platform("Win"), SupportedOSPlatform("windows")]
+    [Test, RunOn(OS.Windows), SupportedOSPlatform("windows")]
     public async Task Uninstall_Silent_WhileAProgramHoldsAFile_RefusesAndDeletesNothing()
     {
         await WriteInstallation();
@@ -70,13 +70,13 @@ public class RunningAppGateTests
 
         var exit = await Uninstall(forceClose: false);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UninstallFilesLocked));
-        Assert.That(File.Exists(Path.Combine(_root, "QuickNotes.exe")), Is.True, "nothing is deleted while the app runs");
-        Assert.That(File.Exists(Path.Combine(_root, InstellaOwnedPaths.InstalledManifest)), Is.True);
-        Assert.That(blocker.HasExited, Is.False, "a silent uninstall does not close programs without --force-close");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UninstallFilesLocked);
+        await Assert.That(File.Exists(Path.Combine(_root, "QuickNotes.exe"))).IsTrue().Because("nothing is deleted while the app runs");
+        await Assert.That(File.Exists(Path.Combine(_root, InstellaOwnedPaths.InstalledManifest))).IsTrue();
+        await Assert.That(blocker.HasExited).IsFalse().Because("a silent uninstall does not close programs without --force-close");
     }
 
-    [Test, Platform("Win"), SupportedOSPlatform("windows")]
+    [Test, RunOn(OS.Windows), SupportedOSPlatform("windows")]
     public async Task Uninstall_ForceClose_EndsTheProgram_AndRemovesTheInstallation()
     {
         await WriteInstallation();
@@ -84,9 +84,9 @@ public class RunningAppGateTests
 
         var exit = await Uninstall(forceClose: true);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(blocker.WaitForExit(5000), Is.True, "the program holding the file was ended");
-        Assert.That(Directory.Exists(_root), Is.False, "nothing is left of the install directory");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(blocker.WaitForExit(5000)).IsTrue().Because("the program holding the file was ended");
+        await Assert.That(Directory.Exists(_root)).IsFalse().Because("nothing is left of the install directory");
     }
 
     [Test]
@@ -99,8 +99,8 @@ public class RunningAppGateTests
         var ok = await gate.EnsureClosedAsync("QuickNotes", _root, "QuickNotes.exe", forceClose: false,
             (_, programs) => { asked.Add(programs); return AppRunningChoice.Retry; }, CancellationToken.None);
 
-        Assert.That(ok, Is.True, "the program was closed by the user before Try Again");
-        Assert.That(asked.Single(), Is.EqualTo(new[] { "QuickNotes (PID 4242)" }));
+        await Assert.That(ok).IsTrue().Because("the program was closed by the user before Try Again");
+        await Assert.That(asked.Single()).IsEquivalentTo(new[] { "QuickNotes (PID 4242)" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -110,12 +110,12 @@ public class RunningAppGateTests
         var gate = new RunningAppGate(new FakePlatformServices(), new ListLog(), finder);
 
         var ok = await gate.EnsureClosedAsync("QuickNotes", _root, "QuickNotes.exe", forceClose: false,
-            (_, _) => throw new AssertionException("nothing to ask about"), CancellationToken.None);
+            (_, _) => throw new TUnit.Assertions.Exceptions.AssertionException("nothing to ask about"), CancellationToken.None);
 
-        Assert.That(ok, Is.True);
+        await Assert.That(ok).IsTrue();
     }
 
-    [Test, Platform("Win"), SupportedOSPlatform("windows")]
+    [Test, RunOn(OS.Windows), SupportedOSPlatform("windows")]
     public async Task FileStillLocked_GoesToPendingDelete_AndDoesNotBlockTheNextInstall()
     {
         // A loaded DLL cannot be deleted, only renamed: what happened to Avalonia.Base.dll.
@@ -131,17 +131,17 @@ public class RunningAppGateTests
             };
             var exit = await uninstall.RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Uninstall, _root, IsSilent: true), CancellationToken.None);
 
-            Assert.That(exit, Is.EqualTo(InstellaExitCode.UninstallFilesLocked));
-            Assert.That(File.Exists(Path.Combine(_root, "lib", "native.dll")), Is.False, "the locked DLL left the app folder");
+            await Assert.That(exit).IsEqualTo(InstellaExitCode.UninstallFilesLocked);
+            await Assert.That(File.Exists(Path.Combine(_root, "lib", "native.dll"))).IsFalse().Because("the locked DLL left the app folder");
             var remaining = CleanupModeRunner.ReadTombstone(_root)!.Remaining;
-            Assert.That(remaining.Single(), Does.StartWith(InstellaOwnedPaths.PendingDeleteDirectory + "/").And.EndWith("-native.dll"));
+            await Assert.That(remaining.Single()).StartsWith(InstellaOwnedPaths.PendingDeleteDirectory + "/").And.EndsWith("-native.dll");
 
             var log = new ListLog();
             await new CleanupModeRunner(log, [TimeSpan.Zero], TimeSpan.Zero).RunAsync(
                 new DispatchResult(DispatchKind.Mode, InstallerMode.Cleanup, _root),
                 ["--cleanup", "--path", _root, "--token", launched!.Value.Token], CancellationToken.None);
-            Assert.That(log.Lines, Has.Some.Contains("still in use, could not delete"));
-            Assert.That(log.Lines, Has.None.Contains("not installed by Instella"), "the leftover is Instella's, not the user's");
+            await Assert.That(log.Lines).Contains(x => x.Contains("still in use, could not delete", StringComparison.Ordinal));
+            await Assert.That(log.Lines).DoesNotContain(x => x.Contains("not installed by Instella", StringComparison.Ordinal)).Because("the leftover is Instella's, not the user's");
         }
         finally
         {
@@ -150,9 +150,9 @@ public class RunningAppGateTests
 
         var (mode, existing) = await InstallModeResolver.ResolveAsync(Config(), RealFileSystem.Instance, _root,
             new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, _root, IsSilent: true), new ListLog(), CancellationToken.None);
-        Assert.That(mode, Is.EqualTo(InstallerMode.FirstInstall), "the folder is not refused as 'not empty'");
-        Assert.That(existing, Is.Null);
-        Assert.That(Directory.Exists(Path.Combine(_root, InstellaOwnedPaths.StateDirectory)), Is.False, "the leftovers are deleted");
+        await Assert.That(mode).IsEqualTo(InstallerMode.FirstInstall).Because("the folder is not refused as 'not empty'");
+        await Assert.That(existing).IsNull();
+        await Assert.That(Directory.Exists(Path.Combine(_root, InstellaOwnedPaths.StateDirectory))).IsFalse().Because("the leftovers are deleted");
     }
 
     [Test]
@@ -169,8 +169,8 @@ public class RunningAppGateTests
                 new DispatchResult(DispatchKind.Mode, InstallerMode.Cleanup, _root),
                 ["--cleanup", "--path", _root, "--token", "tok"], CancellationToken.None);
 
-        Assert.That(log.Lines, Has.Some.Contains("could not delete: lib/core.dll"));
-        Assert.That(log.Lines, Has.None.Contains("not installed by Instella"));
+        await Assert.That(log.Lines).Contains(x => x.Contains("could not delete: lib/core.dll", StringComparison.Ordinal));
+        await Assert.That(log.Lines).DoesNotContain(x => x.Contains("not installed by Instella", StringComparison.Ordinal));
     }
 
     // ---- helpers ----

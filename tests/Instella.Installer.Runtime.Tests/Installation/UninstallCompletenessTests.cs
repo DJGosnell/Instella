@@ -16,7 +16,6 @@ using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Installation.BuiltIn;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -24,11 +23,11 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// Uninstall of an installation that used every registration feature leaves no
 /// trace in the fake platform (snapshot before install equals snapshot after uninstall).
 /// </summary>
-[TestFixture]
 public class UninstallCompletenessTests
 {
-    [TestCase(ElevationMode.PerUser)]
-    [TestCase(ElevationMode.SystemWide)]
+    [Test]
+    [Arguments(ElevationMode.PerUser)]
+    [Arguments(ElevationMode.SystemWide)]
     public async Task UninstallAfterFullInstall_LeavesNoTrace(ElevationMode elevation)
     {
         var fs = new InMemoryFileSystem();
@@ -80,23 +79,22 @@ public class UninstallCompletenessTests
         if (config.RegistryWrites.Count > 0) builtIns.Add(new WriteRegistrySpecsStep(config.RegistryWrites));
         var install = await new StepExecutor(StepOrdering.BuildOrderedSteps(builtIns, config.UserSteps))
             .ExecuteAsync(context, null, CancellationToken.None);
-        Assert.That(install.Success, Is.True, install.Error);
-        Assert.That(platform.Snapshot().SameAs(before), Is.False, "the install registered something");
+        await Assert.That(install.Success).IsTrue().Because(install.Error ?? "");
+        await Assert.That(platform.Snapshot().SameAs(before)).IsFalse().Because("the install registered something");
 
         var manifest = (await new InstallManifestWriter(fs).ReadAsync(root, CancellationToken.None))!;
-        Assert.That(manifest.TrackedItems!.Select(t => t.Kind), Is.EquivalentTo(new[] { "file", "registry-value" }),
-            "a custom Finalize step's tracked items reach the manifest even though it ran after the commit");
-        Assert.That(manifest.InstalledPerUser, Is.EqualTo(elevation == ElevationMode.PerUser));
+        await Assert.That(manifest.TrackedItems!.Select(t => t.Kind)).IsEquivalentTo(new[] { "file", "registry-value" }).Because("a custom Finalize step's tracked items reach the manifest even though it ran after the commit");
+        await Assert.That(manifest.InstalledPerUser).IsEqualTo(elevation == ElevationMode.PerUser);
 
         var exit = await new UninstallModeRunner(config, new NullLog(), platform, fs)
             .RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Uninstall, root, IsSilent: true), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
         var after = platform.Snapshot();
-        Assert.That(after.SameAs(before), Is.True, $"left behind: {after}");
-        Assert.That(hookRan, Is.True, "OnUninstall ran");
-        Assert.That(fs.Exists(outside), Is.False, "a tracked file outside the install dir is removed");
-        Assert.That(fs.EnumerateFiles(root, "*", recursive: true).Where(f => !f.EndsWith(InstellaOwnedPaths.StubFileName)), Is.Empty);
+        await Assert.That(after.SameAs(before)).IsTrue().Because($"left behind: {after}");
+        await Assert.That(hookRan).IsTrue().Because("OnUninstall ran");
+        await Assert.That(fs.Exists(outside)).IsFalse().Because("a tracked file outside the install dir is removed");
+        await Assert.That(fs.EnumerateFiles(root, "*", recursive: true).Where(f => !f.EndsWith(InstellaOwnedPaths.StubFileName))).IsEmpty();
     }
 
     [Test]
@@ -120,9 +118,9 @@ public class UninstallCompletenessTests
         await new UninstallModeRunner(config, log, new FakePlatformServices(), fs)
             .RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Uninstall, root, IsSilent: true), CancellationToken.None);
 
-        Assert.That(fs.Exists(evil), Is.True, "an entry that escapes the install folder is never deleted");
-        Assert.That(fs.Exists(Path.Combine(root, "App.exe")), Is.False);
-        Assert.That(log.Warnings, Has.Some.Contains(@"..\..\evil.txt"));
+        await Assert.That(fs.Exists(evil)).IsTrue().Because("an entry that escapes the install folder is never deleted");
+        await Assert.That(fs.Exists(Path.Combine(root, "App.exe"))).IsFalse();
+        await Assert.That(log.Warnings).Contains(x => x.Contains(@"..\..\evil.txt"));
     }
 
     private sealed class RecordingLog : IInstellaLogger
@@ -154,9 +152,9 @@ public class UninstallCompletenessTests
 
         var result = await new StepExecutor(OfflineInstallRunner.BuildDefaultSteps()).ExecuteAsync(context, null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
         var manifest = (await new InstallManifestWriter(fs).ReadAsync(root, CancellationToken.None))!;
-        Assert.That(manifest.HasDesktopShortcut, Is.False, "the manifest records outcomes, not requests");
+        await Assert.That(manifest.HasDesktopShortcut).IsFalse().Because("the manifest records outcomes, not requests");
     }
 
     private static MemoryStream Zip(Dictionary<string, string> files)

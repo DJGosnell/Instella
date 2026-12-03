@@ -1,5 +1,5 @@
 using Instella.Core.Installation;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Sdk.Tests;
 
@@ -8,7 +8,6 @@ namespace Instella.Sdk.Tests;
 /// installer and updater pass, writes progress lines they read, and maps every ending to the
 /// reserved exit codes.
 /// </summary>
-[TestFixture]
 public class InstellaUpgradeTests
 {
     private const string Path = @"C:\Program Files\Example";
@@ -36,33 +35,34 @@ public class InstellaUpgradeTests
         return (exit, output.ToString(), error.ToString());
     }
 
-    [TestCase(AppUpgradeMode.FirstInstall, null, "1.0.0")]
-    [TestCase(AppUpgradeMode.Upgrade, "1.0.0", "2.0.0")]
-    [TestCase(AppUpgradeMode.Repair, "1.5.0", "1.5.0")]
-    [TestCase(AppUpgradeMode.Downgrade, "2.0.0", "1.0.0")]
-    [TestCase(AppUpgradeMode.Update, "1.0.0", "1.1.0")]
-    [TestCase(AppUpgradeMode.Uninstall, "3.0.0", null)]
-    public void ToArguments_RoundTripsThroughTryParse(AppUpgradeMode mode, string? from, string? to)
+    [Test]
+    [Arguments(AppUpgradeMode.FirstInstall, null, "1.0.0")]
+    [Arguments(AppUpgradeMode.Upgrade, "1.0.0", "2.0.0")]
+    [Arguments(AppUpgradeMode.Repair, "1.5.0", "1.5.0")]
+    [Arguments(AppUpgradeMode.Downgrade, "2.0.0", "1.0.0")]
+    [Arguments(AppUpgradeMode.Update, "1.0.0", "1.1.0")]
+    [Arguments(AppUpgradeMode.Uninstall, "3.0.0", null)]
+    public async Task ToArguments_RoundTripsThroughTryParse(AppUpgradeMode mode, string? from, string? to)
     {
         var context = Context(mode, from, to);
-        Assert.That(InstellaUpgrade.TryParse(context.ToArguments(), out var parsed, out var error), Is.True, error);
-        Assert.Multiple(() =>
+        await Assert.That(InstellaUpgrade.TryParse(context.ToArguments(), out var parsed, out var error)).IsTrue().Because(error ?? string.Empty);
+        using (Assert.Multiple())
         {
-            Assert.That(parsed!.Mode, Is.EqualTo(mode));
-            Assert.That(parsed.FromVersion, Is.EqualTo(context.FromVersion));
-            Assert.That(parsed.ToVersion, Is.EqualTo(context.ToVersion));
-            Assert.That(parsed.Scope, Is.EqualTo(AppUpgradeScope.Machine));
-            Assert.That(parsed.InstallPath, Is.EqualTo(Path));
-            Assert.That(parsed.AppId, Is.EqualTo("com.example.app"));
-            Assert.That(parsed.ContractVersion, Is.EqualTo(1));
-            Assert.That(parsed.ExtraArguments, Is.EqualTo(new[] { "--db", "data.db" }));
-            Assert.That(parsed.IsDowngrade, Is.EqualTo(mode == AppUpgradeMode.Downgrade));
-            Assert.That(parsed.IsRepair, Is.EqualTo(mode == AppUpgradeMode.Repair));
-        });
+            await Assert.That(parsed!.Mode).IsEqualTo(mode);
+            await Assert.That(parsed.FromVersion).IsEqualTo(context.FromVersion);
+            await Assert.That(parsed.ToVersion).IsEqualTo(context.ToVersion);
+            await Assert.That(parsed.Scope).IsEqualTo(AppUpgradeScope.Machine);
+            await Assert.That(parsed.InstallPath).IsEqualTo(Path);
+            await Assert.That(parsed.AppId).IsEqualTo("com.example.app");
+            await Assert.That(parsed.ContractVersion).IsEqualTo(1);
+            await Assert.That(parsed.ExtraArguments).IsEquivalentTo(new[] { "--db", "data.db" }, CollectionOrdering.Matching);
+            await Assert.That(parsed.IsDowngrade).IsEqualTo(mode == AppUpgradeMode.Downgrade);
+            await Assert.That(parsed.IsRepair).IsEqualTo(mode == AppUpgradeMode.Repair);
+        }
     }
 
     [Test]
-    public void WhatTheRuntimeBuilds_TheSdkParses()
+    public async Task WhatTheRuntimeBuilds_TheSdkParses()
     {
         // The Runtime starts the program with AppUpgradeContract.BuildArguments; the SDK must read every mode.
         foreach (var mode in Enum.GetValues<AppUpgradeLaunchMode>())
@@ -72,45 +72,47 @@ public class InstellaUpgradeTests
                 mode == AppUpgradeLaunchMode.Uninstall ? null : new Version(1, 3),
                 InstallationScope.PerUser, "/opt/example", "com.example.app"), ["x"]);
 
-            Assert.That(InstellaUpgrade.TryParse(args, out var parsed, out var error), Is.True, $"{mode}: {error}");
-            Assert.That(parsed!.Mode.ToString(), Is.EqualTo(mode.ToString()), "the public and internal modes line up");
-            Assert.That(parsed.Scope, Is.EqualTo(AppUpgradeScope.PerUser));
-            Assert.That(parsed.ExtraArguments, Is.EqualTo(new[] { "x" }));
+            await Assert.That(InstellaUpgrade.TryParse(args, out var parsed, out var error)).IsTrue().Because($"{mode}: {error}");
+            await Assert.That(parsed!.Mode.ToString()).IsEqualTo(mode.ToString()).Because("the public and internal modes line up");
+            await Assert.That(parsed.Scope).IsEqualTo(AppUpgradeScope.PerUser);
+            await Assert.That(parsed.ExtraArguments).IsEquivalentTo(new[] { "x" }, CollectionOrdering.Matching);
         }
     }
 
     [Test]
-    public void ExtraArguments_MayRepeatContractNames()
+    public async Task ExtraArguments_MayRepeatContractNames()
     {
         var args = Context().ToArguments().Concat(["--mode", "fast"]).ToList();
-        Assert.That(InstellaUpgrade.TryParse(args, out var parsed, out _), Is.True);
-        Assert.That(parsed!.Mode, Is.EqualTo(AppUpgradeMode.Update));
-        Assert.That(parsed.ExtraArguments, Is.EqualTo(new[] { "--db", "data.db", "--mode", "fast" }));
+        await Assert.That(InstellaUpgrade.TryParse(args, out var parsed, out _)).IsTrue();
+        await Assert.That(parsed!.Mode).IsEqualTo(AppUpgradeMode.Update);
+        await Assert.That(parsed.ExtraArguments).IsEquivalentTo(new[] { "--db", "data.db", "--mode", "fast" }, CollectionOrdering.Matching);
     }
 
-    [TestCase(new[] { "--help" }, "first argument")]
-    [TestCase(new[] { "--instella-upgrade", "--contract" }, "needs a value")]
-    [TestCase(new[] { "--instella-upgrade", "--contract", "2", "--mode", "update" }, "newer than this Instella.Sdk supports")]
-    [TestCase(new[] { "--instella-upgrade", "--contract", "x" }, "must be a contract version")]
-    [TestCase(new[] { "--instella-upgrade", "--contract", "1", "--mode", "update" }, "--from is missing")]
-    public void BadArguments_AreRefused(string[] args, string expected)
+    [Test]
+    [Arguments(new[] { "--help" }, "first argument")]
+    [Arguments(new[] { "--instella-upgrade", "--contract" }, "needs a value")]
+    [Arguments(new[] { "--instella-upgrade", "--contract", "2", "--mode", "update" }, "newer than this Instella.Sdk supports")]
+    [Arguments(new[] { "--instella-upgrade", "--contract", "x" }, "must be a contract version")]
+    [Arguments(new[] { "--instella-upgrade", "--contract", "1", "--mode", "update" }, "--from is missing")]
+    public async Task BadArguments_AreRefused(string[] args, string expected)
     {
-        Assert.That(InstellaUpgrade.TryParse(args, out var context, out var error), Is.False);
-        Assert.That(context, Is.Null);
-        Assert.That(error, Does.Contain(expected));
+        await Assert.That(InstellaUpgrade.TryParse(args, out var context, out var error)).IsFalse();
+        await Assert.That(context).IsNull();
+        await Assert.That(error).Contains(expected);
     }
 
-    [TestCase("--mode", "sideways", "unknown --mode")]
-    [TestCase("--mode", "uninstall", "does not go with")]
-    [TestCase("--from", "one", "must be versions")]
-    [TestCase("--scope", "everyone", "--scope must be")]
-    [TestCase("--app-id", "", "must not be empty")]
-    public void ABadValue_IsRefused(string name, string value, string expected)
+    [Test]
+    [Arguments("--mode", "sideways", "unknown --mode")]
+    [Arguments("--mode", "uninstall", "does not go with")]
+    [Arguments("--from", "one", "must be versions")]
+    [Arguments("--scope", "everyone", "--scope must be")]
+    [Arguments("--app-id", "", "must not be empty")]
+    public async Task ABadValue_IsRefused(string name, string value, string expected)
     {
         var args = Context().ToArguments().ToList();
         args[args.IndexOf(name) + 1] = value;
-        Assert.That(InstellaUpgrade.TryParse(args, out _, out var error), Is.False);
-        Assert.That(error, Does.Contain(expected));
+        await Assert.That(InstellaUpgrade.TryParse(args, out _, out var error)).IsFalse();
+        await Assert.That(error).Contains(expected);
     }
 
     [Test]
@@ -118,9 +120,9 @@ public class InstellaUpgradeTests
     {
         var ran = false;
         var (exit, _, error) = await Run([], (_, _, _) => { ran = true; return Task.CompletedTask; });
-        Assert.That(exit, Is.EqualTo(3));
-        Assert.That(ran, Is.False);
-        Assert.That(error, Does.Contain("not meant to be started directly"));
+        await Assert.That(exit).IsEqualTo(3);
+        await Assert.That(ran).IsFalse();
+        await Assert.That(error).Contains("not meant to be started directly");
     }
 
     [Test]
@@ -132,8 +134,8 @@ public class InstellaUpgradeTests
             Scope = AppUpgradeScope.PerUser, InstallPath = Path, AppId = "com.example.app", ContractVersion = 2,
         };
         var (exit, _, error) = await Run(newer.ToArguments());
-        Assert.That(exit, Is.EqualTo(3));
-        Assert.That(error, Does.Contain("update Instella.Sdk"));
+        await Assert.That(exit).IsEqualTo(3);
+        await Assert.That(error).Contains("update Instella.Sdk");
     }
 
     [Test]
@@ -147,12 +149,12 @@ public class InstellaUpgradeTests
             return Task.CompletedTask;
         });
 
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(seen!.ToVersion, Is.EqualTo(new Version(2, 0, 0)));
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(seen!.ToVersion).IsEqualTo(new Version(2, 0, 0));
         var lines = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-        Assert.That(lines, Is.EqualTo(new[] { "##instella progress 40 Migrating orders", "##instella progress 100" }));
+        await Assert.That(lines).IsEquivalentTo(new[] { "##instella progress 40 Migrating orders", "##instella progress 100" }, CollectionOrdering.Matching);
         foreach (var line in lines)
-            Assert.That(AppUpgradeContract.TryParseInstruction(line, out _, out _), Is.True, "the Runtime reads what the SDK writes");
+            await Assert.That(AppUpgradeContract.TryParseInstruction(line, out _, out _)).IsTrue().Because("the Runtime reads what the SDK writes");
     }
 
     [Test]
@@ -163,22 +165,22 @@ public class InstellaUpgradeTests
             progress.Report(100, "Done");
             return Task.CompletedTask;
         });
-        Assert.That(output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries), Is.EqualTo(new[] { "##instella progress 100 Done" }));
+        await Assert.That(output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)).IsEquivalentTo(new[] { "##instella progress 100 Done" }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task AThrowingHandler_ExitsOne_WithTheExceptionOnStderr()
     {
         var (exit, _, error) = await Run(Context().ToArguments(), (_, _, _) => throw new InvalidOperationException("table locked"));
-        Assert.That(exit, Is.EqualTo(1));
-        Assert.That(error, Does.Contain("InvalidOperationException").And.Contain("table locked"));
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(error).Contains("InvalidOperationException").And.Contains("table locked");
     }
 
     [Test]
     public async Task ACancelledHandler_ExitsOne()
     {
         var (exit, _, _) = await Run(Context().ToArguments(), (_, _, _) => throw new OperationCanceledException());
-        Assert.That(exit, Is.EqualTo(1));
+        await Assert.That(exit).IsEqualTo(1);
     }
 
     [Test]
@@ -186,8 +188,8 @@ public class InstellaUpgradeTests
     {
         var (exit, _, error) = await Run(Context(AppUpgradeMode.Downgrade, "2.0.0", "1.0.0").ToArguments(), (ctx, _, _) =>
             throw new AppUpgradeRefusedException($"cannot go back to {ctx.ToVersion}"));
-        Assert.That(exit, Is.EqualTo(2));
-        Assert.That(error.Trim(), Is.EqualTo("cannot go back to 1.0.0"));
+        await Assert.That(exit).IsEqualTo(2);
+        await Assert.That(error.Trim()).IsEqualTo("cannot go back to 1.0.0");
     }
 
     [Test]
@@ -197,16 +199,16 @@ public class InstellaUpgradeTests
         var (exit, _, _) = await Run(Context(AppUpgradeMode.Uninstall, "2.0.0", null).ToArguments(),
             (_, _, _) => { calls.Add("upgrade"); return Task.CompletedTask; },
             (ctx, _) => { calls.Add($"uninstall {ctx.FromVersion}"); return Task.CompletedTask; });
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(calls, Is.EqualTo(new[] { "uninstall 2.0.0" }));
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(calls).IsEquivalentTo(new[] { "uninstall 2.0.0" }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Uninstall_WithoutAHandler_ExitsZero()
     {
         var (exit, output, _) = await Run(Context(AppUpgradeMode.Uninstall, "2.0.0", null).ToArguments());
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(output, Does.Contain("no uninstall handler"));
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(output).Contains("no uninstall handler");
     }
 
     [Test]
@@ -214,15 +216,15 @@ public class InstellaUpgradeTests
     {
         var (exit, _, _) = await Run(Context(AppUpgradeMode.Uninstall, "2.0.0", null).ToArguments(),
             uninstall: (_, _) => throw new IOException("in use"));
-        Assert.That(exit, Is.EqualTo(1));
+        await Assert.That(exit).IsEqualTo(1);
     }
 
     [Test]
-    public void IsInstellaInvocation_LooksAtTheFirstArgumentOnly()
+    public async Task IsInstellaInvocation_LooksAtTheFirstArgumentOnly()
     {
-        Assert.That(InstellaUpgrade.IsInstellaInvocation(["--instella-upgrade"]), Is.True);
-        Assert.That(InstellaUpgrade.IsInstellaInvocation(["--instella-uninstall"]), Is.True);
-        Assert.That(InstellaUpgrade.IsInstellaInvocation(["x", "--instella-upgrade"]), Is.False);
-        Assert.That(InstellaUpgrade.IsInstellaInvocation([]), Is.False);
+        await Assert.That(InstellaUpgrade.IsInstellaInvocation(["--instella-upgrade"])).IsTrue();
+        await Assert.That(InstellaUpgrade.IsInstellaInvocation(["--instella-uninstall"])).IsTrue();
+        await Assert.That(InstellaUpgrade.IsInstellaInvocation(["x", "--instella-upgrade"])).IsFalse();
+        await Assert.That(InstellaUpgrade.IsInstellaInvocation([])).IsFalse();
     }
 }

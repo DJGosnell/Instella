@@ -3,23 +3,21 @@ using System.Text;
 using Instella.Server.Models;
 using Instella.Server.Data.Entities;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
 
-[TestFixture]
 public class EndToEndUploadTests
 {
     private ServerTestFixture _fixture = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _fixture = new ServerTestFixture();
         await _fixture.SeedPackageAsync("com.test.app", "Test App");
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _fixture.Dispose();
@@ -30,11 +28,11 @@ public class EndToEndUploadTests
     {
         // Any name that follows ChannelNames is a channel ("canary", even "1"); others are refused.
         foreach (var channel in new[] { "", "beta_2", "-rc", "nightly-" })
-            Assert.ThrowsAsync<InvalidOperationException>(() => _fixture.UploadService.StartSessionAsync(
-                "com.test.app", "1.0.0", channel, TargetOS.Windows, Architecture.X64), channel);
+            await Assert.That(() => _fixture.UploadService.StartSessionAsync(
+                "com.test.app", "1.0.0", channel, TargetOS.Windows, Architecture.X64)).ThrowsExactly<InvalidOperationException>().Because(channel);
         var session = await _fixture.UploadService.StartSessionAsync(
             "com.test.app", "1.0.0", "canary", TargetOS.Windows, Architecture.X64);
-        Assert.That(session.Channel, Is.EqualTo("canary"));
+        await Assert.That(session.Channel).IsEqualTo("canary");
     }
 
     [Test]
@@ -42,7 +40,7 @@ public class EndToEndUploadTests
     {
         var session = await _fixture.UploadService.StartSessionAsync(
             "com.test.app", "7.0.0", "Beta", TargetOS.Windows, Architecture.X64);
-        Assert.That(session.Channel, Is.EqualTo("beta"));
+        await Assert.That(session.Channel).IsEqualTo("beta");
     }
 
     [Test]
@@ -72,12 +70,12 @@ public class EndToEndUploadTests
         var result = await _fixture.UploadService.CompleteSessionAsync(session.Id, "Initial release");
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.Success, Is.True);
-            Assert.That(result.FileCount, Is.EqualTo(3));
-            Assert.That(result.TotalSize, Is.EqualTo(files.Values.Sum(f => f.Length)));
-        });
+            await Assert.That(result.Success).IsTrue();
+            await Assert.That(result.FileCount).IsEqualTo(3);
+            await Assert.That(result.TotalSize).IsEqualTo(files.Values.Sum(f => f.Length));
+        }
 
         // Verify database state
         var version = await _fixture.Db.PackageVersions
@@ -85,20 +83,20 @@ public class EndToEndUploadTests
             .ThenInclude(b => b.Files)
             .FirstOrDefaultAsync(v => v.VersionString == "1.0.0");
 
-        Assert.That(version, Is.Not.Null);
-        Assert.That(version!.Changelog, Is.EqualTo("Initial release"));
-        Assert.That(version.Builds, Has.Count.EqualTo(1));
+        await Assert.That(version).IsNotNull();
+        await Assert.That(version!.Changelog).IsEqualTo("Initial release");
+        await Assert.That(version.Builds).Count().IsEqualTo(1);
 
         var build = version.Builds.First();
-        Assert.That(build.Files, Has.Count.EqualTo(3));
+        await Assert.That(build.Files).Count().IsEqualTo(3);
 
         // Verify storage has files
         foreach (var (path, content) in files)
         {
             var hash = ComputeHash(content);
             var storedFile = await _fixture.Db.StoredFiles.FindAsync(hash);
-            Assert.That(storedFile, Is.Not.Null);
-            Assert.That(_fixture.Storage.Files.ContainsKey(storedFile!.StoragePath), Is.True);
+            await Assert.That(storedFile).IsNotNull();
+            await Assert.That(_fixture.Storage.Files.ContainsKey(storedFile!.StoragePath)).IsTrue();
         }
     }
 
@@ -149,17 +147,17 @@ public class EndToEndUploadTests
         var completeResult = await _fixture.UploadService.CompleteSessionAsync(session2.Id, null);
 
         // Assert
-        Assert.That(deduplicatedCount, Is.EqualTo(1)); // shared.dll was deduplicated
-        Assert.That(completeResult.DeduplicatedCount, Is.EqualTo(1));
+        await Assert.That(deduplicatedCount).IsEqualTo(1); // shared.dll was deduplicated
+        await Assert.That(completeResult.DeduplicatedCount).IsEqualTo(1);
 
         // Verify shared file has reference count of 2
         var storedFile = await _fixture.Db.StoredFiles.FindAsync(sharedHash);
-        Assert.That(storedFile!.ReferenceCount, Is.EqualTo(2));
+        await Assert.That(storedFile!.ReferenceCount).IsEqualTo(2);
 
         // Verify storage only has one copy
         var storageFileCount = _fixture.Storage.Files.Count(f =>
             f.Value.Data.SequenceEqual(sharedContent));
-        Assert.That(storageFileCount, Is.EqualTo(1));
+        await Assert.That(storageFileCount).IsEqualTo(1);
     }
 
     [Test]
@@ -200,10 +198,10 @@ public class EndToEndUploadTests
             .Include(v => v.Builds)
             .FirstOrDefaultAsync(v => v.VersionString == "1.0.0");
 
-        Assert.That(version, Is.Not.Null);
-        Assert.That(version!.Builds, Has.Count.EqualTo(2));
-        Assert.That(version.Builds.Any(b => b.OS == TargetOS.Windows), Is.True);
-        Assert.That(version.Builds.Any(b => b.OS == TargetOS.Linux), Is.True);
+        await Assert.That(version).IsNotNull();
+        await Assert.That(version!.Builds).Count().IsEqualTo(2);
+        await Assert.That(version.Builds.Any(b => b.OS == TargetOS.Windows)).IsTrue();
+        await Assert.That(version.Builds.Any(b => b.OS == TargetOS.Linux)).IsTrue();
     }
 
     [Test]
@@ -221,7 +219,7 @@ public class EndToEndUploadTests
 
         // Verify file was stored
         var storedBefore = await _fixture.Db.StoredFiles.FindAsync(hash);
-        Assert.That(storedBefore, Is.Not.Null);
+        await Assert.That(storedBefore).IsNotNull();
 
         // Act
         await _fixture.UploadService.CancelSessionAsync(session.Id);
@@ -229,16 +227,16 @@ public class EndToEndUploadTests
         // Assert - the content was never counted; the sweeper removes it after the grace period
         _fixture.Db.ChangeTracker.Clear();
         var storedAfter = await _fixture.Db.StoredFiles.FindAsync(hash);
-        Assert.That(storedAfter!.ReferenceCount, Is.Zero);
+        await Assert.That(storedAfter!.ReferenceCount).IsZero();
         await Instella.Server.Services.OrphanSweeper.SweepOnceAsync(_fixture.Db, _fixture.Storage,
             DateTime.UtcNow + Instella.Server.Services.OrphanSweeper.Grace + TimeSpan.FromMinutes(1),
             Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, CancellationToken.None);
-        Assert.That(await _fixture.Db.StoredFiles.AnyAsync(f => f.ContentHash == hash), Is.False);
-        Assert.That(_fixture.Storage.Files, Is.Empty);
+        await Assert.That(await _fixture.Db.StoredFiles.AnyAsync(f => f.ContentHash == hash)).IsFalse();
+        await Assert.That(_fixture.Storage.Files).IsEmpty();
 
         // Verify no version/build created
         var version = await _fixture.Db.PackageVersions.FirstOrDefaultAsync(v => v.VersionString == "1.0.0");
-        Assert.That(version, Is.Null);
+        await Assert.That(version).IsNull();
     }
 
     [Test]
@@ -253,14 +251,14 @@ public class EndToEndUploadTests
 
         // Act & Assert
         using var stream = new MemoryStream(content);
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _fixture.UploadService.UploadFileAsync(session.Id, "test.dll", wrongHash, stream));
 
-        Assert.That(ex!.Message, Does.Contain("Hash mismatch"));
+        await Assert.That(ex!.Message).Contains("Hash mismatch");
 
         // Session should still be active
         var sessionStillActive = _fixture.UploadService.GetSession(session.Id);
-        Assert.That(sessionStillActive, Is.Not.Null);
+        await Assert.That(sessionStillActive).IsNotNull();
     }
 
     [Test]
@@ -286,17 +284,17 @@ public class EndToEndUploadTests
         var result = await _fixture.UploadService.CompleteSessionAsync(session.Id, "Large release");
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.Success, Is.True);
-            Assert.That(result.FileCount, Is.EqualTo(50));
-        });
+            await Assert.That(result.Success).IsTrue();
+            await Assert.That(result.FileCount).IsEqualTo(50);
+        }
 
         var build = await _fixture.Db.VersionBuilds
             .Include(b => b.Files)
             .FirstOrDefaultAsync(b => b.Version.VersionString == "1.0.0");
 
-        Assert.That(build!.Files, Has.Count.EqualTo(50));
+        await Assert.That(build!.Files).Count().IsEqualTo(50);
     }
 
     private static string ComputeHash(byte[] content)

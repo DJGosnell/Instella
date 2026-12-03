@@ -2,25 +2,23 @@ using Instella.Server.Data.Entities;
 using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
 using OtpNet;
 
 namespace Instella.Server.Tests.Services;
 
-[TestFixture]
 public class AuthServiceTests
 {
     private DatabaseFixture _dbFixture = null!;
     private AuthService _service = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dbFixture = new DatabaseFixture();
         _service = new AuthService(_dbFixture.Context);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _dbFixture.Dispose();
@@ -35,7 +33,7 @@ public class AuthServiceTests
         var result = await _service.IsSetupCompleteAsync();
 
         // Assert
-        Assert.That(result, Is.False);
+        await Assert.That(result).IsFalse();
     }
 
     [Test]
@@ -48,7 +46,7 @@ public class AuthServiceTests
         var result = await _service.IsSetupCompleteAsync();
 
         // Assert
-        Assert.That(result, Is.True);
+        await Assert.That(result).IsTrue();
     }
 
     #endregion
@@ -62,13 +60,13 @@ public class AuthServiceTests
         var user = await _service.CreateAdminUserAsync("testadmin", "SecurePass123!");
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(user.Id, Is.GreaterThan(0));
-            Assert.That(user.Username, Is.EqualTo("testadmin"));
-            Assert.That(user.PasswordHash, Is.Not.Empty);
-            Assert.That(user.PasswordHash, Is.Not.EqualTo("SecurePass123!"));
-        });
+            await Assert.That(user.Id).IsGreaterThan(0);
+            await Assert.That(user.Username).IsEqualTo("testadmin");
+            await Assert.That(user.PasswordHash).IsNotEmpty();
+            await Assert.That(user.PasswordHash).IsNotEqualTo("SecurePass123!");
+        }
     }
 
     [Test]
@@ -81,8 +79,8 @@ public class AuthServiceTests
         var result = await _service.ValidateCredentialsAsync("admin", "password123");
 
         // Assert
-        Assert.That(result, Is.Not.Null);
-        Assert.That(result!.Username, Is.EqualTo("admin"));
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result!.Username).IsEqualTo("admin");
     }
 
     [Test]
@@ -95,7 +93,7 @@ public class AuthServiceTests
         var result = await _service.ValidateCredentialsAsync("admin", "wrongpassword");
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -105,7 +103,7 @@ public class AuthServiceTests
         var result = await _service.ValidateCredentialsAsync("nonexistent", "password");
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -118,8 +116,8 @@ public class AuthServiceTests
         var result = await _service.GetAdminUserAsync(created.Id);
 
         // Assert
-        Assert.That(result, Is.Not.Null);
-        Assert.That(result!.Username, Is.EqualTo("admin"));
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result!.Username).IsEqualTo("admin");
     }
 
     [Test]
@@ -129,7 +127,7 @@ public class AuthServiceTests
         var result = await _service.GetAdminUserAsync(999);
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -142,11 +140,11 @@ public class AuthServiceTests
         var result = await _service.ChangePasswordAsync(user.Id, "oldpassword", "newpassword");
 
         // Assert
-        Assert.That(result, Is.True);
+        await Assert.That(result).IsTrue();
 
         // Verify new password works
         var validated = await _service.ValidateCredentialsAsync("admin", "newpassword");
-        Assert.That(validated, Is.Not.Null);
+        await Assert.That(validated).IsNotNull();
     }
 
     [Test]
@@ -159,11 +157,11 @@ public class AuthServiceTests
         var result = await _service.ChangePasswordAsync(user.Id, "wrongpassword", "newpassword");
 
         // Assert
-        Assert.That(result, Is.False);
+        await Assert.That(result).IsFalse();
 
         // Verify old password still works
         var validated = await _service.ValidateCredentialsAsync("admin", "oldpassword");
-        Assert.That(validated, Is.Not.Null);
+        await Assert.That(validated).IsNotNull();
     }
 
     [Test]
@@ -173,7 +171,7 @@ public class AuthServiceTests
         var result = await _service.ChangePasswordAsync(999, "old", "new");
 
         // Assert
-        Assert.That(result, Is.False);
+        await Assert.That(result).IsFalse();
     }
 
     #endregion
@@ -190,23 +188,23 @@ public class AuthServiceTests
         var secret = await _service.SetupTotpAsync(user.Id);
 
         // Assert
-        Assert.That(secret, Is.Not.Empty);
-        Assert.That(secret.Length, Is.GreaterThan(10));
+        await Assert.That(secret).IsNotEmpty();
+        await Assert.That(secret.Length).IsGreaterThan(10);
 
         // Verify user has secret but TOTP not enabled
         var updated = await _service.GetAdminUserAsync(user.Id);
-        Assert.That(updated!.TotpSecret, Is.EqualTo(secret));
-        Assert.That(updated.TotpEnabled, Is.False);
+        await Assert.That(updated!.TotpSecret).IsEqualTo(secret);
+        await Assert.That(updated.TotpEnabled).IsFalse();
     }
 
     [Test]
     public async Task SetupTotpAsync_ThrowsException_WhenUserNotFound()
     {
         // Act & Assert
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.SetupTotpAsync(999));
 
-        Assert.That(ex!.Message, Does.Contain("not found"));
+        await Assert.That(ex!.Message).Contains("not found");
     }
 
     [Test]
@@ -225,10 +223,10 @@ public class AuthServiceTests
         var result = await _service.VerifyAndEnableTotpAsync(user.Id, code);
 
         // Assert
-        Assert.That(result, Is.True);
+        await Assert.That(result).IsTrue();
 
         var updated = await _service.GetAdminUserAsync(user.Id);
-        Assert.That(updated!.TotpEnabled, Is.True);
+        await Assert.That(updated!.TotpEnabled).IsTrue();
     }
 
     [Test]
@@ -242,10 +240,10 @@ public class AuthServiceTests
         var result = await _service.VerifyAndEnableTotpAsync(user.Id, "000000");
 
         // Assert
-        Assert.That(result, Is.False);
+        await Assert.That(result).IsFalse();
 
         var updated = await _service.GetAdminUserAsync(user.Id);
-        Assert.That(updated!.TotpEnabled, Is.False);
+        await Assert.That(updated!.TotpEnabled).IsFalse();
     }
 
     [Test]
@@ -257,14 +255,14 @@ public class AuthServiceTests
 
         // Enabling consumed the current time step, so replaying that same code must fail.
         var enableCode = totp.ComputeTotp();
-        Assert.That(await _service.VerifyAndEnableTotpAsync(user.Id, enableCode), Is.True);
+        await Assert.That(await _service.VerifyAndEnableTotpAsync(user.Id, enableCode)).IsTrue();
         var enabled = (await _service.GetAdminUserAsync(user.Id))!;
-        Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(enabled, enableCode), Is.False, "a code is never accepted twice");
+        await Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(enabled, enableCode)).IsFalse().Because("a code is never accepted twice");
 
         // A code from the next time step is fresh.
         var next = totp.ComputeTotp(DateTime.UtcNow.AddSeconds(30));
-        Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(enabled, next), Is.True);
-        Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(enabled, next), Is.False);
+        await Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(enabled, next)).IsTrue();
+        await Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(enabled, next)).IsFalse();
     }
 
     [Test]
@@ -273,7 +271,7 @@ public class AuthServiceTests
         var user = await _service.CreateAdminUserAsync("admin", "password");
         await _service.SetupTotpAsync(user.Id);
 
-        Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(user, "123456"), Is.False);
+        await Assert.That(await _service.ValidateTotpAndAdvanceStepAsync(user, "123456")).IsFalse();
     }
 
     [Test]
@@ -286,9 +284,9 @@ public class AuthServiceTests
         var secret = await protectedService.SetupTotpAsync(user.Id);
 
         var stored = (await _service.GetAdminUserAsync(user.Id))!.TotpSecret;
-        Assert.That(stored, Is.Not.EqualTo(secret), "the database never holds the plaintext secret (10.10)");
+        await Assert.That(stored).IsNotEqualTo(secret).Because("the database never holds the plaintext secret (10.10)");
         var totp = new Totp(Base32Encoding.ToBytes(secret));
-        Assert.That(await protectedService.VerifyAndEnableTotpAsync(user.Id, totp.ComputeTotp()), Is.True);
+        await Assert.That(await protectedService.VerifyAndEnableTotpAsync(user.Id, totp.ComputeTotp())).IsTrue();
     }
 
     [Test]
@@ -304,15 +302,15 @@ public class AuthServiceTests
         var result = await _service.DisableTotpAsync(user.Id);
 
         // Assert
-        Assert.That(result, Is.True);
+        await Assert.That(result).IsTrue();
 
         var updated = await _service.GetAdminUserAsync(user.Id);
-        Assert.That(updated!.TotpEnabled, Is.False);
-        Assert.That(updated.TotpSecret, Is.Null);
+        await Assert.That(updated!.TotpEnabled).IsFalse();
+        await Assert.That(updated.TotpSecret).IsNull();
     }
 
     [Test]
-    public void GenerateTotpUri_CreatesValidUri()
+    public async Task GenerateTotpUri_CreatesValidUri()
     {
         // Arrange
         var secret = Base32Encoding.ToString(KeyGeneration.GenerateRandomKey(20));
@@ -321,9 +319,9 @@ public class AuthServiceTests
         var uri = _service.GenerateTotpUri(secret, "testuser", "TestApp");
 
         // Assert
-        Assert.That(uri, Does.StartWith("otpauth://totp/"));
-        Assert.That(uri, Does.Contain("TestApp"));
-        Assert.That(uri, Does.Contain("testuser"));
+        await Assert.That(uri).StartsWith("otpauth://totp/");
+        await Assert.That(uri).Contains("TestApp");
+        await Assert.That(uri).Contains("testuser");
     }
 
     #endregion
@@ -337,14 +335,14 @@ public class AuthServiceTests
         var (key, plainKey) = await _service.CreateApiKeyAsync("Test Key", ApiKeyScope.Admin);
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(key.Id, Is.GreaterThan(0));
-            Assert.That(key.Name, Is.EqualTo("Test Key"));
-            Assert.That(key.KeyHash, Is.Not.Empty);
-            Assert.That(key.KeyHash, Is.Not.EqualTo(plainKey));
-            Assert.That(plainKey, Is.Not.Empty);
-        });
+            await Assert.That(key.Id).IsGreaterThan(0);
+            await Assert.That(key.Name).IsEqualTo("Test Key");
+            await Assert.That(key.KeyHash).IsNotEmpty();
+            await Assert.That(key.KeyHash).IsNotEqualTo(plainKey);
+            await Assert.That(plainKey).IsNotEmpty();
+        }
     }
 
     [Test]
@@ -355,12 +353,12 @@ public class AuthServiceTests
             "Test Key", ApiKeyScope.Package, canUpload: true, canDownload: false);
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(key.Scope, Is.EqualTo(ApiKeyScope.Package));
-            Assert.That(key.CanUpload, Is.True);
-            Assert.That(key.CanDownload, Is.False);
-        });
+            await Assert.That(key.Scope).IsEqualTo(ApiKeyScope.Package);
+            await Assert.That(key.CanUpload).IsTrue();
+            await Assert.That(key.CanDownload).IsFalse();
+        }
     }
 
     [Test]
@@ -374,7 +372,7 @@ public class AuthServiceTests
             "Package Key", ApiKeyScope.Package, packageId: package.Id);
 
         // Assert
-        Assert.That(key.PackageId, Is.EqualTo(package.Id));
+        await Assert.That(key.PackageId).IsEqualTo(package.Id);
     }
 
     [Test]
@@ -387,8 +385,8 @@ public class AuthServiceTests
         var result = await _service.ValidateApiKeyAsync(plainKey);
 
         // Assert
-        Assert.That(result, Is.Not.Null);
-        Assert.That(result!.Name, Is.EqualTo("Test Key"));
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result!.Name).IsEqualTo("Test Key");
     }
 
     [Test]
@@ -398,7 +396,7 @@ public class AuthServiceTests
         var result = await _service.ValidateApiKeyAsync("invalid-key");
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -412,7 +410,7 @@ public class AuthServiceTests
         var result = await _service.ValidateApiKeyAsync(plainKey);
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -429,8 +427,8 @@ public class AuthServiceTests
         var result = await _service.ValidateApiKeyAsync(plainKey);
 
         // Assert
-        Assert.That(result!.LastUsedAt, Is.Not.Null);
-        Assert.That(result.LastUsedAt, Is.GreaterThanOrEqualTo(createdAt));
+        await Assert.That(result!.LastUsedAt).IsNotNull();
+        await Assert.That(result.LastUsedAt.GetValueOrDefault()).IsGreaterThanOrEqualTo(createdAt);
     }
 
     [Test]
@@ -443,11 +441,11 @@ public class AuthServiceTests
         var result = await _service.RevokeApiKeyAsync(key.Id);
 
         // Assert
-        Assert.That(result, Is.True);
+        await Assert.That(result).IsTrue();
 
         using var db = _dbFixture.CreateNewContext();
         var revoked = db.ApiKeys.Find(key.Id);
-        Assert.That(revoked!.IsRevoked, Is.True);
+        await Assert.That(revoked!.IsRevoked).IsTrue();
     }
 
     [Test]
@@ -457,7 +455,7 @@ public class AuthServiceTests
         var result = await _service.RevokeApiKeyAsync(999);
 
         // Assert
-        Assert.That(result, Is.False);
+        await Assert.That(result).IsFalse();
     }
 
     [Test]
@@ -470,11 +468,11 @@ public class AuthServiceTests
         var result = await _service.DeleteApiKeyAsync(key.Id);
 
         // Assert
-        Assert.That(result, Is.True);
+        await Assert.That(result).IsTrue();
 
         using var db = _dbFixture.CreateNewContext();
         var deleted = db.ApiKeys.Find(key.Id);
-        Assert.That(deleted, Is.Null);
+        await Assert.That(deleted).IsNull();
     }
 
     [Test]
@@ -489,32 +487,33 @@ public class AuthServiceTests
         var keys = await _service.GetApiKeysAsync();
 
         // Assert
-        Assert.That(keys, Has.Count.EqualTo(3));
+        await Assert.That(keys).Count().IsEqualTo(3);
     }
 
     #endregion
 
     #region Permission Tests
 
-    [TestCase(ApiKeyScope.Admin, true, false, "Upload", true)]
-    [TestCase(ApiKeyScope.Admin, false, true, "Upload", false)]
-    [TestCase(ApiKeyScope.Admin, false, true, "ManageVersions", false)]
-    [TestCase(ApiKeyScope.Admin, true, false, "ManageVersions", false)]
-    [TestCase(ApiKeyScope.Admin, false, true, "Download", true)]
-    [TestCase(ApiKeyScope.Admin, true, false, "Download", false)]
-    [TestCase(ApiKeyScope.Package, true, true, "Upload", true)]
+    [Test]
+    [Arguments(ApiKeyScope.Admin, true, false, "Upload", true)]
+    [Arguments(ApiKeyScope.Admin, false, true, "Upload", false)]
+    [Arguments(ApiKeyScope.Admin, false, true, "ManageVersions", false)]
+    [Arguments(ApiKeyScope.Admin, true, false, "ManageVersions", false)]
+    [Arguments(ApiKeyScope.Admin, false, true, "Download", true)]
+    [Arguments(ApiKeyScope.Admin, true, false, "Download", false)]
+    [Arguments(ApiKeyScope.Package, true, true, "Upload", true)]
     public async Task PermissionMatrix(ApiKeyScope scope, bool canUpload, bool canDownload, string permission, bool expected)
     {
         var package = await _dbFixture.SeedPackageAsync("com.test.app");
         var (key, _) = await _service.CreateApiKeyAsync("k", scope, canUpload, canDownload,
             packageId: scope == ApiKeyScope.Package ? package.Id : null);
 
-        Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, package, Enum.Parse<Instella.Server.Auth.ApiPermission>(permission)),
-            Is.EqualTo(expected));
+        await Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, package, Enum.Parse<Instella.Server.Auth.ApiPermission>(permission))).IsEqualTo(expected);
     }
 
-    [TestCase(false, false)]
-    [TestCase(true, true)]
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, true)]
     public async Task PermissionMatrix_ManageVersions_FollowsItsOwnFlag(bool canManageVersions, bool expected)
     {
         // Managing versions follows its own flag, whatever the upload permission.
@@ -522,9 +521,8 @@ public class AuthServiceTests
         var (key, _) = await _service.CreateApiKeyAsync("k", ApiKeyScope.Admin, canUpload: true, canDownload: true,
             canManageVersions: canManageVersions);
 
-        Assert.That(key.CanManageVersions, Is.EqualTo(canManageVersions));
-        Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, package, Instella.Server.Auth.ApiPermission.ManageVersions),
-            Is.EqualTo(expected));
+        await Assert.That(key.CanManageVersions).IsEqualTo(canManageVersions);
+        await Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, package, Instella.Server.Auth.ApiPermission.ManageVersions)).IsEqualTo(expected);
     }
 
     [Test]
@@ -534,11 +532,11 @@ public class AuthServiceTests
         var other = await _dbFixture.SeedPackageAsync("com.test.other");
         var (key, _) = await _service.CreateApiKeyAsync("k", ApiKeyScope.Package, canUpload: true, canDownload: true, packageId: mine.Id);
 
-        Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, mine, Instella.Server.Auth.ApiPermission.Upload), Is.True);
-        Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, other, Instella.Server.Auth.ApiPermission.Upload), Is.False);
+        await Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, mine, Instella.Server.Auth.ApiPermission.Upload)).IsTrue();
+        await Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, other, Instella.Server.Auth.ApiPermission.Upload)).IsFalse();
 
         key.IsRevoked = true;
-        Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, mine, Instella.Server.Auth.ApiPermission.Download), Is.False);
+        await Assert.That(Instella.Server.Auth.ApiPermissions.Allows(key, mine, Instella.Server.Auth.ApiPermission.Download)).IsFalse();
     }
 
     #endregion

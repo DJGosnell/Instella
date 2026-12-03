@@ -1,18 +1,17 @@
 using System.Security.Cryptography;
 using Instella.Server.Storage;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Storage;
 
-[TestFixture]
 public sealed class LocalStorageProviderTests
 {
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _root = Directory.CreateTempSubdirectory("instella-local-storage-").FullName;
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => Directory.Delete(_root, recursive: true);
 
     [Test]
@@ -25,9 +24,9 @@ public sealed class LocalStorageProviderTests
         var results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ =>
             Task.Run(() => storage.UploadAsync("ab/cd/abcd", new MemoryStream(content)))));
 
-        Assert.That(results.Select(r => r.Error), Is.All.Null);
-        Assert.That(File.ReadAllBytes(Path.Combine(_root, "ab", "cd", "abcd")), Is.EqualTo(content));
-        Assert.That(Directory.EnumerateFiles(_root, "*.tmp", SearchOption.AllDirectories), Is.Empty, "no temp files are left");
+        await Assert.That(results.Select(r => r.Error)).All(error => error is null);
+        await Assert.That(File.ReadAllBytes(Path.Combine(_root, "ab", "cd", "abcd"))).IsEquivalentTo(content, CollectionOrdering.Matching);
+        await Assert.That(Directory.EnumerateFiles(_root, "*.tmp", SearchOption.AllDirectories)).IsEmpty().Because("no temp files are left");
     }
 
     [Test]
@@ -38,7 +37,7 @@ public sealed class LocalStorageProviderTests
 
         var result = await storage.UploadAsync("k", new MemoryStream([2, 3]));
 
-        Assert.That(result.Success, Is.True);
-        Assert.That(File.ReadAllBytes(Path.Combine(_root, "k")), Is.EqualTo(new byte[] { 2, 3 }));
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(File.ReadAllBytes(Path.Combine(_root, "k"))).IsEquivalentTo(new byte[] { 2, 3 }, CollectionOrdering.Matching);
     }
 }

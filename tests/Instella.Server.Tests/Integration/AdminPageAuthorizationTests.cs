@@ -4,7 +4,6 @@ using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -13,15 +12,15 @@ namespace Instella.Server.Tests.Integration;
 /// user, shows only the NotAuthorized content — a redirect to the login page — and never the
 /// page itself.
 /// </summary>
-[TestFixture]
 public sealed class AdminPageAuthorizationTests
 {
-    [TestCase("/")]
-    [TestCase("/packages")]
-    [TestCase("/api-keys")]
-    [TestCase("/links")]
-    [TestCase("/settings")]
-    [TestCase("/docs")]
+    [Test]
+    [Arguments("/")]
+    [Arguments("/packages")]
+    [Arguments("/api-keys")]
+    [Arguments("/links")]
+    [Arguments("/settings")]
+    [Arguments("/docs")]
     public async Task AdminPage_Anonymous_RedirectsToLogin(string page)
     {
         using var db = new DatabaseFixture();
@@ -38,14 +37,14 @@ public sealed class AdminPageAuthorizationTests
 
         var cut = ctx.Render<Routes>();
 
-        cut.WaitForAssertion(() =>
-            Assert.That(navigation.Uri, Does.Contain("/login?returnUrl=")));
-        Assert.That(cut.FindAll("nav.sidebar"), Is.Empty, "no admin chrome is rendered for an anonymous user");
-        Assert.That(cut.FindAll("form[action='/api/auth/login']"), Has.Count.EqualTo(1), "the router landed on the login page");
+        cut.WaitForState(() => navigation.Uri.Contains("/login?returnUrl=", StringComparison.Ordinal));
+        await Assert.That(navigation.Uri).Contains("/login?returnUrl=");
+        await Assert.That(cut.FindAll("nav.sidebar")).IsEmpty().Because("no admin chrome is rendered for an anonymous user");
+        await Assert.That(cut.FindAll("form[action='/api/auth/login']")).Count().IsEqualTo(1).Because("the router landed on the login page");
     }
 
     [Test]
-    public void AdminPage_BeforeSetup_RedirectsToSetup()
+    public async Task AdminPage_BeforeSetup_RedirectsToSetup()
     {
         using var db = new DatabaseFixture();
         using var ctx = new BunitContext();
@@ -62,6 +61,7 @@ public sealed class AdminPageAuthorizationTests
 
         var cut = ctx.Render<Routes>();
 
-        cut.WaitForAssertion(() => Assert.That(navigation.Uri, Does.EndWith("/setup")));
+        cut.WaitForState(() => navigation.Uri.EndsWith("/setup", StringComparison.Ordinal));
+        await Assert.That(navigation.Uri).EndsWith("/setup");
     }
 }

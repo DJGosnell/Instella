@@ -1,6 +1,5 @@
 using Instella.Core.Platform;
 using Instella.Core.Wire;
-using NUnit.Framework;
 
 namespace Instella.Contract.Tests;
 
@@ -9,27 +8,26 @@ namespace Instella.Contract.Tests;
 /// by the server's routing, to the intended action, with the intended parameter values.
 /// This catches template drift without running full flows.
 /// </summary>
-[TestFixture]
 public class RouteContractTests
 {
     private static readonly Uri Server = new("https://updates.example.com/base/");
-    private ContractServer _server = null!;
+    private static ContractServer _server = null!;
 
-    [OneTimeSetUp]
-    public void SetUp()
+    [Before(Class)]
+    public static void SetUp()
     {
         _server = new ContractServer();
         _ = _server.Server; // start the host so the endpoint data source is populated
     }
 
-    [OneTimeTearDown]
-    public void TearDown() => _server.Dispose();
+    [After(Class)]
+    public static void TearDown() => _server.Dispose();
 
     private static readonly Version V1 = new(1, 2, 0);
     private static readonly Version V2 = new(1, 3, 0);
     private static readonly Guid Session = Guid.Parse("7f3c2b1a-0000-4000-8000-000000000001");
 
-    private static IEnumerable<TestCaseData> Cases()
+    public static IEnumerable<Func<(string Method, Uri Uri, string Action, (string Key, string Value)[] Values)>> Cases()
     {
         yield return Case("GET", ApiRoutes.ForCheckUpdate(Server, "com.x.app", V1, TargetPlatform.Windows, Architecture.ARM32, "beta"),
             "CheckUpdate");
@@ -72,55 +70,59 @@ public class RouteContractTests
             nameof(Instella.Server.Api.ApprovalsController.Reject), ("version", "1.3.0"), ("os", "windows"), ("arch", "x86"));
     }
 
-    private static TestCaseData Case(string method, Uri uri, string action, params (string Key, string Value)[] values) =>
-        new TestCaseData(method, uri, action, values).SetName($"{method} {action}");
+    private static Func<(string Method, Uri Uri, string Action, (string Key, string Value)[] Values)> Case(
+        string method, Uri uri, string action, params (string Key, string Value)[] values) =>
+        () => (method, uri, action, values);
 
-    [TestCaseSource(nameof(Cases))]
-    public void ClientUrl_IsMatchedByServerRoute(string method, Uri uri, string action, (string Key, string Value)[] values)
+    [Test]
+    [MethodDataSource(nameof(Cases))]
+    [DisplayName("$method $action")]
+    public async Task ClientUrl_IsMatchedByServerRoute(string method, Uri uri, string action, (string Key, string Value)[] values)
     {
         // Strip the client's base path: the server is hosted at the root, and the
         // builder must have kept the base path intact ahead of the prefix.
-        Assert.That(uri.AbsolutePath, Does.StartWith("/base/" + ApiRoutes.Prefix + "/"));
+        await Assert.That(uri.AbsolutePath).StartsWith("/base/" + ApiRoutes.Prefix + "/");
         var local = new Uri("http://localhost" + uri.AbsolutePath["/base".Length..] + uri.Query);
 
         var match = _server.MatchRoute(method, local);
 
-        Assert.That(match, Is.Not.Null, $"no server route matches {method} {local}");
-        Assert.That(match!.Value.Action, Is.EqualTo(action));
+        await Assert.That(match).IsNotNull().Because($"no server route matches {method} {local}");
+        await Assert.That(match!.Value.Action).IsEqualTo(action);
         foreach (var (key, value) in values)
-            Assert.That(match.Value.Values[key]?.ToString(), Is.EqualTo(value), key);
+            await Assert.That(match.Value.Values[key]?.ToString()).IsEqualTo(value).Because(key);
     }
 
     [Test]
-    public void CheckUpdate_QueryCarriesCanonicalPlatformNames()
+    public async Task CheckUpdate_QueryCarriesCanonicalPlatformNames()
     {
         var uri = ApiRoutes.ForCheckUpdate(Server, "com.x.app", V1, TargetPlatform.MacOS, Architecture.ARM32, "stable");
-        Assert.That(uri.Query, Does.Contain("os=macos").And.Contain("arch=arm32").And.Contain("currentVersion=1.2.0"));
-    }
-
-    [TestCase("arm", Architecture.ARM32)]
-    [TestCase("ARM32", Architecture.ARM32)]
-    [TestCase("aarch64", Architecture.ARM64)]
-    [TestCase("amd64", Architecture.X64)]
-    [TestCase("x86", Architecture.X86)]
-    public void PlatformStrings_AcceptAliases(string name, Architecture expected)
-    {
-        Assert.That(PlatformStrings.TryParseArch(name, out var arch), Is.True);
-        Assert.That(arch, Is.EqualTo(expected));
+        await Assert.That(uri.Query).Contains("os=macos").And.Contains("arch=arm32").And.Contains("currentVersion=1.2.0");
     }
 
     [Test]
-    public void PlatformStrings_RoundTripEveryValue()
+    [Arguments("arm", Architecture.ARM32)]
+    [Arguments("ARM32", Architecture.ARM32)]
+    [Arguments("aarch64", Architecture.ARM64)]
+    [Arguments("amd64", Architecture.X64)]
+    [Arguments("x86", Architecture.X86)]
+    public async Task PlatformStrings_AcceptAliases(string name, Architecture expected)
+    {
+        await Assert.That(PlatformStrings.TryParseArch(name, out var arch)).IsTrue();
+        await Assert.That(arch).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task PlatformStrings_RoundTripEveryValue()
     {
         foreach (var a in Enum.GetValues<Architecture>())
         {
-            Assert.That(PlatformStrings.TryParseArch(PlatformStrings.Arch(a), out var back), Is.True);
-            Assert.That(back, Is.EqualTo(a));
+            await Assert.That(PlatformStrings.TryParseArch(PlatformStrings.Arch(a), out var back)).IsTrue();
+            await Assert.That(back).IsEqualTo(a);
         }
         foreach (var p in Enum.GetValues<TargetPlatform>())
         {
-            Assert.That(PlatformStrings.TryParseOs(PlatformStrings.Os(p), out var back), Is.True);
-            Assert.That(back, Is.EqualTo(p));
+            await Assert.That(PlatformStrings.TryParseOs(PlatformStrings.Os(p), out var back)).IsTrue();
+            await Assert.That(back).IsEqualTo(p);
         }
     }
 }

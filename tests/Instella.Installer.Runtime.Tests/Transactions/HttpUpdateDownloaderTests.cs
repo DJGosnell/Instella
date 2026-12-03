@@ -7,12 +7,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Core.Update;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
 /// <summary>The updater's downloads are bounded and a bad patch archive is fetched once.</summary>
-[TestFixture]
 public class HttpUpdateDownloaderTests
 {
     [Test]
@@ -21,11 +19,11 @@ public class HttpUpdateDownloaderTests
         var handler = new CountingHandler(_ => Archive(("abc.patch", new byte[10])));
         using var downloader = Downloader(handler, expectedPatchSha256: new string('0', 64));
 
-        Assert.ThrowsAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 100, CancellationToken.None));
-        var second = Assert.ThrowsAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 100, CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 100, CancellationToken.None));
+        var second = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 100, CancellationToken.None));
 
-        Assert.That(second!.Message, Does.Contain("patch archive unavailable"));
-        Assert.That(handler.Requests, Is.EqualTo(1), "every later patched file falls back without downloading again");
+        await Assert.That(second!.Message).Contains("patch archive unavailable");
+        await Assert.That(handler.Requests).IsEqualTo(1).Because("every later patched file falls back without downloading again");
     }
 
     [Test]
@@ -35,9 +33,9 @@ public class HttpUpdateDownloaderTests
         using var downloader = Downloader(handler);
         downloader.SetReleaseSize(totalBytes: 1000, fileCount: 1);
 
-        var ex = Assert.ThrowsAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 100, CancellationToken.None));
+        var ex = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 100, CancellationToken.None));
 
-        Assert.That(ex!.Message, Does.Contain("the patch archive is larger than"));
+        await Assert.That(ex!.Message).Contains("the patch archive is larger than");
         await Task.CompletedTask;
     }
 
@@ -47,9 +45,9 @@ public class HttpUpdateDownloaderTests
         var handler = new CountingHandler(_ => Archive(("abc.patch", new byte[5000])));
         using var downloader = Downloader(handler);
 
-        var ex = Assert.ThrowsAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 4000, CancellationToken.None));
+        var ex = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => downloader.OpenPatchEntryAsync("abc", 4000, CancellationToken.None));
 
-        Assert.That(ex!.Message, Does.Contain("more than the 4000 allowed"));
+        await Assert.That(ex!.Message).Contains("more than the 4000 allowed");
         await Task.CompletedTask;
     }
 
@@ -60,9 +58,9 @@ public class HttpUpdateDownloaderTests
         using var downloader = Downloader(handler);
         downloader.SetReleaseSize(totalBytes: 1000, fileCount: 2);
 
-        var ex = Assert.ThrowsAsync<InvalidDataException>(() => downloader.DownloadFullBuildAsync(CancellationToken.None));
+        var ex = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => downloader.DownloadFullBuildAsync(CancellationToken.None));
 
-        Assert.That(ex!.Message, Does.Contain("the full build is larger than"));
+        await Assert.That(ex!.Message).Contains("the full build is larger than");
         await Task.CompletedTask;
     }
 

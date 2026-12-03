@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using Instella.Core.Wire;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
 
 namespace Instella.Contract.Tests;
 
@@ -13,7 +12,6 @@ namespace Instella.Contract.Tests;
 /// Parallel upload sessions over an overlapping content set must leave every
 /// stored file's reference count equal to the number of build files that reference it.
 /// </summary>
-[TestFixture]
 public sealed class UploadConcurrencyTests
 {
     private const string PackageId = "com.instella.concurrency";
@@ -32,7 +30,7 @@ public sealed class UploadConcurrencyTests
 
             using var start = await client.PostAsJsonAsync($"{ApiRoutes.Prefix}/{ApiRoutes.UploadStart}",
                 new StartUploadRequest { PackageId = PackageId, Version = $"1.0.{i}", Os = "windows", Arch = "x64" });
-            Assert.That(start.StatusCode, Is.EqualTo(HttpStatusCode.OK), await start.Content.ReadAsStringAsync());
+            await Assert.That(start.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await start.Content.ReadAsStringAsync());
             var session = (await start.Content.ReadFromJsonAsync<StartUploadResponse>())!.SessionId;
 
             // Five files per session drawn from the shared pool (sessions overlap heavily).
@@ -42,11 +40,11 @@ public sealed class UploadConcurrencyTests
                 var sha = Convert.ToHexStringLower(SHA256.HashData(content));
                 using var file = await client.PostAsync($"{ApiRoutes.Prefix}/upload/{session}/file?path=f{f}.bin&sha256={sha}",
                     new ByteArrayContent(content));
-                Assert.That(file.StatusCode, Is.EqualTo(HttpStatusCode.OK), await file.Content.ReadAsStringAsync());
+                await Assert.That(file.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await file.Content.ReadAsStringAsync());
             }
 
             using var complete = await client.PostAsJsonAsync($"{ApiRoutes.Prefix}/upload/{session}/complete", new { });
-            Assert.That(complete.StatusCode, Is.EqualTo(HttpStatusCode.OK), await complete.Content.ReadAsStringAsync());
+            await Assert.That(complete.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await complete.Content.ReadAsStringAsync());
         });
         await Task.WhenAll(sessions);
 
@@ -57,9 +55,8 @@ public sealed class UploadConcurrencyTests
             return stored.Select(s => (s.ContentHash, s.ReferenceCount, Actual: referenced.FirstOrDefault(r => r.Key == s.ContentHash)?.Count ?? 0)).ToList();
         });
 
-        Assert.That(counts, Has.Count.EqualTo(pool.Length), "each content is stored once");
-        Assert.That(counts.Where(c => c.ReferenceCount != c.Actual), Is.Empty,
-            "ReferenceCount == COUNT(BuildFile) for every hash");
-        Assert.That(counts.Sum(c => c.ReferenceCount), Is.EqualTo(20 * 5));
+        await Assert.That(counts).Count().IsEqualTo(pool.Length).Because("each content is stored once");
+        await Assert.That(counts.Where(c => c.ReferenceCount != c.Actual)).IsEmpty().Because("ReferenceCount == COUNT(BuildFile) for every hash");
+        await Assert.That(counts.Sum(c => c.ReferenceCount)).IsEqualTo(20 * 5);
     }
 }

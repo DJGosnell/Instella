@@ -13,9 +13,9 @@ using Instella.Installer.Runtime.Core.Update;
 using Instella.Installer.Runtime.Runners;
 using Instella.Sdk.Internal;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
 using Instella.Core.Installation;
 using Instella.Core.Update;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Contract.Tests;
 
@@ -25,7 +25,6 @@ namespace Instella.Contract.Tests;
 /// release) → release endpoint → patch manifest + archive → full build → single file →
 /// verified lite-installer download → list → delete.
 /// </summary>
-[TestFixture]
 public class LifecycleContractTests
 {
     private const string PackageId = "com.instella.contract";
@@ -37,14 +36,14 @@ public class LifecycleContractTests
     private static readonly TargetPlatform Os = PlatformDetector.Current;
     private static readonly Architecture Arch = ArchitectureExtensions.Current;
 
-    private ContractServer _server = null!;
-    private string _apiKey = null!;
-    private string _work = null!;
-    private ECDsa _signingKey = null!;
-    private PublisherKey _publicKey = null!;
+    private static ContractServer _server = null!;
+    private static string _apiKey = null!;
+    private static string _work = null!;
+    private static ECDsa _signingKey = null!;
+    private static PublisherKey _publicKey = null!;
 
-    [OneTimeSetUp]
-    public async Task SetUp()
+    [Before(Class)]
+    public static async Task SetUp()
     {
         _server = new ContractServer();
         _apiKey = await _server.SeedPackageAndKeyAsync(PackageId);
@@ -53,8 +52,8 @@ public class LifecycleContractTests
         _publicKey = ReleaseKeys.PublicKeyOf(_signingKey);
     }
 
-    [OneTimeTearDown]
-    public void TearDown()
+    [After(Class)]
+    public static void TearDown()
     {
         _signingKey.Dispose();
         _server.Dispose();
@@ -93,25 +92,25 @@ public class LifecycleContractTests
         foreach (var (version, dir) in new[] { (V1, dirV1), (V2, dirV2) })
         {
             var result = await UploadAsync(version, dir, _signingKey);
-            Assert.That(result.Success, Is.True, result.Error);
+            await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
         }
 
         // --- Wait for the background patch job --------------------------------------------
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (await _server.QueryAsync(db => db.BuildPatches.CountAsync()) == 0)
         {
-            Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "patch job did not complete within 60 s");
+            await Assert.That(DateTime.UtcNow).IsLessThan(deadline).Because("patch job did not complete within 60 s");
             await Task.Delay(250);
         }
 
         // --- SDK check-update embeds the signed release of the target version -------------
         var sdk = new HttpUpdateClient(_server.CreateClient());
         var check = await sdk.CheckAsync(SdkInfo(V1), "stable", CancellationToken.None);
-        Assert.That(check.Error, Is.Null);
-        Assert.That(check.UpdateAvailable, Is.True);
-        Assert.That(check.Update!.Version, Is.EqualTo(V2));
-        Assert.That(check.Update.PatchAvailable, Is.True);
-        Assert.That(check.Update.PatchSha256, Has.Length.EqualTo(64));
+        await Assert.That(check.Error).IsNull();
+        await Assert.That(check.UpdateAvailable).IsTrue();
+        await Assert.That(check.Update!.Version).IsEqualTo(V2);
+        await Assert.That(check.Update.PatchAvailable).IsTrue();
+        await Assert.That(check.Update.PatchSha256?.Length).IsEqualTo(64);
 
         using (var http = _server.CreateClient())
         {
@@ -119,22 +118,22 @@ public class LifecycleContractTests
                 ApiRoutes.ForCheckUpdate(new Uri(_server.BaseUrl), PackageId, V1, Os, Arch, "stable"),
                 WireJsonContext.Default.CheckUpdateResponse);
             var embedded = ReleaseVerifier.Verify(raw!.Release!, Policy(newerThan: V1));
-            Assert.That(embedded.Version, Is.EqualTo(V2));
-            Assert.That(embedded.Files.Select(f => f.Path), Is.EquivalentTo(new[] { "App.exe", "lib/Shared.dll", "new notes.txt" }));
+            await Assert.That(embedded.Version).IsEqualTo(V2);
+            await Assert.That(embedded.Files.Select(f => f.Path)).IsEquivalentTo(new[] { "App.exe", "lib/Shared.dll", "new notes.txt" }, CollectionOrdering.Any);
 
             // Replay protection: the same signed release is refused as an "update" to itself.
-            Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(raw.Release!, Policy(newerThan: V2)));
+            await Assert.That(() => ReleaseVerifier.Verify(raw.Release!, Policy(newerThan: V2))).ThrowsExactly<UpdateTrustException>();
 
             // The release endpoint relays the exact signed bytes.
             var fromEndpoint = await http.GetFromJsonAsync(
                 ApiRoutes.ForRelease(new Uri(_server.BaseUrl), PackageId, V2, Os, Arch),
                 WireJsonContext.Default.SignedRelease);
-            Assert.That(fromEndpoint, Is.EqualTo(raw.Release));
+            await Assert.That(fromEndpoint).IsEqualTo(raw.Release);
         }
 
         var upToDate = await sdk.CheckAsync(SdkInfo(V2), "stable", CancellationToken.None);
-        Assert.That(upToDate.UpdateAvailable, Is.False);
-        Assert.That(upToDate.Error, Is.Null);
+        await Assert.That(upToDate.UpdateAvailable).IsFalse();
+        await Assert.That(upToDate.Error).IsNull();
 
         // --- Updater: patch manifest, patch archive entries, single files, full build -----
         using (var downloader = new HttpUpdateDownloader(
@@ -142,30 +141,29 @@ public class LifecycleContractTests
                    Os, Arch))
         {
             var manifest = (await downloader.DownloadPatchManifestAsync(CancellationToken.None))!;
-            Assert.That(manifest.FromVersion, Is.EqualTo(V1));
-            Assert.That(manifest.ToVersion, Is.EqualTo(V2));
-            Assert.That(manifest.PatchedFiles.Select(f => f.RelativePath), Is.EquivalentTo(new[] { "App.exe" }));
-            Assert.That(manifest.NewFiles.Select(f => f.RelativePath), Is.EquivalentTo(new[] { "new notes.txt" }));
-            Assert.That(manifest.DeletedFiles, Is.EquivalentTo(new[] { "old notes.txt" }));
+            await Assert.That(manifest.FromVersion).IsEqualTo(V1);
+            await Assert.That(manifest.ToVersion).IsEqualTo(V2);
+            await Assert.That(manifest.PatchedFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "App.exe" }, CollectionOrdering.Any);
+            await Assert.That(manifest.NewFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "new notes.txt" }, CollectionOrdering.Any);
+            await Assert.That(manifest.DeletedFiles).IsEquivalentTo(new[] { "old notes.txt" }, CollectionOrdering.Any);
 
             await using (var patch = await downloader.OpenPatchEntryAsync(manifest.PatchedFiles[0].PatchSha256, long.MaxValue, CancellationToken.None))
             {
                 using var output = new MemoryStream();
                 await BsDiffEngine.Instance.ApplyPatchAsync(new MemoryStream(exeV1), patch, output);
-                Assert.That(output.ToArray(), Is.EqualTo(exeV2), "patch from the archive must reproduce v2");
+                await Assert.That(output.ToArray()).IsEquivalentTo(exeV2, CollectionOrdering.Matching).Because("patch from the archive must reproduce v2");
             }
 
             await using (var file = await downloader.DownloadFileAsync("new notes.txt", CancellationToken.None))
-                Assert.That(ReadAll(file), Is.EqualTo("added in v2"u8.ToArray()));
+                await Assert.That(ReadAll(file)).IsEquivalentTo("added in v2"u8.ToArray(), CollectionOrdering.Matching);
 
             await using (var file = await downloader.DownloadFileAsync("lib/Shared.dll", CancellationToken.None))
-                Assert.That(ReadAll(file), Is.EqualTo(sharedDll));
+                await Assert.That(ReadAll(file)).IsEquivalentTo(sharedDll, CollectionOrdering.Matching);
 
             await using (var full = await downloader.DownloadFullBuildAsync(CancellationToken.None))
             {
                 using var zip = new ZipArchive(new MemoryStream(ReadAll(full)), ZipArchiveMode.Read);
-                Assert.That(zip.Entries.Select(e => e.FullName),
-                    Is.EquivalentTo(new[] { "App.exe", "lib/Shared.dll", "new notes.txt" }));
+                await Assert.That(zip.Entries.Select(e => e.FullName)).IsEquivalentTo(new[] { "App.exe", "lib/Shared.dll", "new notes.txt" }, CollectionOrdering.Any);
             }
         }
 
@@ -181,35 +179,34 @@ public class LifecycleContractTests
                 FromVersion = V1, ToVersion = V2, UsePatch = true, Restart = false, GracefulTimeout = TimeSpan.Zero,
             }, downloader, new NoOpPlatformServices(Os), RealFileSystem.Instance, BsDiffEngine.Instance);
             var updated = await engine.RunAsync(CancellationToken.None);
-            Assert.That(updated.Success, Is.True, updated.Error);
+            await Assert.That(updated.Success).IsTrue().Because(updated.Error ?? string.Empty);
         }
-        Assert.That(File.ReadAllBytes(Path.Combine(appDir, "App.exe")), Is.EqualTo(exeV2));
-        Assert.That(File.Exists(Path.Combine(appDir, "old notes.txt")), Is.False);
-        Assert.That(File.ReadAllText(Path.Combine(appDir, "new notes.txt")), Is.EqualTo("added in v2"));
-        Assert.That(Directory.Exists(Path.Combine(appDir, ".instella", "txn"))
-                    && Directory.EnumerateFileSystemEntries(Path.Combine(appDir, ".instella", "txn")).Any(), Is.False);
+        await Assert.That(File.ReadAllBytes(Path.Combine(appDir, "App.exe"))).IsEquivalentTo(exeV2, CollectionOrdering.Matching);
+        await Assert.That(File.Exists(Path.Combine(appDir, "old notes.txt"))).IsFalse();
+        await Assert.That(File.ReadAllText(Path.Combine(appDir, "new notes.txt"))).IsEqualTo("added in v2");
+        await Assert.That(Directory.Exists(Path.Combine(appDir, ".instella", "txn"))
+                    && Directory.EnumerateFileSystemEntries(Path.Combine(appDir, ".instella", "txn")).Any()).IsFalse();
         var installedAfter = await new InstallManifestWriter(RealFileSystem.Instance).ReadAsync(appDir, CancellationToken.None);
-        Assert.That(installedAfter!.Version, Is.EqualTo(V2));
+        await Assert.That(installedAfter!.Version).IsEqualTo(V2);
 
         // --- Lite installer: signed release pinned to V2, every file verified -------------
         await using (var lite = await ServerPayloadDownloader.DownloadAsync(
                          LiteConfig(), Path.Combine(_work, "lite.zip"), new NullLogger(), _server.CreateClient(), CancellationToken.None))
         {
-            Assert.That(lite.Length, Is.GreaterThan(0));
+            await Assert.That(lite.Length).IsGreaterThan(0);
         }
 
         // --- CLI list ---------------------------------------------------------------------
         using (var api = new ApiClient(_server.CreateClient(), _server.BaseUrl, _apiKey))
         {
             var packages = await api.ListPackagesAsync();
-            Assert.That(packages.IsSuccess, Is.True, packages.Error);
-            Assert.That(packages.Data!.Single(p => p.PackageId == PackageId).VersionCount, Is.EqualTo(2));
+            await Assert.That(packages.IsSuccess).IsTrue().Because(packages.Error ?? string.Empty);
+            await Assert.That(packages.Data!.Single(p => p.PackageId == PackageId).VersionCount).IsEqualTo(2);
 
             var versions = await api.ListVersionsAsync(PackageId);
-            Assert.That(versions.IsSuccess, Is.True, versions.Error);
-            Assert.That(versions.Data!.Select(v => v.VersionString), Is.EquivalentTo(new[] { "1.0.0", "1.1.0" }));
-            Assert.That(versions.Data!.SelectMany(v => v.Builds).Select(b => (b.Os, b.Arch)).Distinct(),
-                Is.EquivalentTo(new[] { (PlatformStrings.Os(Os), PlatformStrings.Arch(Arch)) }));
+            await Assert.That(versions.IsSuccess).IsTrue().Because(versions.Error ?? string.Empty);
+            await Assert.That(versions.Data!.Select(v => v.VersionString)).IsEquivalentTo(new[] { "1.0.0", "1.1.0" }, CollectionOrdering.Any);
+            await Assert.That(versions.Data!.SelectMany(v => v.Builds).Select(b => (b.Os, b.Arch)).Distinct()).IsEquivalentTo(new[] { (PlatformStrings.Os(Os), PlatformStrings.Arch(Arch)) }, CollectionOrdering.Any);
         }
 
         // --- Tamper: a modified blob on the server is caught by the lite installer --------
@@ -219,12 +216,14 @@ public class LifecycleContractTests
         tampered[0] ^= 0xFF;
         File.WriteAllBytes(blob, tampered);
 
-        var ex = Assert.ThrowsAsync<UpdateTrustException>(() => ServerPayloadDownloader.DownloadAsync(
+        var ex = await Assert.ThrowsExactlyAsync<UpdateTrustException>(() => ServerPayloadDownloader.DownloadAsync(
             LiteConfig(), Path.Combine(_work, "lite-tampered.zip"), new NullLogger(), _server.CreateClient(), CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("lib/Shared.dll"));
+        await Assert.That(ex!.Message).Contains("lib/Shared.dll");
     }
 
+    // Adds a 9.0.0 version to the package the walk lists: it runs after the walk.
     [Test]
+    [DependsOn(nameof(FullProtocolWalk), ProceedOnFailure = true)]
     public async Task SignedUpload_StoresTheSignedReleaseOnTheBuild()
     {
         var dir = WriteTree("other-platform", new() { ["a.txt"] = "a"u8.ToArray() });
@@ -240,11 +239,11 @@ public class LifecycleContractTests
             Architecture = Architecture.ARM64,
             SigningKey = _signingKey,
         });
-        Assert.That(result.Success, Is.True, "a consistent signed upload succeeds: " + result.Error);
+        await Assert.That(result.Success).IsTrue().Because("a consistent signed upload succeeds: " + result.Error ?? string.Empty);
 
         var build = await _server.QueryAsync(db => db.VersionBuilds.SingleAsync(b => b.Version.VersionString == "9.0.0"));
-        Assert.That(build.ReleaseKeyId, Is.EqualTo(_publicKey.KeyId));
-        Assert.That(build.ReleaseManifestBytes, Is.Not.Null);
+        await Assert.That(build.ReleaseKeyId).IsEqualTo(_publicKey.KeyId);
+        await Assert.That(build.ReleaseManifestBytes).IsNotNull();
     }
 
     [Test]
@@ -270,7 +269,7 @@ public class LifecycleContractTests
                 PackageId = strictPackage, Version = V1, SourceDirectory = dir, Channel = "stable",
                 Platform = TargetPlatform.Windows, Architecture = Architecture.X64, SigningKey = signingKey,
             });
-            Assert.That(result.Success, Is.False, signingKey is null ? "unsigned" : "foreign key");
+            await Assert.That(result.Success).IsFalse().Because(signingKey is null ? "unsigned" : "foreign key");
         }
 
         using (var client = new UploadClient(_server.CreateClient(), _server.BaseUrl, key))
@@ -280,7 +279,7 @@ public class LifecycleContractTests
                 PackageId = strictPackage, Version = V1, SourceDirectory = dir, Channel = "stable",
                 Platform = TargetPlatform.Windows, Architecture = Architecture.X64, SigningKey = _signingKey,
             });
-            Assert.That(ok.Success, Is.True, ok.Error);
+            await Assert.That(ok.Success).IsTrue().Because(ok.Error ?? string.Empty);
         }
     }
 
@@ -291,8 +290,8 @@ public class LifecycleContractTests
         // and an unknown version is a 404 with an ApiError body, not a routing miss.
         using var api = new ApiClient(_server.CreateClient(), _server.BaseUrl, _apiKey);
         var result = await api.DeleteVersionAsync(PackageId, "9.9.9");
-        Assert.That(result.IsSuccess, Is.False);
-        Assert.That(result.Error, Is.EqualTo("Version not found"));
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("Version not found");
     }
 
     /// <summary>What the SDK reads from an installed manifest, as the check client sees it.</summary>

@@ -19,13 +19,13 @@ CONFIGURATION="${CONFIGURATION:-Release}"
 EXPECTED_PACKAGES="${EXPECTED_PACKAGES:-6}"
 EXPECTED_SYMBOL_PACKAGES="${EXPECTED_SYMBOL_PACKAGES:-4}"
 
-# Deliberately NOT defaulted to the Windows numbers (660/1). The suite is
-# platform-conditional in both directions -- roughly 38 tests sit behind
-# [Platform("Win")] and 6 behind [Platform("Linux")]/[Platform("MacOsX")], and NUnit
-# drops platform-excluded tests from the VSTest summary entirely -- so no single
-# total is correct everywhere. Unset, stage 2 asserts what is true on every
-# platform: nothing failed and tests actually ran. Set EXPECTED_PASSED (and
-# optionally EXPECTED_SKIPPED) to pin exact counts for one known machine.
+# Deliberately NOT defaulted to fixed numbers. The suite is platform-conditional in
+# both directions -- tests behind TUnit's [RunOn]/[ExcludeOn] (Windows-only, or
+# Linux/macOS-only) are reported as skipped on the other platforms -- so the
+# passed and skipped counts differ per platform. Unset, stage 2 asserts what is
+# true on every platform: nothing failed and tests actually ran. Set
+# EXPECTED_PASSED (and optionally EXPECTED_SKIPPED) to pin exact counts for one
+# known machine.
 EXPECTED_PASSED="${EXPECTED_PASSED:-}"
 EXPECTED_SKIPPED="${EXPECTED_SKIPPED:-}"
 
@@ -100,22 +100,43 @@ fi
 
 # ----------------------------------------------------------------------
 # Stage 2 - Test
+#
+# TUnit on Microsoft.Testing.Platform (global.json): dotnet test takes --solution,
+# --treenode-filter instead of --filter, and rejects -nodeReuse:false, so node
+# reuse is turned off through MSBUILDDISABLENODEREUSE. The E2E, Docker and
+# Signing categories are excluded as in verify.ps1. Each test assembly's HTML
+# report goes to TestResults/ at the repository root.
 # ----------------------------------------------------------------------
 write_stage 'Stage 2: test'
 test_log="$temp_root/test.log"
 test_exit=0
-dotnet test "$solution" -c "$CONFIGURATION" --no-build 2>&1 | tee "$test_log" || test_exit=$?
+MSBUILDDISABLENODEREUSE=1 dotnet test --solution "$solution" -c "$CONFIGURATION" --no-build \
+    --treenode-filter '/*/*/*/*[(Category!=E2E)&(Category!=Docker)&(Category!=Signing)]' \
+    --results-directory "$repo_root/TestResults" \
+    --output Detailed --show-test-results failed,skipped --show-stdout Failed --show-stderr Failed \
+    --show-slowest-tests 20 2>&1 | tee "$test_log" || test_exit=$?
 
-# Sum the per-assembly summary lines rather than trusting a single total.
-read -r t_failed t_passed t_skipped t_assemblies <<<"$(
-    grep -oE 'Failed:[[:space:]]+[0-9]+,[[:space:]]+Passed:[[:space:]]+[0-9]+,[[:space:]]+Skipped:[[:space:]]+[0-9]+' "$test_log" |
-        grep -oE '[0-9]+' |
-        awk 'NR%3==1{f+=$1} NR%3==2{p+=$1} NR%3==0{s+=$1; n+=1} END{printf "%d %d %d %d", f, p, s, n}'
+# One run summary for the whole invocation:
+#   total: N / failed: N / succeeded: N / skipped: N (one per line).
+# Colour codes are stripped first; the last summary wins.
+t_summary=0
+t_total=0 t_failed=0 t_passed=0 t_skipped=0
+summary_line="$(
+    sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$test_log" | tr -d '\r' |
+        awk '/^[[:space:]]*total:[[:space:]]*[0-9]+/{t=$2; f=""; p=""; s=""; next}
+             /^[[:space:]]*failed:[[:space:]]*[0-9]+/{f=$2; next}
+             /^[[:space:]]*succeeded:[[:space:]]*[0-9]+/{p=$2; next}
+             /^[[:space:]]*skipped:[[:space:]]*[0-9]+/{s=$2; if (t != "" && f != "" && p != "") last=t" "f" "p" "s; next}
+             END{print last}'
 )"
+if [ -n "$summary_line" ]; then
+    read -r t_total t_failed t_passed t_skipped <<<"$summary_line"
+    t_summary=1
+fi
 
-counts="$t_passed passed, $t_failed failed, $t_skipped skipped across $t_assemblies assemblies"
-if [ "$t_assemblies" -eq 0 ]; then
-    add_result 'Test' 'FAIL' 'could not parse any test summary - did any tests run?'
+counts="$t_passed passed, $t_failed failed, $t_skipped skipped of $t_total"
+if [ "$t_summary" -eq 0 ]; then
+    add_result 'Test' 'FAIL' 'could not parse the test run summary - did any tests run?'
 elif [ "$test_exit" -ne 0 ] || [ "$t_failed" -gt 0 ]; then
     add_result 'Test' 'FAIL' "$counts"
 elif [ "$t_passed" -eq 0 ]; then

@@ -13,7 +13,7 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Core.Elevation;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
@@ -22,15 +22,14 @@ namespace Instella.Installer.Runtime.Tests.Runners;
 /// Installing to the default folder instead would make a second copy that takes over the
 /// Installed Apps entry and the shortcuts (and, machine vs user, leaves two Run entries).
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Statics")]
 public sealed class ReinstallTargetingTests
 {
     private const string AppId = "com.example.target";
     private InMemoryFileSystem _fs = null!;
     private FakePlatformServices _platform = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -39,8 +38,9 @@ public sealed class ReinstallTargetingTests
 
     // ---- the probe ----
 
-    [TestCase(RegistryHive.CurrentUser, true, "HKCU")]
-    [TestCase(RegistryHive.LocalMachine, false, "HKLM")]
+    [Test]
+    [Arguments(RegistryHive.CurrentUser, true, "HKCU")]
+    [Arguments(RegistryHive.LocalMachine, false, "HKLM")]
     public async Task Probe_FindsTheInstallationTheEntryPointsAt_WithItsScope(RegistryHive hive, bool perUser, string source)
     {
         var dir = Path.Combine(Path.GetTempPath(), "instella-target", Guid.NewGuid().ToString("N"));
@@ -49,9 +49,9 @@ public sealed class ReinstallTargetingTests
 
         var found = await InstalledVersionProbe.FindInstallationsAsync(Config(ElevationMode.UserChoice), _platform, _fs, CancellationToken.None);
 
-        Assert.That(found.Single().Path, Is.EqualTo(dir), "normalised");
-        Assert.That(found.Single().Scope, Is.EqualTo(perUser ? InstallationScope.PerUser : InstallationScope.SystemWide));
-        Assert.That(found.Single().Source, Is.EqualTo(source));
+        await Assert.That(found.Single().Path).IsEqualTo(dir).Because("normalised");
+        await Assert.That(found.Single().Scope).IsEqualTo(perUser ? InstallationScope.PerUser : InstallationScope.SystemWide);
+        await Assert.That(found.Single().Source).IsEqualTo(source);
     }
 
     [Test]
@@ -68,10 +68,10 @@ public sealed class ReinstallTargetingTests
 
         var found = await InstalledVersionProbe.FindInstallationsAsync(config, _platform, _fs, CancellationToken.None);
 
-        Assert.That(found.Select(f => (f.Path, f.Scope)), Is.EqualTo(new[]
+        await Assert.That(found.Select(f => (f.Path, f.Scope))).IsEquivalentTo(new[]
         {
             (user, InstallationScope.PerUser), (machine, InstallationScope.SystemWide),
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -80,7 +80,7 @@ public sealed class ReinstallTargetingTests
         var config = Config(ElevationMode.UserChoice);
         await Manifest(InstallPaths.Default(config, _platform, InstallationScope.PerUser), new Version(1, 0, 0), perUser: true, appId: "com.other");
 
-        Assert.That(await InstalledVersionProbe.FindInstallationsAsync(config, _platform, _fs, CancellationToken.None), Is.Empty);
+        await Assert.That(await InstalledVersionProbe.FindInstallationsAsync(config, _platform, _fs, CancellationToken.None)).IsEmpty();
     }
 
     // ---- silent runs ----
@@ -88,42 +88,41 @@ public sealed class ReinstallTargetingTests
     [Test]
     public async Task SilentReinstall_WithoutPath_UpgradesTheMachineInstallInPlace()
     {
-        Assert.That(await Install(new Version(1, 0, 0), ElevationMode.SystemWide, "--silent"), Is.Zero);
+        await Assert.That(await Install(new Version(1, 0, 0), ElevationMode.SystemWide, "--silent")).IsEqualTo(0);
         var machine = InstallPaths.Default(Config(ElevationMode.SystemWide), _platform, InstallationScope.SystemWide);
 
         // A UserChoice installer run silently defaults to "user": it must find the machine install instead.
-        Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent"), Is.Zero);
+        await Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent")).IsEqualTo(0);
 
         var manifest = (await new InstallManifestWriter(_fs).ReadAsync(machine, CancellationToken.None))!;
-        Assert.That(manifest.Version, Is.EqualTo(new Version(2, 0, 0)));
-        Assert.That(manifest.InstalledPerUser, Is.False);
+        await Assert.That(manifest.Version).IsEqualTo(new Version(2, 0, 0));
+        await Assert.That(manifest.InstalledPerUser).IsFalse();
         var user = InstallPaths.Default(Config(ElevationMode.UserChoice), _platform, InstallationScope.PerUser);
-        Assert.That(_fs.Exists(Path.Combine(user, InstellaOwnedPaths.InstalledManifest)), Is.False, "no second copy");
+        await Assert.That(_fs.Exists(Path.Combine(user, InstellaOwnedPaths.InstalledManifest))).IsFalse().Because("no second copy");
     }
 
     [Test]
     public async Task SilentReinstall_InstalledTwice_Exits40_UnlessScopeChooses()
     {
-        Assert.That(await Install(new Version(1, 0, 0), ElevationMode.PerUser, "--silent"), Is.Zero);
+        await Assert.That(await Install(new Version(1, 0, 0), ElevationMode.PerUser, "--silent")).IsEqualTo(0);
         // A second copy can only be made on purpose: an explicit --path.
         var machinePath = InstallPaths.Default(Config(ElevationMode.SystemWide), _platform, InstallationScope.SystemWide);
-        Assert.That(await Install(new Version(1, 0, 0), ElevationMode.SystemWide, "--silent", "--path", machinePath), Is.Zero);
+        await Assert.That(await Install(new Version(1, 0, 0), ElevationMode.SystemWide, "--silent", "--path", machinePath)).IsEqualTo(0);
 
-        Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent"), Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
-        Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent", "--scope", "machine"), Is.Zero);
+        await Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent")).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent", "--scope", "machine")).IsEqualTo(0);
 
         var machine = InstallPaths.Default(Config(ElevationMode.UserChoice), _platform, InstallationScope.SystemWide);
-        Assert.That((await new InstallManifestWriter(_fs).ReadAsync(machine, CancellationToken.None))!.Version, Is.EqualTo(new Version(2, 0, 0)));
+        await Assert.That((await new InstallManifestWriter(_fs).ReadAsync(machine, CancellationToken.None))!.Version).IsEqualTo(new Version(2, 0, 0));
     }
 
     [Test]
     public async Task PathOfAMachineInstall_WithScopeUser_Exits40()
     {
-        Assert.That(await Install(new Version(1, 0, 0), ElevationMode.SystemWide, "--silent"), Is.Zero);
+        await Assert.That(await Install(new Version(1, 0, 0), ElevationMode.SystemWide, "--silent")).IsEqualTo(0);
         var machine = InstallPaths.Default(Config(ElevationMode.SystemWide), _platform, InstallationScope.SystemWide);
 
-        Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent", "--path", machine, "--scope", "user"),
-            Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(await Install(new Version(2, 0, 0), ElevationMode.UserChoice, "--silent", "--path", machine, "--scope", "user")).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     // ---- interactive runs ----
@@ -139,11 +138,11 @@ public sealed class ReinstallTargetingTests
 
         var (targeted, error) = await ExistingInstallTargeting.ApplyAsync(config, dispatch, _platform, _fs, CancellationToken.None);
         var (_, exit) = await ElevationGate.ResolveInstallScopeAsync(config, ["--install"], targeted, elevation,
-            (_, _) => throw new AssertionException("no scope page for an existing installation"), new NullLog(), CancellationToken.None);
+            (_, _) => throw new TUnit.Assertions.Exceptions.AssertionException("no scope page for an existing installation"), new NullLog(), CancellationToken.None);
 
-        Assert.That(error, Is.Null);
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(elevation.Relaunches.Single(), Is.EqualTo(new[] { "--install", "--scope", "machine", "--path", machine, "--elevated-child" }));
+        await Assert.That(error).IsNull();
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(elevation.Relaunches.Single()).IsEquivalentTo(new[] { "--install", "--scope", "machine", "--path", machine, "--elevated-child" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -160,10 +159,10 @@ public sealed class ReinstallTargetingTests
         var (resolved, exit) = await ElevationGate.ResolveInstallScopeAsync(config, ["--install"], targeted, new RecordingElevation(false),
             (_, n) => { notice = n; return "user"; }, new NullLog(), CancellationToken.None);
 
-        Assert.That(exit, Is.Null);
-        Assert.That(notice, Does.Contain("installed more than once").And.Contain(user));
-        Assert.That(resolved!.Value.InstallPath, Is.EqualTo(user));
-        Assert.That(resolved.Value.Existing!.Scope, Is.EqualTo(InstallationScope.PerUser));
+        await Assert.That(exit).IsNull();
+        await Assert.That(notice).Contains("installed more than once").And.Contains(user);
+        await Assert.That(resolved!.Value.InstallPath).IsEqualTo(user);
+        await Assert.That(resolved.Value.Existing!.Scope).IsEqualTo(InstallationScope.PerUser);
     }
 
     // ---- helpers ----

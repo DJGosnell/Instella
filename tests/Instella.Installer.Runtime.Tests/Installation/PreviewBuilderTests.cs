@@ -1,6 +1,5 @@
 using System;
 using Instella.Installer.Runtime.Builders;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -9,7 +8,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// builder. The flag lives on <see cref="FrozenConfig.PreviewEnabled"/>, is
 /// off by default, and idempotent on repeated calls.
 /// </summary>
-[TestFixture]
 public sealed class PreviewBuilderTests
 {
     private static InstallerBuilder MinimalBuilder()
@@ -20,30 +18,30 @@ public sealed class PreviewBuilderTests
     }
 
     [Test]
-    public void EnablePreview_flipsFrozenFlag()
+    public async Task EnablePreview_flipsFrozenFlag()
     {
         var impl = MinimalBuilder();
         var installer = impl.EnablePreview().Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PreviewEnabled, Is.True);
+        await Assert.That(config.PreviewEnabled).IsTrue();
     }
 
     [Test]
-    public void EnablePreview_default_isFalse()
+    public async Task EnablePreview_default_isFalse()
     {
         var impl = MinimalBuilder();
         var installer = impl.Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PreviewEnabled, Is.False);
+        await Assert.That(config.PreviewEnabled).IsFalse();
     }
 
     [Test]
-    public void EnablePreview_calledTwice_isIdempotent()
+    public async Task EnablePreview_calledTwice_isIdempotent()
     {
         var impl = MinimalBuilder();
         var installer = impl.EnablePreview().EnablePreview().Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PreviewEnabled, Is.True);
+        await Assert.That(config.PreviewEnabled).IsTrue();
     }
 }
 

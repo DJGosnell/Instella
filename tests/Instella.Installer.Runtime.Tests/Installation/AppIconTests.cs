@@ -15,7 +15,6 @@ using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -25,7 +24,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// QuickNotes sample: <c>../SampleApp/Assets/icon.ico</c> failed every install with an
 /// UnsafePathException in create-shortcuts).
 /// </summary>
-[TestFixture]
 public class AppIconTests
 {
     private const string BuildRelativeIcon = "../SampleApp/Assets/icon.ico";
@@ -35,14 +33,12 @@ public class AppIconTests
     {
         var (result, platform, root) = await InstallAsync(embedIcon: true);
 
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
         var embedded = Path.Combine(root, ".instella", "app.ico");
-        Assert.That(platform.Shortcuts.Select(s => s.IconPath), Is.All.EqualTo(embedded).And.Not.Empty);
-        Assert.That(platform.FileAssociations.Single(a => a.Extension == ".qnote").IconPath, Is.EqualTo(embedded),
-            "an association that reuses the app icon's source gets the embedded icon");
-        Assert.That(platform.FileAssociations.Single(a => a.Extension == ".qn").IconPath, Is.EqualTo(embedded),
-            "an association without an icon falls back to the app icon");
-        Assert.That(platform.UninstallEntries.Single().DisplayIcon, Is.EqualTo(embedded));
+        await Assert.That(platform.Shortcuts.Select(s => s.IconPath)).All(x => Equals(x, embedded)).And.IsNotEmpty();
+        await Assert.That(platform.FileAssociations.Single(a => a.Extension == ".qnote").IconPath).IsEqualTo(embedded).Because("an association that reuses the app icon's source gets the embedded icon");
+        await Assert.That(platform.FileAssociations.Single(a => a.Extension == ".qn").IconPath).IsEqualTo(embedded).Because("an association without an icon falls back to the app icon");
+        await Assert.That(platform.UninstallEntries.Single().DisplayIcon).IsEqualTo(embedded);
     }
 
     [Test]
@@ -51,9 +47,9 @@ public class AppIconTests
         // A lite installer's server payload never carries Instella-owned files.
         var (result, platform, root) = await InstallAsync(embedIcon: false);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(platform.Shortcuts.Select(s => s.IconPath), Is.All.Null);
-        Assert.That(platform.UninstallEntries.Single().DisplayIcon, Is.EqualTo(Path.Combine(root, "QuickNotes.exe")));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
+        await Assert.That(platform.Shortcuts.Select(s => s.IconPath)).All(x => x is null);
+        await Assert.That(platform.UninstallEntries.Single().DisplayIcon).IsEqualTo(Path.Combine(root, "QuickNotes.exe"));
     }
 
     [Test]
@@ -61,14 +57,14 @@ public class AppIconTests
     {
         // Found installing the QuickNotes sample: WithExecutableName("QuickNotes") made the
         // shortcuts, the .qnote association and the auto-start entry point at a missing file.
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("the .exe rule is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("the .exe rule is Windows-only");
         var (result, platform, root) = await InstallAsync(embedIcon: true, executableName: "QuickNotes");
 
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
         var exe = Path.Combine(root, "QuickNotes.exe");
-        Assert.That(platform.Shortcuts.Select(s => s.TargetPath), Is.All.EqualTo(exe).And.Not.Empty);
-        Assert.That(platform.FileAssociations.Select(a => a.ExecutablePath), Is.All.EqualTo(exe));
-        Assert.That(platform.UninstallEntries.Single().InstallLocation, Is.EqualTo(root));
+        await Assert.That(platform.Shortcuts.Select(s => s.TargetPath)).All(x => Equals(x, exe)).And.IsNotEmpty();
+        await Assert.That(platform.FileAssociations.Select(a => a.ExecutablePath)).All(x => Equals(x, exe));
+        await Assert.That(platform.UninstallEntries.Single().InstallLocation).IsEqualTo(root);
     }
 
     private static async Task<(ExecutionResult Result, FakePlatformServices Platform, string Root)> InstallAsync(

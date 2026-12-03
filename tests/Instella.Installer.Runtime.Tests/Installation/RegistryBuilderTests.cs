@@ -3,7 +3,7 @@ using System.Linq;
 using System.Reflection;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Builders;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -13,7 +13,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// RegistryWriteSpec entries on the FrozenConfig (inspected via reflection
 /// through InternalsVisibleTo), and non-Windows platforms skip the block.
 /// </summary>
-[TestFixture]
 public sealed class RegistryBuilderTests
 {
     private static readonly Assembly RuntimeAsm = typeof(InstallerBuilder).Assembly;
@@ -34,11 +33,11 @@ public sealed class RegistryBuilderTests
     }
 
     [Test]
-    public void OnWindows_onWindowsPlatform_appliesRegistryWrites()
+    public async Task OnWindows_onWindowsPlatform_appliesRegistryWrites()
     {
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Ignore("Test only meaningful on Windows");
+            Skip.Test("Test only meaningful on Windows");
             return;
         }
 
@@ -50,15 +49,15 @@ public sealed class RegistryBuilderTests
             .Build();
 
         var writes = GetWrites(installer);
-        Assert.That(writes.Count, Is.EqualTo(2));
+        await Assert.That(writes.Count).IsEqualTo(2);
     }
 
     [Test]
-    public void OnLinux_onNonLinuxPlatform_skipsDelegate()
+    public async Task OnLinux_onNonLinuxPlatform_skipsDelegate()
     {
         if (OperatingSystem.IsLinux())
         {
-            Assert.Ignore("Test only meaningful off Linux");
+            Skip.Test("Test only meaningful off Linux");
             return;
         }
 
@@ -68,15 +67,15 @@ public sealed class RegistryBuilderTests
             .OnLinux(_ => { wasInvoked = true; })
             .Build();
 
-        Assert.That(wasInvoked, Is.False);
+        await Assert.That(wasInvoked).IsFalse();
     }
 
     [Test]
-    public void RegistryKeyBuilder_staticOverloads_storeInstellaRegistryValueKind()
+    public async Task RegistryKeyBuilder_staticOverloads_storeInstellaRegistryValueKind()
     {
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Ignore("Test only meaningful on Windows");
+            Skip.Test("Test only meaningful on Windows");
             return;
         }
 
@@ -92,13 +91,13 @@ public sealed class RegistryBuilderTests
             .Build();
 
         var writes = GetWrites(installer);
-        Assert.That(writes.Count, Is.EqualTo(6));
+        await Assert.That(writes.Count).IsEqualTo(6);
 
         // Inspect kinds using reflection on RegistryWriteSpec.Kind.
         var specType = RuntimeAsm.GetType("Instella.Installer.Runtime.Builders.RegistryWriteSpec", throwOnError: true)!;
         var kindProp = specType.GetProperty("Kind")!;
         var kinds = writes.Cast<object>().Select(s => kindProp.GetValue(s)!.ToString()).ToArray();
-        Assert.That(kinds, Is.EqualTo(new[] { "String", "ExpandString", "DWord", "QWord", "MultiString", "Binary" }));
+        await Assert.That(kinds).IsEquivalentTo(new string?[] { "String", "ExpandString", "DWord", "QWord", "MultiString", "Binary" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -106,25 +105,25 @@ public sealed class RegistryBuilderTests
     {
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Ignore("Test only meaningful on Windows");
+            Skip.Test("Test only meaningful on Windows");
             return;
         }
 
         var builder = InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0));
 
-        Assert.Throws<ArgumentException>(() => builder.OnWindows(w =>
+        Assert.ThrowsExactly<ArgumentException>(() => builder.OnWindows(w =>
             w.AddRegistryKey(RegistryHive.CurrentUser, "", k => k.SetString("x", "y"))));
     }
 
     [Test]
-    public void NoOnWindowsCall_yieldsEmptyRegistryWrites()
+    public async Task NoOnWindowsCall_yieldsEmptyRegistryWrites()
     {
         var installer = InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0))
             .Build();
 
         var writes = GetWrites(installer);
-        Assert.That(writes.Count, Is.EqualTo(0));
+        await Assert.That(writes.Count).IsEqualTo(0);
     }
 }

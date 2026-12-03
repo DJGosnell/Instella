@@ -7,7 +7,6 @@ using Instella.Core.Logging;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Widgets;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -15,7 +14,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// Preview must warn (not crash) when a file-backed asset (icon,
 /// file-association icon) points at a path that doesn't exist on the dev box.
 /// </summary>
-[TestFixture]
 public sealed class PreviewMissingAssetsTests
 {
     private sealed class CapturingLogger : IInstellaLogger
@@ -54,10 +52,10 @@ public sealed class PreviewMissingAssetsTests
         var args = new PreviewCliArgs(true, InstallerMode.Manage, PreviewSpeed.Fast, null);
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(log.Warns, Has.Some.Contain(missingPath));
-        Assert.That(log.Warns, Has.Some.Contain("not found"));
-        Assert.That(stdout.ToString(), Does.Contain("not found"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(log.Warns).Contains(x => x.Contains(missingPath));
+        await Assert.That(log.Warns).Contains(x => x.Contains("not found"));
+        await Assert.That(stdout.ToString()).Contains("not found");
     }
 
     [Test]
@@ -82,7 +80,7 @@ public sealed class PreviewMissingAssetsTests
             var args = new PreviewCliArgs(true, InstallerMode.Manage, PreviewSpeed.Fast, null);
             await runner.RunAsync(args, CancellationToken.None);
 
-            Assert.That(log.Warns, Has.None.Contain(tempIcon));
+            await Assert.That(log.Warns).DoesNotContain(x => x.Contains(tempIcon));
         }
         finally
         {

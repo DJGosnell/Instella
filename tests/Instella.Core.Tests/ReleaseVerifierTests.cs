@@ -3,12 +3,11 @@ using System.Text;
 using System.Text.Json;
 using Instella.Core.Trust;
 using Instella.Core.Wire;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Core.Tests;
 
 /// <summary>Every rule in <see cref="ReleaseVerifier"/>.</summary>
-[TestFixture]
 public class ReleaseVerifierTests
 {
     private ECDsa _keyA = null!;
@@ -18,7 +17,7 @@ public class ReleaseVerifierTests
 
     private static readonly string Hash = new('a', 64);
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _keyA = ReleaseKeys.Generate();
@@ -27,7 +26,7 @@ public class ReleaseVerifierTests
         _pubB = ReleaseKeys.PublicKeyOf(_keyB);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _keyA.Dispose();
@@ -53,22 +52,22 @@ public class ReleaseVerifierTests
         new(keys.Length > 0 ? keys : [_pubA], "com.example.app", "windows", "x64", newerThan, equal);
 
     [Test]
-    public void ValidRelease_Verifies()
+    public async Task ValidRelease_Verifies()
     {
         var signed = ReleaseSigner.Sign(Manifest(), _keyA);
         var m = ReleaseVerifier.Verify(signed, Policy(newerThan: new Version(1, 2, 0)));
-        Assert.That(m.Version, Is.EqualTo(new Version(1, 3, 0)));
-        Assert.That(signed.KeyId, Is.EqualTo(_pubA.KeyId));
+        await Assert.That(m.Version).IsEqualTo(new Version(1, 3, 0));
+        await Assert.That(signed.KeyId).IsEqualTo(_pubA.KeyId);
     }
 
     [Test]
-    public void ChannelPolicy_RefusesAReleaseOnAnotherChannel_CaseInsensitively()
+    public async Task ChannelPolicy_RefusesAReleaseOnAnotherChannel_CaseInsensitively()
     {
         var signed = ReleaseSigner.Sign(Manifest(), _keyA); // channel "stable"
-        Assert.That(ReleaseVerifier.Verify(signed, Policy() with { Channel = "Stable" }).Channel, Is.EqualTo("stable"));
-        Assert.That(ReleaseVerifier.Verify(signed, Policy()).Channel, Is.EqualTo("stable"), "no channel in the policy skips the check");
-        var ex = Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy() with { Channel = "beta" }));
-        Assert.That(ex!.Message, Does.Contain("channel mismatch"));
+        await Assert.That(ReleaseVerifier.Verify(signed, Policy() with { Channel = "Stable" }).Channel).IsEqualTo("stable");
+        await Assert.That(ReleaseVerifier.Verify(signed, Policy()).Channel).IsEqualTo("stable").Because("no channel in the policy skips the check");
+        var ex = Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy() with { Channel = "beta" }));
+        await Assert.That(ex!.Message).Contains("channel mismatch");
     }
 
     [Test]
@@ -77,7 +76,7 @@ public class ReleaseVerifierTests
         var signed = ReleaseSigner.Sign(Manifest(), _keyA);
         var bytes = Convert.FromBase64String(signed.Manifest);
         bytes[^5] ^= 0x01;
-        Assert.Throws<UpdateTrustException>(() =>
+        Assert.ThrowsExactly<UpdateTrustException>(() =>
             ReleaseVerifier.Verify(signed with { Manifest = Convert.ToBase64String(bytes) }, Policy()));
     }
 
@@ -87,16 +86,16 @@ public class ReleaseVerifierTests
         var signed = ReleaseSigner.Sign(Manifest(), _keyA);
         var sig = Convert.FromBase64String(signed.Signature);
         sig[10] ^= 0x01;
-        Assert.Throws<UpdateTrustException>(() =>
+        Assert.ThrowsExactly<UpdateTrustException>(() =>
             ReleaseVerifier.Verify(signed with { Signature = Convert.ToBase64String(sig) }, Policy()));
     }
 
     [Test]
-    public void UnknownKeyId_IsRejected()
+    public async Task UnknownKeyId_IsRejected()
     {
         var signed = ReleaseSigner.Sign(Manifest(), _keyB);
-        var ex = Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
-        Assert.That(ex!.Message, Does.Contain("unknown key"));
+        var ex = Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        await Assert.That(ex!.Message).Contains("unknown key");
     }
 
     [Test]
@@ -104,7 +103,7 @@ public class ReleaseVerifierTests
     {
         // Signed by B but claiming A's key id: the lookup succeeds, the signature must not.
         var signed = ReleaseSigner.Sign(Manifest(), _keyB) with { KeyId = _pubA.KeyId };
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
     }
 
     [Test]
@@ -114,7 +113,7 @@ public class ReleaseVerifierTests
         var message = Encoding.ASCII.GetBytes("INSTELLA-RELEASE-V1\n").Concat(bytes).ToArray();
         var der = _keyA.SignData(message, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
         var signed = new SignedRelease(Convert.ToBase64String(bytes), Convert.ToBase64String(der), _pubA.KeyId);
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
     }
 
     [Test]
@@ -123,92 +122,96 @@ public class ReleaseVerifierTests
         var bytes = JsonSerializer.SerializeToUtf8Bytes(Manifest(), TrustJsonContext.Default.ReleaseManifest);
         var raw = _keyA.SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         var signed = new SignedRelease(Convert.ToBase64String(bytes), Convert.ToBase64String(raw), _pubA.KeyId);
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
     }
 
-    [TestCase("com.other.app", "windows", "x64", "appId")]
-    [TestCase("com.example.app", "linux", "x64", "platform")]
-    [TestCase("com.example.app", "windows", "arm64", "platform")]
-    public void IdentityMismatch_IsRejected(string appId, string os, string arch, string expectedWord)
+    [Test]
+    [Arguments("com.other.app", "windows", "x64", "appId")]
+    [Arguments("com.example.app", "linux", "x64", "platform")]
+    [Arguments("com.example.app", "windows", "arm64", "platform")]
+    public async Task IdentityMismatch_IsRejected(string appId, string os, string arch, string expectedWord)
     {
         var signed = ReleaseSigner.Sign(Manifest(appId: appId, os: os, arch: arch), _keyA);
-        var ex = Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
-        Assert.That(ex!.Message, Does.Contain(expectedWord));
+        var ex = Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        await Assert.That(ex!.Message).Contains(expectedWord);
     }
 
-    [TestCase("1.3.0")]
-    [TestCase("1.2.9")]
+    [Test]
+    [Arguments("1.3.0")]
+    [Arguments("1.2.9")]
     public void EqualOrOlderVersion_IsRejectedAsReplay(string installed)
     {
         var signed = ReleaseSigner.Sign(Manifest(version: "1.3.0"), _keyA);
-        Assert.Throws<UpdateTrustException>(() =>
+        Assert.ThrowsExactly<UpdateTrustException>(() =>
             ReleaseVerifier.Verify(signed, Policy(newerThan: new Version(installed == "1.2.9" ? "1.3.1" : installed))));
     }
 
     [Test]
-    public void PinnedVersion_MustMatch()
+    public async Task PinnedVersion_MustMatch()
     {
         var signed = ReleaseSigner.Sign(Manifest(version: "1.3.0"), _keyA);
-        Assert.That(ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 3, 0))).Version, Is.EqualTo(new Version(1, 3, 0)));
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 4, 0))));
+        await Assert.That(ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 3, 0))).Version).IsEqualTo(new Version(1, 3, 0));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 4, 0))));
     }
 
     [Test]
-    public void SameReleaseSpelledShorter_IsNotNewer()
+    public async Task SameReleaseSpelledShorter_IsNotNewer()
     {
         // System.Version says 1.3 < 1.3.0, so an installed "1.3" once let 1.3.0 through as newer.
         var signed = ReleaseSigner.Sign(Manifest(version: "1.3.0"), _keyA);
-        var ex = Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy(newerThan: new Version(1, 3))));
-        Assert.That(ex!.Message, Does.Contain("not newer"));
+        var ex = Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy(newerThan: new Version(1, 3))));
+        await Assert.That(ex!.Message).Contains("not newer");
     }
 
     [Test]
-    public void PinnedVersion_ComparesCanonicalForms()
+    public async Task PinnedVersion_ComparesCanonicalForms()
     {
         var signed = ReleaseSigner.Sign(Manifest(version: "1.3.0"), _keyA);
-        Assert.That(ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 3))).Version, Is.EqualTo(new Version(1, 3, 0)));
-        Assert.That(ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 3, 0, 0))).Version, Is.EqualTo(new Version(1, 3, 0)));
+        await Assert.That(ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 3))).Version).IsEqualTo(new Version(1, 3, 0));
+        await Assert.That(ReleaseVerifier.Verify(signed, Policy(equal: new Version(1, 3, 0, 0))).Version).IsEqualTo(new Version(1, 3, 0));
     }
 
     [Test]
     public void UnsupportedFormatVersion_IsRejected()
     {
         var signed = ReleaseSigner.Sign(Manifest(format: 2), _keyA);
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
     }
 
-    [TestCase("../evil.dll")]
-    [TestCase("C:\\evil.dll")]
-    [TestCase("CON")]
-    [TestCase("a/./b.dll")]
-    [TestCase("a\\b.dll")]
-    [TestCase("instella.exe")]
-    [TestCase(".instella-manifest.json")]
-    [TestCase(".instella/txn/journal.json")]
+    [Test]
+    [Arguments("../evil.dll")]
+    [Arguments("C:\\evil.dll")]
+    [Arguments("CON")]
+    [Arguments("a/./b.dll")]
+    [Arguments("a\\b.dll")]
+    [Arguments("instella.exe")]
+    [Arguments(".instella-manifest.json")]
+    [Arguments(".instella/txn/journal.json")]
     public void UnsafeOrOwnedPath_IsRejected(string path)
     {
         var signed = ReleaseSigner.Sign(Manifest(files: [new ReleaseFile(path, 1, Hash)]), _keyA);
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
     }
 
     [Test]
-    public void DuplicatePathsDifferingInCase_AreRejected()
+    public async Task DuplicatePathsDifferingInCase_AreRejected()
     {
         var signed = ReleaseSigner.Sign(Manifest(files: [new ReleaseFile("A.dll", 1, Hash), new ReleaseFile("a.dll", 1, Hash)]), _keyA);
-        var ex = Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
-        Assert.That(ex!.Message, Does.Contain("duplicate"));
+        var ex = Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        await Assert.That(ex!.Message).Contains("duplicate");
     }
 
-    [TestCase("ABCDEF")]
-    [TestCase("")]
+    [Test]
+    [Arguments("ABCDEF")]
+    [Arguments("")]
     public void MalformedHash_IsRejected(string hash)
     {
         var signed = ReleaseSigner.Sign(Manifest(files: [new ReleaseFile("a.dll", 1, hash.Length == 0 ? "" : hash.PadRight(64, 'A'))]), _keyA);
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy()));
     }
 
     [Test]
-    public void RotationChain_AThenABThenB_IsAccepted()
+    public async Task RotationChain_AThenABThenB_IsAccepted()
     {
         // Installed with [A]. Release N (signed by A) rotates to [A, B].
         IReadOnlyList<PublisherKey> trusted = [_pubA];
@@ -216,17 +219,17 @@ public class ReleaseVerifierTests
             ReleaseSigner.Sign(Manifest(version: "1.1.0", trustedKeys: [_pubA, _pubB]), _keyA),
             Policy(newerThan: new Version(1, 0, 0), keys: [.. trusted]));
         trusted = ReleaseVerifier.KeysAfter(n, trusted);
-        Assert.That(trusted.Select(k => k.KeyId), Is.EquivalentTo(new[] { _pubA.KeyId, _pubB.KeyId }));
+        await Assert.That(trusted.Select(k => k.KeyId)).IsEquivalentTo(new[] { _pubA.KeyId, _pubB.KeyId });
 
         // Release N+1 (signed by B) rotates to [B].
         var n1 = ReleaseVerifier.Verify(
             ReleaseSigner.Sign(Manifest(version: "1.2.0", trustedKeys: [_pubB]), _keyB),
             Policy(newerThan: new Version(1, 1, 0), keys: [.. trusted]));
         trusted = ReleaseVerifier.KeysAfter(n1, trusted);
-        Assert.That(trusted.Select(k => k.KeyId), Is.EqualTo(new[] { _pubB.KeyId }));
+        await Assert.That(trusted.Select(k => k.KeyId)).IsEquivalentTo(new[] { _pubB.KeyId }, CollectionOrdering.Matching);
 
         // A is no longer trusted.
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(
             ReleaseSigner.Sign(Manifest(version: "1.3.0"), _keyA), Policy(newerThan: new Version(1, 2, 0), keys: [.. trusted])));
     }
 
@@ -234,58 +237,58 @@ public class ReleaseVerifierTests
     public void SignedByBBeforeBIsTrusted_IsRejected()
     {
         var signed = ReleaseSigner.Sign(Manifest(trustedKeys: [_pubB]), _keyB);
-        Assert.Throws<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy(keys: [_pubA])));
+        Assert.ThrowsExactly<UpdateTrustException>(() => ReleaseVerifier.Verify(signed, Policy(keys: [_pubA])));
     }
 
     [Test]
     public void RotationToEmptyOrForgedKeyList_IsRejected()
     {
-        Assert.Throws<UpdateTrustException>(() =>
+        Assert.ThrowsExactly<UpdateTrustException>(() =>
             ReleaseVerifier.Verify(ReleaseSigner.Sign(Manifest(trustedKeys: []), _keyA), Policy()));
-        Assert.Throws<UpdateTrustException>(() =>
+        Assert.ThrowsExactly<UpdateTrustException>(() =>
             ReleaseVerifier.Verify(ReleaseSigner.Sign(Manifest(trustedKeys: [_pubB with { KeyId = _pubA.KeyId }]), _keyA), Policy()));
     }
 
     [Test]
-    public void KeyIds_AreStableAndValidated()
+    public async Task KeyIds_AreStableAndValidated()
     {
-        Assert.That(KeyIds.FromPublicKey(_pubA.PublicKey), Is.EqualTo(_pubA));
-        Assert.Throws<ArgumentException>(() => KeyIds.FromPublicKey("not base64"));
+        await Assert.That(KeyIds.FromPublicKey(_pubA.PublicKey)).IsEqualTo(_pubA);
+        Assert.ThrowsExactly<ArgumentException>(() => KeyIds.FromPublicKey("not base64"));
         using var rsa = RSA.Create(2048);
-        Assert.Throws<ArgumentException>(() => KeyIds.FromPublicKey(Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo())));
+        Assert.ThrowsExactly<ArgumentException>(() => KeyIds.FromPublicKey(Convert.ToBase64String(rsa.ExportSubjectPublicKeyInfo())));
         using var p384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
-        Assert.Throws<ArgumentException>(() => KeyIds.FromPublicKey(Convert.ToBase64String(p384.ExportSubjectPublicKeyInfo())));
+        Assert.ThrowsExactly<ArgumentException>(() => KeyIds.FromPublicKey(Convert.ToBase64String(p384.ExportSubjectPublicKeyInfo())));
     }
 
     [Test]
-    public void PrivateKeyPem_RoundTripsWithAndWithoutPassword()
+    public async Task PrivateKeyPem_RoundTripsWithAndWithoutPassword()
     {
         var plain = ReleaseKeys.ImportPrivateKeyPem(ReleaseKeys.ExportPrivateKeyPem(_keyA, null), null);
-        Assert.That(ReleaseKeys.PublicKeyOf(plain), Is.EqualTo(_pubA));
+        await Assert.That(ReleaseKeys.PublicKeyOf(plain)).IsEqualTo(_pubA);
 
         var encrypted = ReleaseKeys.ExportPrivateKeyPem(_keyA, "s3cret");
-        Assert.That(encrypted, Does.Contain("ENCRYPTED PRIVATE KEY"));
-        Assert.That(ReleaseKeys.PublicKeyOf(ReleaseKeys.ImportPrivateKeyPem(encrypted, "s3cret")), Is.EqualTo(_pubA));
-        Assert.Throws<ArgumentException>(() => ReleaseKeys.ImportPrivateKeyPem(encrypted, "wrong"));
-        Assert.Throws<ArgumentException>(() => ReleaseKeys.ImportPrivateKeyPem(encrypted, null));
+        await Assert.That(encrypted).Contains("ENCRYPTED PRIVATE KEY");
+        await Assert.That(ReleaseKeys.PublicKeyOf(ReleaseKeys.ImportPrivateKeyPem(encrypted, "s3cret"))).IsEqualTo(_pubA);
+        Assert.ThrowsExactly<ArgumentException>(() => ReleaseKeys.ImportPrivateKeyPem(encrypted, "wrong"));
+        Assert.ThrowsExactly<ArgumentException>(() => ReleaseKeys.ImportPrivateKeyPem(encrypted, null));
     }
 }
 
-[TestFixture]
 public class ServerUrlPolicyTests
 {
-    [TestCase("https://updates.example.com", false, true)]
-    [TestCase("http://localhost:5000", false, true)]
-    [TestCase("http://127.0.0.1:5000", false, true)]
-    [TestCase("http://127.8.9.10", false, true)]
-    [TestCase("http://[::1]:8080", false, true)]
-    [TestCase("http://updates.example.com", false, false)]
-    [TestCase("http://updates.example.com", true, true)]
-    [TestCase("ftp://updates.example.com", true, false)]
-    [TestCase("updates.example.com", false, false)]
-    [TestCase("", false, false)]
-    public void Check(string url, bool allowInsecure, bool accepted)
+    [Test]
+    [Arguments("https://updates.example.com", false, true)]
+    [Arguments("http://localhost:5000", false, true)]
+    [Arguments("http://127.0.0.1:5000", false, true)]
+    [Arguments("http://127.8.9.10", false, true)]
+    [Arguments("http://[::1]:8080", false, true)]
+    [Arguments("http://updates.example.com", false, false)]
+    [Arguments("http://updates.example.com", true, true)]
+    [Arguments("ftp://updates.example.com", true, false)]
+    [Arguments("updates.example.com", false, false)]
+    [Arguments("", false, false)]
+    public async Task Check(string url, bool allowInsecure, bool accepted)
     {
-        Assert.That(ServerUrlPolicy.Check(url, allowInsecure) is null, Is.EqualTo(accepted));
+        await Assert.That(ServerUrlPolicy.Check(url, allowInsecure) is null).IsEqualTo(accepted);
     }
 }

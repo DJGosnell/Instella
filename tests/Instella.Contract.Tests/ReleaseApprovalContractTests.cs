@@ -10,7 +10,7 @@ using Instella.Server.Data.Entities;
 using Instella.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Contract.Tests;
 
@@ -19,7 +19,6 @@ namespace Instella.Contract.Tests;
 /// (<c>state: pending</c>) and invisible to clients until a separate approve key approves the exact
 /// manifest it reviewed; the upload key can neither see nor decide it.
 /// </summary>
-[TestFixture]
 public class ReleaseApprovalContractTests
 {
     private const string PackageId = "com.instella.approval";
@@ -32,7 +31,7 @@ public class ReleaseApprovalContractTests
     private ECDsa _signingKey = null!;
     private Uri _base = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _server = new ContractServer();
@@ -53,7 +52,7 @@ public class ReleaseApprovalContractTests
             canApproveReleases: true);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _signingKey.Dispose();
@@ -65,37 +64,35 @@ public class ReleaseApprovalContractTests
     public async Task PendingUpload_IsHidden_UntilTheApproveKeyApprovesTheReviewedManifest()
     {
         var response = await UploadAsync();
-        Assert.That((response.State, response.PublishAfter), Is.EqualTo((ReleaseStates.Pending, (DateTime?)null)));
+        await Assert.That((response.State, response.PublishAfter)).IsEqualTo((ReleaseStates.Pending, (DateTime?)null));
 
         using var anonymous = _server.CreateClient();
         var check = await anonymous.GetFromJsonAsync(ApiRoutes.ForCheckUpdate(_base, PackageId, new Version(0, 9), TargetPlatform.Windows,
             Architecture.X64, "stable"), WireJsonContext.Default.CheckUpdateResponse);
-        Assert.That(check!.UpdateAvailable, Is.False, "a pending release is never offered");
+        await Assert.That(check!.UpdateAvailable).IsFalse().Because("a pending release is never offered");
 
         using var approver = Client(_approveKey);
         var list = await approver.GetFromJsonAsync(ApiRoutes.ForApprovals(_base, PackageId), WireJsonContext.Default.UnpublishedReleaseSummaryArray);
-        Assert.That(list!.Select(r => (r.Version, r.State, r.KeyLabel, r.UploadedBy)),
-            Is.EqualTo(new[] { ("1.0.0", ReleaseStates.Pending, (string?)"ci", (string?)"ci") }));
+        await Assert.That(list!.Select(r => (r.Version, r.State, r.KeyLabel, r.UploadedBy))).IsEquivalentTo(new[] { ("1.0.0", ReleaseStates.Pending, (string?)"ci", (string?)"ci") }, CollectionOrdering.Matching);
 
         var one = await approver.GetFromJsonAsync(Approval(), WireJsonContext.Default.UnpublishedReleaseResponse);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Convert.FromBase64String(one!.Manifest)));
-        Assert.That(hash, Is.EqualTo(one.Summary.ManifestSha256));
+        await Assert.That(hash).IsEqualTo(one.Summary.ManifestSha256);
 
         using var wrong = await Post(approver, ApiRoutes.ForApproveRelease(_base, PackageId, V1, TargetPlatform.Windows, Architecture.X64),
             new ApproveReleaseRequest { ManifestSha256 = new string('0', 64) });
-        Assert.That(wrong.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), "not the manifest that was reviewed");
+        await Assert.That(wrong.StatusCode).IsEqualTo(HttpStatusCode.Conflict).Because("not the manifest that was reviewed");
 
         using var approved = await Post(approver, ApiRoutes.ForApproveRelease(_base, PackageId, V1, TargetPlatform.Windows, Architecture.X64),
             new ApproveReleaseRequest { ManifestSha256 = hash });
-        Assert.That(approved.StatusCode, Is.EqualTo(HttpStatusCode.OK), await approved.Content.ReadAsStringAsync());
+        await Assert.That(approved.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await approved.Content.ReadAsStringAsync());
 
         check = await anonymous.GetFromJsonAsync(ApiRoutes.ForCheckUpdate(_base, PackageId, new Version(0, 9), TargetPlatform.Windows,
             Architecture.X64, "stable"), WireJsonContext.Default.CheckUpdateResponse);
-        Assert.That(check!.Version, Is.EqualTo("1.0.0"));
+        await Assert.That(check!.Version).IsEqualTo("1.0.0");
         var audit = await _server.QueryAsync(db => db.SecurityEvents.Where(e => e.EventType == SecurityEventType.ReleaseApproved).SingleAsync());
-        Assert.That((audit.ApiKeyName, audit.IpAddress), Is.EqualTo(("laptop", ContractServer.ClientAddress.ToString())));
-        Assert.That(await _server.QueryAsync(db => db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.ReleasePending)),
-            Is.EqualTo(1));
+        await Assert.That((audit.ApiKeyName, audit.IpAddress)).IsEqualTo(("laptop", ContractServer.ClientAddress.ToString()));
+        await Assert.That(await _server.QueryAsync(db => db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.ReleasePending))).IsEqualTo(1);
     }
 
     [Test]
@@ -110,7 +107,7 @@ public class ReleaseApprovalContractTests
         using var reject = await Post(uploader, ApiRoutes.ForRejectRelease(_base, PackageId, V1, TargetPlatform.Windows, Architecture.X64),
             new RejectReleaseRequest());
 
-        Assert.That(new[] { list.StatusCode, approve.StatusCode, reject.StatusCode }, Is.All.EqualTo(HttpStatusCode.Forbidden));
+        await Assert.That(new[] { list.StatusCode, approve.StatusCode, reject.StatusCode }).All(code => code == HttpStatusCode.Forbidden);
     }
 
     [Test]
@@ -122,10 +119,10 @@ public class ReleaseApprovalContractTests
         using var rejected = await Post(approver, ApiRoutes.ForRejectRelease(_base, PackageId, V1, TargetPlatform.Windows, Architecture.X64),
             new RejectReleaseRequest { Reason = "unexpected tag" });
 
-        Assert.That(rejected.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(await _server.QueryAsync(db => db.VersionBuilds.CountAsync()), Is.Zero);
+        await Assert.That(rejected.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await _server.QueryAsync(db => db.VersionBuilds.CountAsync())).IsZero();
         using var again = await approver.GetAsync(Approval());
-        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        await Assert.That(again.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
     }
 
     [Test]
@@ -136,7 +133,7 @@ public class ReleaseApprovalContractTests
         using var anonymous = _server.CreateClient();
         using var noKey = await anonymous.GetAsync(ApiRoutes.ForApprovals(_base, PackageId));
 
-        Assert.That((unknown.StatusCode, noKey.StatusCode), Is.EqualTo((HttpStatusCode.NotFound, HttpStatusCode.Unauthorized)));
+        await Assert.That((unknown.StatusCode, noKey.StatusCode)).IsEqualTo((HttpStatusCode.NotFound, HttpStatusCode.Unauthorized));
     }
 
     [Test]
@@ -151,35 +148,35 @@ public class ReleaseApprovalContractTests
             ReleaseSigner.Sign(bytes, _signingKey), WireJsonContext.Default.SignedRelease);
         var body = await published.Content.ReadFromJsonAsync(WireJsonContext.Default.PublishDraftResponse);
 
-        Assert.That(body!.State, Is.EqualTo(ReleaseStates.Pending));
-        Assert.That(body.Message, Does.Contain("pending approval"));
-        Assert.That(await _server.QueryAsync(db => db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.DraftSigned)), Is.EqualTo(1));
+        await Assert.That(body!.State).IsEqualTo(ReleaseStates.Pending);
+        await Assert.That(body.Message).Contains("pending approval");
+        await Assert.That(await _server.QueryAsync(db => db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.DraftSigned))).IsEqualTo(1);
     }
 
     [Test]
-    public void TheApprovalRoutes_NeedAnApiKey_NotAnAdminCookie()
+    public async Task TheApprovalRoutes_NeedAnApiKey_NotAnAdminCookie()
     {
         var authorize = (Microsoft.AspNetCore.Authorization.AuthorizeAttribute)Attribute.GetCustomAttribute(
             typeof(Instella.Server.Api.ApprovalsController), typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute))!;
-        Assert.That(authorize.Policy, Is.EqualTo("ApiKey"));
+        await Assert.That(authorize.Policy).IsEqualTo("ApiKey");
     }
 
     [Test]
     public async Task TheCli_ListsAndApproves_AgainstTheRealServer()
     {
         var upload = await UploadAsync();
-        Assert.That(upload.State, Is.EqualTo(ReleaseStates.Pending));
+        await Assert.That(upload.State).IsEqualTo(ReleaseStates.Pending);
         using var client = new ApiClient(_server.CreateClient(), _server.BaseUrl, _approveKey);
         var console = new Instella.CLI.Commands.CommandConsole(new StringWriter(), new StringWriter(), new StringReader(""), true);
 
-        Assert.That(await Instella.CLI.Commands.PendingCommand.RunAsync(client, PackageId, console, CancellationToken.None), Is.Zero);
+        await Assert.That(await Instella.CLI.Commands.PendingCommand.RunAsync(client, PackageId, console, CancellationToken.None)).IsZero();
         var exit = await Instella.CLI.Commands.ApproveCommand.RunAsync(client,
             new Instella.CLI.Commands.ReleaseTarget(PackageId, V1, TargetPlatform.Windows, Architecture.X64),
             new DirectoryInfo(Path.Combine(_work, "app")), null, null, yes: true, console, CancellationToken.None);
 
-        Assert.That(exit, Is.Zero, console.Error.ToString());
-        Assert.That(console.Out.ToString(), Does.Contain("pending approval").And.Contain("Approved 1.0.0 windows/x64"));
-        Assert.That(await _server.QueryAsync(db => db.VersionBuilds.SingleAsync()).ContinueWith(t => t.Result.State), Is.EqualTo(BuildState.Published));
+        await Assert.That(exit).IsZero().Because(console.Error.ToString() ?? string.Empty);
+        await Assert.That(console.Out.ToString()).Contains("pending approval").And.Contains("Approved 1.0.0 windows/x64");
+        await Assert.That(await _server.QueryAsync(db => db.VersionBuilds.SingleAsync()).ContinueWith(t => t.Result.State)).IsEqualTo(BuildState.Published);
     }
 
     private Uri Approval() => ApiRoutes.ForApproval(_base, PackageId, V1, TargetPlatform.Windows, Architecture.X64);
@@ -208,7 +205,7 @@ public class ReleaseApprovalContractTests
             Platform = TargetPlatform.Windows, Architecture = Architecture.X64,
             SigningKey = draft ? null : _signingKey, Draft = draft,
         });
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
         return result;
     }
 }

@@ -1,6 +1,5 @@
 using Instella.Installer.Build.Tasks;
 using Instella.Core.Internal;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests;
 
@@ -8,19 +7,18 @@ namespace Instella.Installer.Runtime.Tests;
 /// Tests for PE-aware footer reading. Validates that GetPayloadEndOffset correctly
 /// identifies the logical payload end in both unsigned and signed PE files.
 /// </summary>
-[TestFixture]
 public sealed class PeAwareFooterTests
 {
     private string _tempDir = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"instella-pe-test-{Guid.NewGuid()}");
         Directory.CreateDirectory(_tempDir);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         if (Directory.Exists(_tempDir))
@@ -28,7 +26,7 @@ public sealed class PeAwareFooterTests
     }
 
     [Test]
-    public void GetPayloadEndOffset_NonPeFile_ReturnsFileLength()
+    public async Task GetPayloadEndOffset_NonPeFile_ReturnsFileLength()
     {
         var path = Path.Combine(_tempDir, "plain.bin");
         var content = new byte[256];
@@ -37,11 +35,11 @@ public sealed class PeAwareFooterTests
 
         using var stream = File.OpenRead(path);
         var result = PayloadFooterReader.GetPayloadEndOffset(stream);
-        Assert.That(result, Is.EqualTo(256));
+        await Assert.That(result).IsEqualTo(256);
     }
 
     [Test]
-    public void GetPayloadEndOffset_UnsignedPe_ReturnsFileLength()
+    public async Task GetPayloadEndOffset_UnsignedPe_ReturnsFileLength()
     {
         var path = Path.Combine(_tempDir, "unsigned.exe");
         var pe = BuildMinimalPe(certTableRva: 0, certTableSize: 0);
@@ -49,11 +47,11 @@ public sealed class PeAwareFooterTests
 
         using var stream = File.OpenRead(path);
         var result = PayloadFooterReader.GetPayloadEndOffset(stream);
-        Assert.That(result, Is.EqualTo(pe.Length));
+        await Assert.That(result).IsEqualTo(pe.Length);
     }
 
     [Test]
-    public void GetPayloadEndOffset_SignedPe_ReturnsCertTableOffset()
+    public async Task GetPayloadEndOffset_SignedPe_ReturnsCertTableOffset()
     {
         var certOffset = 512u;
         var certSize = 128u;
@@ -66,22 +64,22 @@ public sealed class PeAwareFooterTests
 
         using var stream = File.OpenRead(path);
         var result = PayloadFooterReader.GetPayloadEndOffset(stream);
-        Assert.That(result, Is.EqualTo(certOffset));
+        await Assert.That(result).IsEqualTo(certOffset);
     }
 
     [Test]
-    public void GetPayloadEndOffset_TinyFile_ReturnsFileLength()
+    public async Task GetPayloadEndOffset_TinyFile_ReturnsFileLength()
     {
         var path = Path.Combine(_tempDir, "tiny.bin");
         File.WriteAllBytes(path, new byte[10]);
 
         using var stream = File.OpenRead(path);
         var result = PayloadFooterReader.GetPayloadEndOffset(stream);
-        Assert.That(result, Is.EqualTo(10));
+        await Assert.That(result).IsEqualTo(10);
     }
 
     [Test]
-    public void GetPayloadEndOffset_MalformedPeOffset_ReturnsFileLength()
+    public async Task GetPayloadEndOffset_MalformedPeOffset_ReturnsFileLength()
     {
         var path = Path.Combine(_tempDir, "badpe.exe");
         var pe = new byte[128];
@@ -92,11 +90,11 @@ public sealed class PeAwareFooterTests
 
         using var stream = File.OpenRead(path);
         var result = PayloadFooterReader.GetPayloadEndOffset(stream);
-        Assert.That(result, Is.EqualTo(128));
+        await Assert.That(result).IsEqualTo(128);
     }
 
     [Test]
-    public void FooterRoundTrip_WithSimulatedAuthenticode_IntegrityPasses()
+    public async Task FooterRoundTrip_WithSimulatedAuthenticode_IntegrityPasses()
     {
         // Create a payload file, then append a fake cert blob AFTER the footer.
         // The PE-aware reader should find the footer before the cert blob,
@@ -128,12 +126,12 @@ public sealed class PeAwareFooterTests
         var payloadEnd = (long)originalBytes.Length; // Simulated cert table offset
         var footer = PayloadFooterReader.ReadFooter(stream, payloadEnd);
 
-        Assert.That(footer.IsValid, Is.True);
-        Assert.DoesNotThrow(() => PayloadFooterReader.VerifyIntegrity(stream, footer));
+        await Assert.That(footer.IsValid).IsTrue();
+        await Assert.That(() => PayloadFooterReader.VerifyIntegrity(stream, footer)).ThrowsNothing();
     }
 
     [Test]
-    public void FooterRoundTrip_WithSimulatedAuthenticode_UsingStreamLength_Fails()
+    public async Task FooterRoundTrip_WithSimulatedAuthenticode_UsingStreamLength_Fails()
     {
         // Same setup as above, but use stream.Length (physical EOF) as payloadEnd.
         // This should fail because the footer would be sought at the wrong offset.
@@ -158,20 +156,21 @@ public sealed class PeAwareFooterTests
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
 
         // Footer won't be found because magic isn't at the right offset
-        Assert.That(footer.IsValid, Is.False);
+        await Assert.That(footer.IsValid).IsFalse();
     }
 
-    [TestCase(0)]
-    [TestCase(3)]
-    [TestCase(7)]
-    public void SignedPe_ChecksumSecurityDirectoryAndCertificate_StillVerify(int signerPadding)
+    [Test]
+    [Arguments(0)]
+    [Arguments(3)]
+    [Arguments(7)]
+    public async Task SignedPe_ChecksumSecurityDirectoryAndCertificate_StillVerify(int signerPadding)
     {
         // What signtool does to a finished installer: rewrite CheckSum, point the
         // security directory at the certificate table, and append that table after the footer
         // (after optional zero padding, which the v3 writer makes unnecessary).
         var exePath = WritePeInstaller("signed-v3.exe");
         var unsigned = File.ReadAllBytes(exePath);
-        Assert.That(unsigned.Length % 8, Is.Zero, "the writer pads to 8 bytes");
+        await Assert.That(unsigned.Length % 8).IsZero().Because("the writer pads to 8 bytes");
 
         var certificateOffset = unsigned.Length + signerPadding;
         var signed = new byte[certificateOffset + 256];
@@ -186,9 +185,9 @@ public sealed class PeAwareFooterTests
         var payloadEnd = PayloadFooterReader.GetPayloadEndOffset(stream);
         var footer = PayloadFooterReader.ReadFooter(stream, payloadEnd);
 
-        Assert.That(payloadEnd, Is.EqualTo(certificateOffset));
-        Assert.That(footer.Status, Is.EqualTo(FooterStatus.Valid));
-        Assert.DoesNotThrow(() => PayloadFooterReader.VerifyIntegrity(stream, footer));
+        await Assert.That(payloadEnd).IsEqualTo(certificateOffset);
+        await Assert.That(footer.Status).IsEqualTo(FooterStatus.Valid);
+        await Assert.That(() => PayloadFooterReader.VerifyIntegrity(stream, footer)).ThrowsNothing();
     }
 
     [Test]
@@ -202,14 +201,15 @@ public sealed class PeAwareFooterTests
         using var stream = File.OpenRead(exePath);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
 
-        Assert.Throws<FooterIntegrityException>(() => PayloadFooterReader.VerifyIntegrity(stream, footer));
+        Assert.ThrowsExactly<FooterIntegrityException>(() => PayloadFooterReader.VerifyIntegrity(stream, footer));
     }
 
-    [TestCase(4, 1, "NewerFormat")]
-    [TestCase(3, 1 | 4, "NewerFormat")]
-    [TestCase(2, 1, "Malformed")]
-    [TestCase(3, 0, "Malformed")]   // flags disagree with the archive length
-    public void FormatVersionAndFlags_AreChecked(int formatVersion, int flags, string expected)
+    [Test]
+    [Arguments(4, 1, "NewerFormat")]
+    [Arguments(3, 1 | 4, "NewerFormat")]
+    [Arguments(2, 1, "Malformed")]
+    [Arguments(3, 0, "Malformed")]   // flags disagree with the archive length
+    public async Task FormatVersionAndFlags_AreChecked(int formatVersion, int flags, string expected)
     {
         var exePath = WritePeInstaller("versioned.exe");
         var bytes = File.ReadAllBytes(exePath);
@@ -219,19 +219,19 @@ public sealed class PeAwareFooterTests
         File.WriteAllBytes(exePath, bytes);
 
         using var stream = File.OpenRead(exePath);
-        Assert.That(PayloadFooterReader.ReadFooter(stream, stream.Length).Status.ToString(), Is.EqualTo(expected));
+        await Assert.That(PayloadFooterReader.ReadFooter(stream, stream.Length).Status.ToString()).IsEqualTo(expected);
     }
 
     [Test]
-    public void NewerFormat_IsReportedAsBuiltByANewerInstella()
+    public async Task NewerFormat_IsReportedAsBuiltByANewerInstella()
     {
         var exePath = WritePeInstaller("newer.exe");
         var bytes = File.ReadAllBytes(exePath);
         BitConverter.GetBytes(4).CopyTo(bytes, bytes.Length - PayloadFooterReader.FooterSize + 64);
         File.WriteAllBytes(exePath, bytes);
 
-        var ex = Assert.Throws<FooterIntegrityException>(() => Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(exePath));
-        Assert.That(ex!.Message, Does.Contain("newer Instella"));
+        var ex = Assert.ThrowsExactly<FooterIntegrityException>(() => Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(exePath));
+        await Assert.That(ex!.Message).Contains("newer Instella");
     }
 
     private const int ChecksumOffset = 0x98 + 64;

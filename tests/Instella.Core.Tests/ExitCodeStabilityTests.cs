@@ -1,5 +1,5 @@
 using Instella.Core.Installation;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Core.Tests;
 
@@ -9,89 +9,92 @@ namespace Instella.Core.Tests;
 /// deployment scripts that branch on <c>%errorlevel%</c>. Lock the values down
 /// with explicit assertions so any future edit is caught at test time.
 /// </summary>
-[TestFixture]
 public class ExitCodeStabilityTests
 {
-    [Test] public void Success_Is_0() => Assert.That((int)InstellaExitCode.Success, Is.EqualTo(0));
-    [Test] public void UserCancelled_Is_1() => Assert.That((int)InstellaExitCode.UserCancelled, Is.EqualTo(1));
+    // Read through a call so the values are checked at run time; asserting a constant directly is refused by the analyzer.
+    private static int Code(InstellaExitCode code) => (int)code;
 
-    [Test] public void Install_Range_Is_10_To_15()
+    [Test] public async Task Success_Is_0() => await Assert.That(Code(InstellaExitCode.Success)).IsEqualTo(0);
+    [Test] public async Task UserCancelled_Is_1() => await Assert.That(Code(InstellaExitCode.UserCancelled)).IsEqualTo(1);
+
+    [Test] public async Task Install_Range_Is_10_To_15()
     {
-        Assert.That((int)InstellaExitCode.InstallGeneralFailure, Is.EqualTo(10));
-        Assert.That((int)InstellaExitCode.InstallPrereqFailed, Is.EqualTo(11));
-        Assert.That((int)InstellaExitCode.InstallIntegrityFailed, Is.EqualTo(12));
-        Assert.That((int)InstellaExitCode.InstallRollbackCompletedWithWarnings, Is.EqualTo(13));
-        Assert.That((int)InstellaExitCode.InstallSilentMissingState, Is.EqualTo(14));
-        Assert.That((int)InstellaExitCode.InstallAppUpgradeFailed, Is.EqualTo(15));
+        await Assert.That(Code(InstellaExitCode.InstallGeneralFailure)).IsEqualTo(10);
+        await Assert.That(Code(InstellaExitCode.InstallPrereqFailed)).IsEqualTo(11);
+        await Assert.That(Code(InstellaExitCode.InstallIntegrityFailed)).IsEqualTo(12);
+        await Assert.That(Code(InstellaExitCode.InstallRollbackCompletedWithWarnings)).IsEqualTo(13);
+        await Assert.That(Code(InstellaExitCode.InstallSilentMissingState)).IsEqualTo(14);
+        await Assert.That(Code(InstellaExitCode.InstallAppUpgradeFailed)).IsEqualTo(15);
     }
 
-    [Test] public void Update_Range_Is_20_To_25()
+    [Test] public async Task Update_Range_Is_20_To_25()
     {
-        Assert.That((int)InstellaExitCode.UpdateGeneralFailure, Is.EqualTo(20));
-        Assert.That((int)InstellaExitCode.UpdateServerUnreachable, Is.EqualTo(21));
-        Assert.That((int)InstellaExitCode.UpdateRolledBack, Is.EqualTo(22));
-        Assert.That((int)InstellaExitCode.UpdateRollbackFailed, Is.EqualTo(23));
-        Assert.That((int)InstellaExitCode.UpdateAppCouldNotClose, Is.EqualTo(24));
-        Assert.That((int)InstellaExitCode.UpdateAppUpgradeFailed, Is.EqualTo(25));
+        await Assert.That(Code(InstellaExitCode.UpdateGeneralFailure)).IsEqualTo(20);
+        await Assert.That(Code(InstellaExitCode.UpdateServerUnreachable)).IsEqualTo(21);
+        await Assert.That(Code(InstellaExitCode.UpdateRolledBack)).IsEqualTo(22);
+        await Assert.That(Code(InstellaExitCode.UpdateRollbackFailed)).IsEqualTo(23);
+        await Assert.That(Code(InstellaExitCode.UpdateAppCouldNotClose)).IsEqualTo(24);
+        await Assert.That(Code(InstellaExitCode.UpdateAppUpgradeFailed)).IsEqualTo(25);
     }
 
-    [Test] public void Uninstall_Range_Is_30_To_32()
+    [Test] public async Task Uninstall_Range_Is_30_To_32()
     {
-        Assert.That((int)InstellaExitCode.UninstallGeneralFailure, Is.EqualTo(30));
-        Assert.That((int)InstellaExitCode.UninstallManifestMissing, Is.EqualTo(31));
-        Assert.That((int)InstellaExitCode.UninstallFilesLocked, Is.EqualTo(32));
+        await Assert.That(Code(InstellaExitCode.UninstallGeneralFailure)).IsEqualTo(30);
+        await Assert.That(Code(InstellaExitCode.UninstallManifestMissing)).IsEqualTo(31);
+        await Assert.That(Code(InstellaExitCode.UninstallFilesLocked)).IsEqualTo(32);
     }
 
-    [Test] public void Usage_Range_Is_40_To_41()
+    [Test] public async Task Usage_Range_Is_40_To_41()
     {
-        Assert.That((int)InstellaExitCode.UsageInvalidArgs, Is.EqualTo(40));
-        Assert.That((int)InstellaExitCode.UsageUnknownMode, Is.EqualTo(41));
+        await Assert.That(Code(InstellaExitCode.UsageInvalidArgs)).IsEqualTo(40);
+        await Assert.That(Code(InstellaExitCode.UsageUnknownMode)).IsEqualTo(41);
     }
 
-    [Test] public void Platform_Range_Is_50_To_52()
+    [Test] public async Task Platform_Range_Is_50_To_52()
     {
-        Assert.That((int)InstellaExitCode.UnsupportedPlatform, Is.EqualTo(50));
-        Assert.That((int)InstellaExitCode.InsufficientPrivileges, Is.EqualTo(51));
-        Assert.That((int)InstellaExitCode.InstallationBusy, Is.EqualTo(52));
+        await Assert.That(Code(InstellaExitCode.UnsupportedPlatform)).IsEqualTo(50);
+        await Assert.That(Code(InstellaExitCode.InsufficientPrivileges)).IsEqualTo(51);
+        await Assert.That(Code(InstellaExitCode.InstallationBusy)).IsEqualTo(52);
     }
 }
 
-[TestFixture]
 public class StepResultTests
 {
-    [Test] public void Ok_Is_Success_With_No_Error_Or_Warnings()
+    [Test] public async Task Ok_Is_Success_With_No_Error_Or_Warnings()
     {
         var r = StepResult.Ok;
-        Assert.That(r.Success, Is.True);
-        Assert.That(r.Error, Is.Null);
-        Assert.That(r.Warnings, Is.Null);
+        await Assert.That(r.Success).IsTrue();
+        await Assert.That(r.Error).IsNull();
+        await Assert.That(r.Warnings).IsNull();
     }
 
-    [Test] public void Fail_Carries_Error()
+    [Test] public async Task Fail_Carries_Error()
     {
         var r = StepResult.Fail("boom");
-        Assert.That(r.Success, Is.False);
-        Assert.That(r.Error, Is.EqualTo("boom"));
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.Error).IsEqualTo("boom");
     }
 
-    [Test] public void OkWithWarnings_Carries_Warnings_But_Is_Success()
+    [Test] public async Task OkWithWarnings_Carries_Warnings_But_Is_Success()
     {
         var r = StepResult.OkWithWarnings(new[] { "w1", "w2" });
-        Assert.That(r.Success, Is.True);
-        Assert.That(r.Error, Is.Null);
-        Assert.That(r.Warnings!, Is.EqualTo(new[] { "w1", "w2" }));
+        await Assert.That(r.Success).IsTrue();
+        await Assert.That(r.Error).IsNull();
+        await Assert.That(r.Warnings!).IsEquivalentTo(new[] { "w1", "w2" }, CollectionOrdering.Matching);
     }
 }
 
-[TestFixture]
 public class InstallStageOrderingTests
 {
-    [Test] public void Stages_Appear_In_Canonical_Order()
+    // Read through a call so the values are checked at run time; asserting a constant directly is refused by the analyzer.
+    private static int Stage(InstallStage stage) => (int)stage;
+
+    [Test] public async Task Stages_Appear_In_Canonical_Order()
     {
         // Integer ordering matters: <, > comparisons against stages are
         // used when slotting custom steps before/after a given stage.
-        Assert.That((int)InstallStage.Prereqs, Is.LessThan((int)InstallStage.Extract));
-        Assert.That((int)InstallStage.Extract, Is.LessThan((int)InstallStage.Register));
-        Assert.That((int)InstallStage.Register, Is.LessThan((int)InstallStage.Finalize));
+        await Assert.That(Stage(InstallStage.Prereqs)).IsLessThan(Stage(InstallStage.Extract));
+        await Assert.That(Stage(InstallStage.Extract)).IsLessThan(Stage(InstallStage.Register));
+        await Assert.That(Stage(InstallStage.Register)).IsLessThan(Stage(InstallStage.Finalize));
     }
 }

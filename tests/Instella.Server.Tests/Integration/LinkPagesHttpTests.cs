@@ -6,7 +6,7 @@ using Instella.Server.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -15,13 +15,12 @@ namespace Instella.Server.Tests.Integration;
 /// installer route, the identical 404 for unknown/revoked/expired/retired keys, the password form
 /// and its unlock cookie, the "links" rate limit and the public error page.
 /// </summary>
-[TestFixture]
 public sealed partial class LinkPagesHttpTests
 {
     private PublicPagesServer _server = null!;
     private HttpClient _client = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _server = new PublicPagesServer();
@@ -33,7 +32,7 @@ public sealed partial class LinkPagesHttpTests
         await Scoped<PackageTagService>(t => t.AddTagAsync(PackageDbId("com.test.private"), "partner"));
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _client.Dispose();
@@ -47,18 +46,18 @@ public sealed partial class LinkPagesHttpTests
 
         using var page = await _client.GetAsync($"/get/{key}");
         var html = await page.Content.ReadAsStringAsync();
-        Assert.That(page.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(html, Does.Contain("Secret Tool"));
-        Assert.That(html, Does.Not.Contain("Other Tool"));
+        await Assert.That(page.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(html).Contains("Secret Tool");
+        await Assert.That(html).DoesNotContain("Other Tool");
         var installerUrl = $"/get/{key}/installer/com.test.private/latest/windows/x64/online";
-        Assert.That(html, Does.Contain($"href=\"{installerUrl}\""));
-        Assert.That(page.Headers.CacheControl?.NoStore, Is.True);
-        AssertNoScripts(html);
+        await Assert.That(html).Contains($"href=\"{installerUrl}\"");
+        await Assert.That(page.Headers.CacheControl?.NoStore).IsTrue();
+        await AssertNoScripts(html);
 
         using var download = await _client.GetAsync(installerUrl);
-        Assert.That(download.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(await download.Content.ReadAsStringAsync(), Is.EqualTo("Secret-1.0.0.exe"));
-        Assert.That(await Db(db => db.BuildInstallers.SumAsync(i => i.DownloadCount)), Is.EqualTo(1));
+        await Assert.That(download.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await download.Content.ReadAsStringAsync()).IsEqualTo("Secret-1.0.0.exe");
+        await Assert.That(await Db(db => db.BuildInstallers.SumAsync(i => i.DownloadCount))).IsEqualTo(1);
     }
 
     [Test]
@@ -66,17 +65,17 @@ public sealed partial class LinkPagesHttpTests
     {
         var (_, key) = await CreateLink(new DownloadLinkOptions("Partner", ["partner"]));
 
-        Assert.That((await Get($"/get/{key}/installer/com.test.untagged/latest/windows/x64/online")).Status, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That((await Get($"/get/{key}/installer/com.test.private/1.0.0/windows/x64/online")).Status, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That((await Get($"/get/{key}/installer/com.test.private/latest/windows/x64/nope")).Status, Is.EqualTo(HttpStatusCode.NotFound));
+        await Assert.That((await Get($"/get/{key}/installer/com.test.untagged/latest/windows/x64/online")).Status).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That((await Get($"/get/{key}/installer/com.test.private/1.0.0/windows/x64/online")).Status).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That((await Get($"/get/{key}/installer/com.test.private/latest/windows/x64/nope")).Status).IsEqualTo(HttpStatusCode.NotFound);
     }
 
     [Test]
     public async Task UnknownRevokedExpiredAndRetiredKeys_GetTheSame404()
     {
         var (unknownStatus, unknownHtml) = await Get($"/get/{DownloadLinkService.NewKey()}");
-        Assert.That(unknownStatus, Is.EqualTo(HttpStatusCode.NotFound));
-        AssertNoScripts(unknownHtml);
+        await Assert.That(unknownStatus).IsEqualTo(HttpStatusCode.NotFound);
+        await AssertNoScripts(unknownHtml);
 
         var (revoked, revokedKey) = await CreateLink(new DownloadLinkOptions("r", ["partner"]));
         await Scoped<DownloadLinkService>(l => l.RevokeAsync(revoked.Id));
@@ -88,10 +87,10 @@ public sealed partial class LinkPagesHttpTests
                      $"/get/{retiredKey}/installer/com.test.private/latest/windows/x64/online" })
         {
             var (status, html) = await Get(path);
-            Assert.That(status, Is.EqualTo(HttpStatusCode.NotFound), path);
-            Assert.That(html, Is.EqualTo(unknownHtml), path);
+            await Assert.That(status).IsEqualTo(HttpStatusCode.NotFound).Because(path);
+            await Assert.That(html).IsEqualTo(unknownHtml).Because(path);
         }
-        Assert.That(await Db(db => db.SecurityEvents.AnyAsync(e => e.EventType == SecurityEventType.DownloadLinkRetiredKeyUsed)), Is.True);
+        await Assert.That(await Db(db => db.SecurityEvents.AnyAsync(e => e.EventType == SecurityEventType.DownloadLinkRetiredKeyUsed))).IsTrue();
     }
 
     [Test]
@@ -100,13 +99,13 @@ public sealed partial class LinkPagesHttpTests
         var (link, _) = await CreateLink(new DownloadLinkOptions("Partner", ["partner"], Alias: "partner-downloads"));
 
         var (status, html) = await Get("/get/partner-downloads");
-        Assert.That(status, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(html, Does.Contain("href=\"/get/partner-downloads/installer/com.test.private/latest/windows/x64/online\""));
-        Assert.That((await Get("/get/partner-downloads/installer/com.test.private/latest/windows/x64/online")).Status, Is.EqualTo(HttpStatusCode.OK));
+        await Assert.That(status).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(html).Contains("href=\"/get/partner-downloads/installer/com.test.private/latest/windows/x64/online\"");
+        await Assert.That((await Get("/get/partner-downloads/installer/com.test.private/latest/windows/x64/online")).Status).IsEqualTo(HttpStatusCode.OK);
 
         await Scoped<DownloadLinkService>(l => l.SetAliasAsync(link.Id, "renamed"));
-        Assert.That((await Get("/get/partner-downloads")).Status, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That((await Get("/get/renamed")).Status, Is.EqualTo(HttpStatusCode.OK));
+        await Assert.That((await Get("/get/partner-downloads")).Status).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That((await Get("/get/renamed")).Status).IsEqualTo(HttpStatusCode.OK);
     }
 
     [Test]
@@ -117,46 +116,45 @@ public sealed partial class LinkPagesHttpTests
 
         using var form = await _client.GetAsync($"/get/{key}");
         var formHtml = await form.Content.ReadAsStringAsync();
-        Assert.That(form.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(formHtml, Does.Contain("Password required").And.Not.Contain("Secret Tool"));
-        AssertNoScripts(formHtml);
-        Assert.That((await Get(installerPath)).Status, Is.EqualTo(HttpStatusCode.NotFound), "no cookie, no installer");
+        await Assert.That(form.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(formHtml).Contains("Password required").And.DoesNotContain("Secret Tool");
+        await AssertNoScripts(formHtml);
+        await Assert.That((await Get(installerPath)).Status).IsEqualTo(HttpStatusCode.NotFound).Because("no cookie, no installer");
 
         var antiforgery = Cookies(form);
         var token = Token(formHtml);
 
         using (var wrong = await Post($"/get/{key}", antiforgery, token, "nope"))
         {
-            Assert.That(wrong.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(await wrong.Content.ReadAsStringAsync(), Does.Contain("not right"));
+            await Assert.That(wrong.StatusCode).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(await wrong.Content.ReadAsStringAsync()).Contains("not right");
         }
 
         string unlock;
         using (var right = await Post($"/get/{key}", antiforgery, token, "s3cret"))
         {
-            Assert.That(right.StatusCode, Is.EqualTo(HttpStatusCode.SeeOther));
-            Assert.That(right.Headers.Location?.OriginalString, Is.EqualTo($"/get/{key}"));
+            await Assert.That(right.StatusCode).IsEqualTo(HttpStatusCode.SeeOther);
+            await Assert.That(right.Headers.Location?.OriginalString).IsEqualTo($"/get/{key}");
             var setCookie = right.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(DownloadLinkService.UnlockCookieName + "=", StringComparison.Ordinal));
-            Assert.That(setCookie, Does.Contain($"path=/get/{key}").IgnoreCase);
-            Assert.That(setCookie, Does.Contain("secure").IgnoreCase);
-            Assert.That(setCookie, Does.Contain("httponly").IgnoreCase);
-            Assert.That(setCookie, Does.Contain("samesite=lax").IgnoreCase);
-            Assert.That(setCookie, Does.Not.Contain("expires").IgnoreCase, "a session cookie");
+            await Assert.That(setCookie).Contains($"path=/get/{key}").IgnoringCase();
+            await Assert.That(setCookie).Contains("secure").IgnoringCase();
+            await Assert.That(setCookie).Contains("httponly").IgnoringCase();
+            await Assert.That(setCookie).Contains("samesite=lax").IgnoringCase();
+            await Assert.That(setCookie).DoesNotContain("expires").IgnoringCase().Because("a session cookie");
             unlock = setCookie.Split(';')[0];
         }
 
         var (status, html) = await Get($"/get/{key}", unlock);
-        Assert.That(status, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(html, Does.Contain("Secret Tool"));
-        Assert.That((await Get(installerPath, unlock)).Status, Is.EqualTo(HttpStatusCode.OK));
+        await Assert.That(status).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(html).Contains("Secret Tool");
+        await Assert.That((await Get(installerPath, unlock)).Status).IsEqualTo(HttpStatusCode.OK);
 
         var newKey = await Scoped<DownloadLinkService, string?>(l => l.RegenerateKeyAsync(link.Id));
-        Assert.That((await Get($"/get/{key}", unlock)).Status, Is.EqualTo(HttpStatusCode.NotFound), "the old key is dead");
+        await Assert.That((await Get($"/get/{key}", unlock)).Status).IsEqualTo(HttpStatusCode.NotFound).Because("the old key is dead");
         var (newStatus, newHtml) = await Get($"/get/{newKey}", unlock);
-        Assert.That(newStatus, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(newHtml, Does.Contain("Password required"), "the old generation's cookie no longer unlocks");
-        Assert.That((await Get($"/get/{newKey}/installer/com.test.private/latest/windows/x64/online", unlock)).Status,
-            Is.EqualTo(HttpStatusCode.NotFound));
+        await Assert.That(newStatus).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(newHtml).Contains("Password required").Because("the old generation's cookie no longer unlocks");
+        await Assert.That((await Get($"/get/{newKey}/installer/com.test.private/latest/windows/x64/online", unlock)).Status).IsEqualTo(HttpStatusCode.NotFound);
     }
 
     [Test]
@@ -169,14 +167,14 @@ public sealed partial class LinkPagesHttpTests
         using (var right = await Post($"/get/{key}", Cookies(form), token, "s3cret"))
             unlock = right.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith(DownloadLinkService.UnlockCookieName + "=", StringComparison.Ordinal)).Split(';')[0];
         var installerPath = $"/get/{key}/installer/com.test.private/latest/windows/x64/online";
-        Assert.That((await Get(installerPath, unlock)).Status, Is.EqualTo(HttpStatusCode.OK));
+        await Assert.That((await Get(installerPath, unlock)).Status).IsEqualTo(HttpStatusCode.OK);
 
         await Scoped<DownloadLinkService>(l => l.SetPasswordAsync(link.Id, "changed"));
 
         var (status, html) = await Get($"/get/{key}", unlock);
-        Assert.That(status, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(html, Does.Contain("Password required"));
-        Assert.That((await Get(installerPath, unlock)).Status, Is.EqualTo(HttpStatusCode.NotFound));
+        await Assert.That(status).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(html).Contains("Password required");
+        await Assert.That((await Get(installerPath, unlock)).Status).IsEqualTo(HttpStatusCode.NotFound);
     }
 
     [Test]
@@ -190,11 +188,11 @@ public sealed partial class LinkPagesHttpTests
         for (var i = 0; i <= DownloadLinkService.FreePasswordFailures; i++)
         {
             using var wrong = await Post($"/get/{key}", antiforgery, token, "nope");
-            Assert.That(wrong.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            await Assert.That(wrong.StatusCode).IsEqualTo(HttpStatusCode.OK);
         }
         using var blocked = await Post($"/get/{key}", antiforgery, token, "s3cret");
-        Assert.That(blocked.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
-        Assert.That(await blocked.Content.ReadAsStringAsync(), Does.Contain("Too many wrong passwords"));
+        await Assert.That(blocked.StatusCode).IsEqualTo(HttpStatusCode.TooManyRequests);
+        await Assert.That(await blocked.Content.ReadAsStringAsync()).Contains("Too many wrong passwords");
     }
 
     [Test]
@@ -204,9 +202,9 @@ public sealed partial class LinkPagesHttpTests
 
         using var response = await _client.PostAsync($"/get/{key}", new FormUrlEncodedContent(new Dictionary<string, string> { ["Password"] = "s3cret" }));
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(response.Headers.Contains("Set-Cookie") && response.Headers.GetValues("Set-Cookie")
-            .Any(c => c.StartsWith(DownloadLinkService.UnlockCookieName, StringComparison.Ordinal)), Is.False);
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(response.Headers.Contains("Set-Cookie") && response.Headers.GetValues("Set-Cookie")
+            .Any(c => c.StartsWith(DownloadLinkService.UnlockCookieName, StringComparison.Ordinal))).IsFalse();
     }
 
     [Test]
@@ -216,8 +214,8 @@ public sealed partial class LinkPagesHttpTests
 
         var (status, html) = await Get($"/get/{key}");
 
-        Assert.That(status, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(html, Does.Contain("Nothing is available"));
+        await Assert.That(status).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(html).Contains("Nothing is available");
     }
 
     [Test]
@@ -233,7 +231,7 @@ public sealed partial class LinkPagesHttpTests
             statuses.Add(response.StatusCode);
         }
 
-        Assert.That(statuses, Is.EqualTo(new[] { HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.TooManyRequests }));
+        await Assert.That(statuses).IsEquivalentTo(new[] { HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.TooManyRequests }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -247,13 +245,13 @@ public sealed partial class LinkPagesHttpTests
         using var response = await client.GetAsync($"/get/{DownloadLinkService.NewKey()}");
         var html = await response.Content.ReadAsStringAsync();
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError));
-        Assert.That(html, Does.Contain("<h1>Error</h1>"));
-        AssertNoScripts(html);
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.InternalServerError);
+        await Assert.That(html).Contains("<h1>Error</h1>");
+        await AssertNoScripts(html);
 
         using var direct = await client.GetAsync("/public-error");
-        Assert.That(direct.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        AssertNoScripts(await direct.Content.ReadAsStringAsync());
+        await Assert.That(direct.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await AssertNoScripts(await direct.Content.ReadAsStringAsync());
     }
 
     // ---- helpers ----------------------------------------------------------------------------------
@@ -312,9 +310,9 @@ public sealed partial class LinkPagesHttpTests
     [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
     private static partial Regex TokenPattern();
 
-    private static void AssertNoScripts(string html)
+    private static async Task AssertNoScripts(string html)
     {
-        Assert.That(html, Does.Not.Contain("<script").IgnoreCase);
-        Assert.That(html, Does.Not.Contain("blazor").IgnoreCase);
+        await Assert.That(html).DoesNotContain("<script").IgnoringCase();
+        await Assert.That(html).DoesNotContain("blazor").IgnoringCase();
     }
 }

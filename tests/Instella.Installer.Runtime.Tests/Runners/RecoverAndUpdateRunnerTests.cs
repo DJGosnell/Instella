@@ -11,12 +11,11 @@ using Instella.Installer.Runtime.Core.Transactions;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.Tests.Transactions;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
 /// <summary>The recover and update mode runners' own contracts.</summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public sealed class RecoverAndUpdateRunnerTests
 {
     private static readonly TimeSpan[] NoDelays = [TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero];
@@ -24,14 +23,14 @@ public sealed class RecoverAndUpdateRunnerTests
     private Func<string?> _savedStub = null!;
 
     // The updater only updates the folder its stub lives in; these tests use _root for both.
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _savedStub = InstallPaths.StubDirectory;
         InstallPaths.StubDirectory = () => _root;
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => InstallPaths.StubDirectory = _savedStub;
 
     [Test]
@@ -46,7 +45,7 @@ public sealed class RecoverAndUpdateRunnerTests
 
         var exit = await Runner(fs).RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -80,7 +79,7 @@ public sealed class RecoverAndUpdateRunnerTests
 
         await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(windows, Is.Zero, "a service update shows no window");
+        await Assert.That(windows).IsEqualTo(0).Because("a service update shows no window");
     }
 
     [Test]
@@ -100,8 +99,8 @@ public sealed class RecoverAndUpdateRunnerTests
 
         var exit = await Runner(fs, sink).RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UpdateGeneralFailure));
-        Assert.That(sink.Entries.Any(e => e.Message.Contains("belongs to another app")), Is.True);
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UpdateGeneralFailure);
+        await Assert.That(sink.Entries.Any(e => e.Message.Contains("belongs to another app"))).IsTrue();
     }
 
     [Test]
@@ -115,13 +114,13 @@ public sealed class RecoverAndUpdateRunnerTests
         await txn.StageFileAsync("app.exe", new MemoryStream(Encoding.UTF8.GetBytes("v2")), null, null, false, CancellationToken.None);
         await txn.VerifyAsync(CancellationToken.None);
         faulty.Arm(2);   // the journal reaches Committing; the first live rename fails
-        Assert.ThrowsAsync<IOException>(() => txn.CommitAsync());
+        await Assert.ThrowsExactlyAsync<IOException>(() => txn.CommitAsync());
 
         var exit = await new RecoverModeRunner(new RecordingLogger(new RecordingSink()), fs)
             .RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Recover, _root), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(Encoding.UTF8.GetString((await fs.ReadAllBytesAsync(app, CancellationToken.None)).Value!), Is.EqualTo("v1"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(Encoding.UTF8.GetString((await fs.ReadAllBytesAsync(app, CancellationToken.None)).Value!)).IsEqualTo("v1");
     }
 
     [Test]
@@ -137,14 +136,14 @@ public sealed class RecoverAndUpdateRunnerTests
         var exit = await new RecoverModeRunner(new RecordingLogger(new RecordingSink()), fs)
             .RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Recover, _root), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UpdateRollbackFailed));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UpdateRollbackFailed);
     }
 
     [Test]
     public async Task Update_WithInvalidArguments_Exits40()
     {
         var exit = await Runner(new InMemoryFileSystem()).RunAsync(["--update", "--app-path"], CancellationToken.None);
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -159,13 +158,14 @@ public sealed class RecoverAndUpdateRunnerTests
 
         var exit = await Runner(fs).RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UpdateGeneralFailure));
-        Assert.That(fs.Snapshot().Keys, Is.EquivalentTo(new[] { Path.Combine(_root, "app.exe") }));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UpdateGeneralFailure);
+        await Assert.That(fs.Snapshot().Keys).IsEquivalentTo(new[] { Path.Combine(_root, "app.exe") });
     }
 
-    [TestCase(false, ExpectedResult = true)]
-    [TestCase(true, ExpectedResult = false)]
-    public async Task<bool> Update_PlainHttpServerInTheInstalledManifest_IsRefusedUnlessAllowed(bool allowInsecure)
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task Update_PlainHttpServerInTheInstalledManifest_IsRefusedUnlessAllowed(bool allowInsecure, bool expected)
     {
         var fs = new InMemoryFileSystem();
         fs.AddFile(Path.Combine(_root, "app.exe"), Encoding.UTF8.GetBytes("v1"));
@@ -184,7 +184,7 @@ public sealed class RecoverAndUpdateRunnerTests
 
         await Runner(fs, sink).RunAsync(args, CancellationToken.None);
 
-        return sink.Entries.Any(e => e.Message.Contains("plain http"));
+        await Assert.That(sink.Entries.Any(e => e.Message.Contains("plain http"))).IsEqualTo(expected);
     }
 
     private static UpdateModeRunner Runner(InMemoryFileSystem fs, RecordingSink? sink = null)

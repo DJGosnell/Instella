@@ -7,39 +7,27 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Runtime.UI.Windows;
 using Instella.Installer.Runtime.UI.Windows.Widgets;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Core.Executors;
 
 namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 
-[TestFixture]
-[Apartment(ApartmentState.STA)]
-[Platform("Win")]
+[STAThreadExecutor]
+[RunOn(OS.Windows)]
+[SupportedOSPlatform("windows")]
 public sealed class Win32PagePanelTests
 {
-    private nint _parent;
-    private nint _hInstance;
-
-    [OneTimeSetUp]
-    [SupportedOSPlatform("windows")]
-    public void FixtureSetUp()
-    {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows-only tests.");
-        (_parent, _hInstance) = Win32TestHost.CreateOffscreenParent();
-    }
-
-    [OneTimeTearDown]
-    public void FixtureTearDown() => Win32TestHost.DestroyParent(_parent);
-
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows-only tests.");
+        if (!OperatingSystem.IsWindows()) Skip.Test("Windows-only tests.");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void Constructor_materializesEveryWidget_intoBindings()
+    public async Task Constructor_materializesEveryWidget_intoBindings()
     {
+        using var testHost = Win32TestHost.OpenParent();
         var spec = MakeSpec("p1",
             new Heading("Title"),
             new TextInput("Name") { Id = "name" },
@@ -47,24 +35,25 @@ public sealed class Win32PagePanelTests
 
         var state = new PageState();
         using var panel = new Win32PagePanel(
-            _parent, spec, state, _hInstance,
+            testHost.Parent, spec, state, testHost.HInstance,
             bodyFont: 0, headerFont: 0,
             panelLeft: 0, panelTop: 0, panelWidth: 400, dpi: 96);
 
-        Assert.That(panel.Instances.Count, Is.EqualTo(3));
+        await Assert.That(panel.Instances.Count).IsEqualTo(3);
         // Each widget contributes at least one binding; bindings count is
         // >= instance count because compound widgets register auxiliary IDs.
-        Assert.That(panel.Bindings.Count, Is.GreaterThanOrEqualTo(panel.Instances.Count));
+        await Assert.That(panel.Bindings.Count).IsGreaterThanOrEqualTo(panel.Instances.Count);
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void HandleCommand_roundTripsThroughFactoryAndPump()
+    public async Task HandleCommand_roundTripsThroughFactoryAndPump()
     {
+        using var testHost = Win32TestHost.OpenParent();
         var spec = MakeSpec("p1", new CheckBox("Accept", Default: false) { Id = "accept" });
         var state = new PageState();
         using var panel = new Win32PagePanel(
-            _parent, spec, state, _hInstance,
+            testHost.Parent, spec, state, testHost.HInstance,
             bodyFont: 0, headerFont: 0,
             panelLeft: 0, panelTop: 0, panelWidth: 400, dpi: 96);
 
@@ -72,14 +61,15 @@ public sealed class Win32PagePanelTests
         Win32.SendMessageW(checkbox.PrimaryHwnd, BM.SETCHECK, (nuint)BST.CHECKED, 0);
 
         var wParam = (nuint)((BN.CLICKED << 16) | (checkbox.PrimaryControlId & 0xFFFF));
-        Assert.That(panel.HandleCommand(wParam, checkbox.PrimaryHwnd), Is.True);
-        Assert.That(state.Bool("accept"), Is.True);
+        await Assert.That(panel.HandleCommand(wParam, checkbox.PrimaryHwnd)).IsTrue();
+        await Assert.That(state.Bool("accept")).IsTrue();
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void PageStateChanged_reAppliesVisibilityPredicate()
+    public async Task PageStateChanged_reAppliesVisibilityPredicate()
     {
+        using var testHost = Win32TestHost.OpenParent();
         var spec = MakeSpec("p1",
             new CheckBox("Show details", Default: false) { Id = "show" },
             new Paragraph("Hidden until checked")
@@ -89,7 +79,7 @@ public sealed class Win32PagePanelTests
 
         var state = new PageState();
         using var panel = new Win32PagePanel(
-            _parent, spec, state, _hInstance,
+            testHost.Parent, spec, state, testHost.HInstance,
             bodyFont: 0, headerFont: 0,
             panelLeft: 0, panelTop: 0, panelWidth: 400, dpi: 96);
 
@@ -98,13 +88,14 @@ public sealed class Win32PagePanelTests
         // The panel has no direct "IsVisible" surface — we assert the
         // refresh path completes without exception, which demonstrates
         // the StateChanged subscription is wired.
-        Assert.DoesNotThrow(() => panel.RefreshFromState());
+        await Assert.That(() => panel.RefreshFromState()).ThrowsNothing();
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void CanContinue_returnsPredicateResult()
+    public async Task CanContinue_returnsPredicateResult()
     {
+        using var testHost = Win32TestHost.OpenParent();
         var spec = new PageSpec(
             Id: "p",
             Widgets: new List<Widget> { new CheckBox("Accept") { Id = "acc" } },
@@ -115,24 +106,25 @@ public sealed class Win32PagePanelTests
 
         var state = new PageState();
         using var panel = new Win32PagePanel(
-            _parent, spec, state, _hInstance,
+            testHost.Parent, spec, state, testHost.HInstance,
             bodyFont: 0, headerFont: 0,
             panelLeft: 0, panelTop: 0, panelWidth: 400, dpi: 96);
 
-        Assert.That(panel.CanContinue(), Is.False);
+        await Assert.That(panel.CanContinue()).IsFalse();
 
         state.Set("acc", true);
-        Assert.That(panel.CanContinue(), Is.True);
+        await Assert.That(panel.CanContinue()).IsTrue();
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void Dispose_destroysEveryOwnedHwnd()
+    public async Task Dispose_destroysEveryOwnedHwnd()
     {
+        using var testHost = Win32TestHost.OpenParent();
         var spec = MakeSpec("p", new Heading("X"), new TextInput("Y"));
         var state = new PageState();
         var panel = new Win32PagePanel(
-            _parent, spec, state, _hInstance,
+            testHost.Parent, spec, state, testHost.HInstance,
             bodyFont: 0, headerFont: 0,
             panelLeft: 0, panelTop: 0, panelWidth: 400, dpi: 96);
 
@@ -141,7 +133,7 @@ public sealed class Win32PagePanelTests
 
         // After Dispose, a second Dispose must be a no-op — no crash, no
         // double DestroyWindow. This also tests idempotence of the guard.
-        Assert.DoesNotThrow(() => panel.Dispose());
+        await Assert.That(() => panel.Dispose()).ThrowsNothing();
         // The handle may or may not be recycled by Windows; we cannot
         // reliably assert it's invalid. The stronger contract is that
         // repeated disposal doesn't throw.

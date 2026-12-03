@@ -6,30 +6,29 @@ using Instella.Core.Manifest;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Installation;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Testing.Tests;
 
-[TestFixture]
 public class InstellaTestHarnessTests
 {
     [Test]
-    public void Build_with_defaults_yields_populated_context()
+    public async Task Build_with_defaults_yields_populated_context()
     {
         var harness = InstellaTestHarness.Create().Build();
 
-        Assert.That(harness.Context.AppName, Is.EqualTo("FakeApp"));
-        Assert.That(harness.Context.AppId, Is.EqualTo("com.instella.tests.fake"));
-        Assert.That(harness.Context.AppVersion, Is.EqualTo(new Version(1, 0, 0)));
-        Assert.That(harness.Context.Mode, Is.EqualTo(InstellaMode()));
-        Assert.That(harness.Context.Scope, Is.EqualTo(InstallationScope.PerUser));
-        Assert.That(harness.Context.FileSystem, Is.SameAs(harness.FileSystem));
-        Assert.That(harness.Context.Platform, Is.SameAs(harness.PlatformServices));
-        Assert.That(harness.Context.Log, Is.SameAs(harness.Logger));
+        await Assert.That(harness.Context.AppName).IsEqualTo("FakeApp");
+        await Assert.That(harness.Context.AppId).IsEqualTo("com.instella.tests.fake");
+        await Assert.That(harness.Context.AppVersion).IsEqualTo(new Version(1, 0, 0));
+        await Assert.That(harness.Context.Mode).IsEqualTo(InstellaMode());
+        await Assert.That(harness.Context.Scope).IsEqualTo(InstallationScope.PerUser);
+        await Assert.That(harness.Context.FileSystem).IsSameReferenceAs(harness.FileSystem);
+        await Assert.That(harness.Context.Platform).IsSameReferenceAs(harness.PlatformServices);
+        await Assert.That(harness.Context.Log).IsSameReferenceAs(harness.Logger);
     }
 
     [Test]
-    public void Builder_chain_sets_all_fields()
+    public async Task Builder_chain_sets_all_fields()
     {
         var sink = new RecordingSink();
         var harness = InstellaTestHarness.Create()
@@ -45,15 +44,15 @@ public class InstellaTestHarnessTests
             .WithLogSink(sink)
             .Build();
 
-        Assert.That(harness.Context.AppId, Is.EqualTo("com.example"));
-        Assert.That(harness.Context.AppName, Is.EqualTo("Example"));
-        Assert.That(harness.Context.AppVersion, Is.EqualTo(new Version(2, 3, 4)));
-        Assert.That(harness.Context.Mode, Is.EqualTo(InstallerMode.Update));
-        Assert.That(harness.Context.InstallPath, Is.EqualTo("/opt/example"));
-        Assert.That(harness.Context.Scope, Is.EqualTo(InstallationScope.SystemWide));
-        Assert.That(harness.Context.Options.Elevation, Is.EqualTo(ElevationMode.SystemWide));
-        Assert.That(harness.Context.Manifest.ServerUrl, Is.EqualTo("https://u.example.test"));
-        Assert.That(harness.LogSink, Is.SameAs(sink));
+        await Assert.That(harness.Context.AppId).IsEqualTo("com.example");
+        await Assert.That(harness.Context.AppName).IsEqualTo("Example");
+        await Assert.That(harness.Context.AppVersion).IsEqualTo(new Version(2, 3, 4));
+        await Assert.That(harness.Context.Mode).IsEqualTo(InstallerMode.Update);
+        await Assert.That(harness.Context.InstallPath).IsEqualTo("/opt/example");
+        await Assert.That(harness.Context.Scope).IsEqualTo(InstallationScope.SystemWide);
+        await Assert.That(harness.Context.Options.Elevation).IsEqualTo(ElevationMode.SystemWide);
+        await Assert.That(harness.Context.Manifest.ServerUrl).IsEqualTo("https://u.example.test");
+        await Assert.That(harness.LogSink).IsSameReferenceAs(sink);
     }
 
     [Test]
@@ -63,10 +62,10 @@ public class InstellaTestHarnessTests
 
         var result = await harness.RunStepAsync(new PassingStep());
 
-        Assert.That(result.Success, Is.True);
-        Assert.That(result.Steps.Count, Is.EqualTo(1));
-        Assert.That(result.Steps[0].Name, Is.EqualTo("passing"));
-        Assert.That(result.Steps[0].Outcome, Is.EqualTo(StepOutcome.Succeeded));
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Steps.Count).IsEqualTo(1);
+        await Assert.That(result.Steps[0].Name).IsEqualTo("passing");
+        await Assert.That(result.Steps[0].Outcome).IsEqualTo(StepOutcome.Succeeded);
     }
 
     [Test]
@@ -76,8 +75,7 @@ public class InstellaTestHarnessTests
         await harness.RunStepAsync(new LoggingStep());
 
         var messages = harness.LogSink.Entries.Select(e => e.Message).ToArray();
-        Assert.That(messages.Any(m => m.Contains("[step:logging] inside step")), Is.True,
-            $"expected a scoped 'inside step' message. actual: {string.Join(" | ", messages)}");
+        await Assert.That(messages.Any(m => m.Contains("[step:logging] inside step"))).IsTrue().Because($"expected a scoped 'inside step' message. actual: {string.Join(" | ", messages)}");
     }
 
     [Test]
@@ -104,8 +102,8 @@ public class InstellaTestHarnessTests
 
         var result = await harness.RunStepAsync(new FailingStep("boom"));
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Is.EqualTo("boom"));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("boom");
     }
 
     [Test]
@@ -117,8 +115,8 @@ public class InstellaTestHarnessTests
             RegistryHive.CurrentUser, "Software\\Harness", "Enabled",
             InstellaRegistryValueKind.DWord, 1));
 
-        Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, "Software\\Harness", "Enabled"), Is.EqualTo(1));
-        Assert.That(harness.Registry.Snapshot().Count, Is.EqualTo(1));
+        await Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, "Software\\Harness", "Enabled")).IsEqualTo(1);
+        await Assert.That(harness.Registry.Snapshot().Count).IsEqualTo(1);
     }
 
     [Test]
@@ -133,16 +131,16 @@ public class InstellaTestHarnessTests
             new PassingStep("c"),
         });
 
-        Assert.That(result.Success, Is.True);
-        Assert.That(result.Steps.Count, Is.EqualTo(3));
-        Assert.That(result.Steps.Select(s => s.Name).ToArray(), Is.EqualTo(new[] { "a", "b", "c" }));
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Steps.Count).IsEqualTo(3);
+        await Assert.That(result.Steps.Select(s => s.Name).ToArray()).IsEquivalentTo(new[] { "a", "b", "c" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void RunFullAsync_without_installer_throws()
+    public async Task RunFullAsync_without_installer_throws()
     {
         var harness = InstellaTestHarness.Create().Build();
-        Assert.ThrowsAsync<InvalidOperationException>(() => harness.RunFullAsync());
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => harness.RunFullAsync());
     }
 
     [Test]
@@ -156,12 +154,12 @@ public class InstellaTestHarnessTests
 
         var exit = await harness.RunFullAsync();
 
-        Assert.That(exit, Is.EqualTo(42));
-        Assert.That(installer.CapturedArgs, Is.EqualTo(new[] { "--silent", "--path", "C:\\install" }));
+        await Assert.That(exit).IsEqualTo(42);
+        await Assert.That(installer.CapturedArgs).IsEquivalentTo(new[] { "--silent", "--path", "C:\\install" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void WithPageState_exposes_seeded_values_through_PageStates()
+    public async Task WithPageState_exposes_seeded_values_through_PageStates()
     {
         var harness = InstellaTestHarness.Create()
             .WithPageState("welcome", state =>
@@ -171,9 +169,9 @@ public class InstellaTestHarnessTests
             })
             .Build();
 
-        Assert.That(harness.PageStates.ContainsKey("welcome"), Is.True);
-        Assert.That(harness.PageStates["welcome"].Bool("agree"), Is.True);
-        Assert.That(harness.PageStates["welcome"].Text("userName"), Is.EqualTo("Alice"));
+        await Assert.That(harness.PageStates.ContainsKey("welcome")).IsTrue();
+        await Assert.That(harness.PageStates["welcome"].Bool("agree")).IsTrue();
+        await Assert.That(harness.PageStates["welcome"].Text("userName")).IsEqualTo("Alice");
     }
 
     [Test]
@@ -185,8 +183,8 @@ public class InstellaTestHarnessTests
 
         await harness.DisposeAsync();
 
-        Assert.That(harness.Context.PayloadArchive, Is.Null);
-        Assert.Throws<ObjectDisposedException>(() => _ = stream.Length);
+        await Assert.That(harness.Context.PayloadArchive).IsNull();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = stream.Length);
     }
 
     private static InstallerMode InstellaMode() => InstallerMode.FirstInstall;

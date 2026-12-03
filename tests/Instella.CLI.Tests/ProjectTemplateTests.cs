@@ -1,9 +1,7 @@
 using Instella.CLI.Templates;
-using NUnit.Framework;
 
 namespace Instella.CLI.Tests;
 
-[TestFixture]
 public class ProjectTemplateTests
 {
     [Test]
@@ -15,8 +13,8 @@ public class ProjectTemplateTests
         {
             await ProjectTemplate.ExtractAsync(tempDir, new TemplateOptions { AppName = "TestApp" });
             var csproj = await File.ReadAllTextAsync(Path.Combine(tempDir, "TestApp.Installer", "TestApp.Installer.csproj"));
-            Assert.That(csproj, Does.Contain("<OutputItemType>_InstellaPayloadAssembly</OutputItemType>"));
-            Assert.That(csproj, Does.Contain("<SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>"));
+            await Assert.That(csproj).Contains("<OutputItemType>_InstellaPayloadAssembly</OutputItemType>");
+            await Assert.That(csproj).Contains("<SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>");
         }
         finally
         {
@@ -32,7 +30,7 @@ public class ProjectTemplateTests
         {
             await ProjectTemplate.ExtractAsync(tempDir, new TemplateOptions { AppName = "TestApp" });
             var gitignore = await File.ReadAllTextAsync(Path.Combine(tempDir, "TestApp.Installer", ".gitignore"));
-            Assert.That(gitignore.Split('\n').Select(l => l.Trim()), Does.Contain("*.pem"));
+            await Assert.That(gitignore.Split('\n').Select(l => l.Trim())).Contains("*.pem");
         }
         finally
         {
@@ -48,7 +46,7 @@ public class ProjectTemplateTests
         {
             var options = new TemplateOptions { AppName = "TestApp" };
             await ProjectTemplate.ExtractAsync(tempDir, options);
-            Assert.That(Directory.Exists(Path.Combine(tempDir, "TestApp.Installer")), Is.True);
+            await Assert.That(Directory.Exists(Path.Combine(tempDir, "TestApp.Installer"))).IsTrue();
         }
         finally
         {
@@ -71,15 +69,15 @@ public class ProjectTemplateTests
             await ProjectTemplate.ExtractAsync(tempDir, options);
 
             var csprojPath = Path.Combine(tempDir, "TestApp.Installer", "TestApp.Installer.csproj");
-            Assert.That(File.Exists(csprojPath), Is.True);
+            await Assert.That(File.Exists(csprojPath)).IsTrue();
 
             var content = await File.ReadAllTextAsync(csprojPath);
-            Assert.That(content, Does.Contain("<AssemblyName>TestApp.Installer</AssemblyName>"));
-            Assert.That(content, Does.Contain("<OutputType>WinExe</OutputType>"));
-            Assert.That(content, Does.Contain("Instella.Installer.Runtime"));
-            Assert.That(content, Does.Contain("Instella.Installer.Build"));
-            Assert.That(content, Does.Contain("<InstellaPayload>true</InstellaPayload>"));
-            Assert.That(content, Does.Contain("<ReferenceOutputAssembly>false</ReferenceOutputAssembly>"));
+            await Assert.That(content).Contains("<AssemblyName>TestApp.Installer</AssemblyName>");
+            await Assert.That(content).Contains("<OutputType>WinExe</OutputType>");
+            await Assert.That(content).Contains("Instella.Installer.Runtime");
+            await Assert.That(content).Contains("Instella.Installer.Build");
+            await Assert.That(content).Contains("<InstellaPayload>true</InstellaPayload>");
+            await Assert.That(content).Contains("<ReferenceOutputAssembly>false</ReferenceOutputAssembly>");
         }
         finally
         {
@@ -102,15 +100,15 @@ public class ProjectTemplateTests
             await ProjectTemplate.ExtractAsync(tempDir, options);
 
             var programPath = Path.Combine(tempDir, "TestApp.Installer", "Program.cs");
-            Assert.That(File.Exists(programPath), Is.True);
+            await Assert.That(File.Exists(programPath)).IsTrue();
 
             var content = await File.ReadAllTextAsync(programPath);
-            Assert.That(content, Does.Contain("using Instella.Installer.Runtime.Builders;"));
-            Assert.That(content, Does.Contain("InstellaInstaller.Create()"));
-            Assert.That(content, Does.Contain(".WithApp(\"TestApp\", \"com.test.app\""));
-            Assert.That(content, Does.Contain(".WithServer(\"https://test.example.com\")"));
-            Assert.That(content, Does.Contain(".Build()"));
-            Assert.That(content, Does.Contain(".RunAsync(args)"));
+            await Assert.That(content).Contains("using Instella.Installer.Runtime.Builders;");
+            await Assert.That(content).Contains("InstellaInstaller.Create()");
+            await Assert.That(content).Contains(".WithApp(\"TestApp\", \"com.test.app\"");
+            await Assert.That(content).Contains(".WithServer(\"https://test.example.com\")");
+            await Assert.That(content).Contains(".Build()");
+            await Assert.That(content).Contains(".RunAsync(args)");
         }
         finally
         {
@@ -128,12 +126,12 @@ public class ProjectTemplateTests
             await ProjectTemplate.ExtractAsync(tempDir, options);
 
             var readmePath = Path.Combine(tempDir, "TestApp.Installer", "README.md");
-            Assert.That(File.Exists(readmePath), Is.True);
+            await Assert.That(File.Exists(readmePath)).IsTrue();
 
             var content = await File.ReadAllTextAsync(readmePath);
-            Assert.That(content, Does.Contain("# TestApp Installer"));
-            Assert.That(content, Does.Contain("dotnet publish"));
-            Assert.That(content, Does.Contain("dotnet run"));
+            await Assert.That(content).Contains("# TestApp Installer");
+            await Assert.That(content).Contains("dotnet publish");
+            await Assert.That(content).Contains("dotnet run");
         }
         finally
         {
@@ -153,7 +151,7 @@ public class ProjectTemplateTests
             await ProjectTemplate.ExtractAsync(tempDir, options);
 
             var manifestPath = Path.Combine(tempDir, "TestApp.Installer", "instella.json");
-            Assert.That(File.Exists(manifestPath), Is.False);
+            await Assert.That(File.Exists(manifestPath)).IsFalse();
         }
         finally
         {
@@ -172,7 +170,7 @@ public class ProjectTemplateTests
 
             var programPath = Path.Combine(tempDir, "MyCoolApp.Installer", "Program.cs");
             var content = await File.ReadAllTextAsync(programPath);
-            Assert.That(content, Does.Contain("com.example.my-cool-app"));
+            await Assert.That(content).Contains("com.example.my-cool-app");
         }
         finally
         {
@@ -188,7 +186,7 @@ public class ProjectTemplateTests
         {
             var options = new TemplateOptions { AppName = "My App Name" };
             await ProjectTemplate.ExtractAsync(tempDir, options);
-            Assert.That(Directory.Exists(Path.Combine(tempDir, "MyAppName.Installer")), Is.True);
+            await Assert.That(Directory.Exists(Path.Combine(tempDir, "MyAppName.Installer"))).IsTrue();
         }
         finally
         {
@@ -204,7 +202,7 @@ public class ProjectTemplateTests
         {
             var options = new TemplateOptions { AppName = "My-App_Test123" };
             await ProjectTemplate.ExtractAsync(tempDir, options);
-            Assert.That(Directory.Exists(Path.Combine(tempDir, "MyApp_Test123.Installer")), Is.True);
+            await Assert.That(Directory.Exists(Path.Combine(tempDir, "MyApp_Test123.Installer"))).IsTrue();
         }
         finally
         {
@@ -223,7 +221,7 @@ public class ProjectTemplateTests
 
             var programPath = Path.Combine(tempDir, "TestApp.Installer", "Program.cs");
             var content = await File.ReadAllTextAsync(programPath);
-            Assert.That(content, Does.Contain("https://updates.example.com"));
+            await Assert.That(content).Contains("https://updates.example.com");
         }
         finally
         {
@@ -243,7 +241,7 @@ public class ProjectTemplateTests
             var csprojPath = Path.Combine(tempDir, "TestAppName.Installer", "TestAppName.Installer.csproj");
             var content = await File.ReadAllTextAsync(csprojPath);
             // Name was sanitized before XML escaping — AssemblyName should not contain < or >.
-            Assert.That(content, Does.Not.Contain("<AssemblyName>Test<"));
+            await Assert.That(content).DoesNotContain("<AssemblyName>Test<");
         }
         finally
         {
@@ -261,9 +259,9 @@ public class ProjectTemplateTests
             using var cts = new CancellationTokenSource();
             cts.Cancel();
 
-            var ex = Assert.CatchAsync<OperationCanceledException>(async () =>
+            var ex = await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 await ProjectTemplate.ExtractAsync(tempDir, options, cts.Token));
-            Assert.That(ex, Is.Not.Null);
+            await Assert.That(ex).IsNotNull();
         }
         finally
         {
@@ -286,7 +284,7 @@ public class ProjectTemplateTests
 
             var csprojPath = Path.Combine(tempDir, "TestApp.Installer", "TestApp.Installer.csproj");
             var content = await File.ReadAllTextAsync(csprojPath);
-            Assert.That(content, Does.Contain(@"..\src\MyApp\MyApp.csproj"));
+            await Assert.That(content).Contains(@"..\src\MyApp\MyApp.csproj");
         }
         finally
         {

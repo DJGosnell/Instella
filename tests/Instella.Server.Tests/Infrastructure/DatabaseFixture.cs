@@ -3,7 +3,6 @@ using Instella.Server.Data;
 using Instella.Server.Data.Entities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Infrastructure;
 

@@ -13,7 +13,7 @@ using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Installation.BuiltIn;
 using Instella.Installer.Runtime.Installation.Builders;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.AppUpgrade;
 
@@ -22,7 +22,7 @@ namespace Instella.Installer.Runtime.Tests.AppUpgrade;
 /// fakes: the arguments for each mode, and a failure (exit code, timeout, bad declaration) rolling
 /// the install back with exit 15.
 /// </summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public class AppUpgradeInstallTests
 {
     private static readonly string Upgrade = OperatingSystem.IsWindows() ? "ExampleApp.Upgrade.exe" : "ExampleApp.Upgrade";
@@ -33,7 +33,7 @@ public class AppUpgradeInstallTests
     private FakePlatformServices _platform = null!;
     private readonly List<InstellaTestHarness> _harnesses = [];
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -41,7 +41,7 @@ public class AppUpgradeInstallTests
             : OperatingSystem.IsMacOS() ? Instella.Core.Platform.TargetPlatform.MacOS : Instella.Core.Platform.TargetPlatform.Linux);
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown()
     {
         foreach (var h in _harnesses) await h.DisposeAsync();
@@ -97,22 +97,24 @@ public class AppUpgradeInstallTests
     {
         var h = Harness("1.0");
         string? journalDuringRun = null;
+        bool? newFilesInPlace = null;
         h.WhenProgramRuns(run =>
         {
             journalDuringRun = JournalState();
-            Assert.That(_fs.Exists(run.Path), Is.True, "the new files are in place when the program runs");
+            newFilesInPlace = _fs.Exists(run.Path);
             return ProgramOutcome.Exit(0, "##instella progress 50 Creating the database");
         });
 
-        Assert.That(await Install(h), Is.EqualTo(0), Log(h));
+        await Assert.That(await Install(h)).IsEqualTo(0).Because(Log(h));
+        await Assert.That(newFilesInPlace).IsTrue().Because("the new files are in place when the program runs");
 
         var run = h.ProgramRuns.Single();
-        Assert.That(run.Path, Is.EqualTo(Path.Combine(_installPath, Upgrade)));
-        Assert.That(run.WorkingDirectory, Is.EqualTo(_installPath));
-        Assert.That(ContractArgs(run), Is.EqualTo(Expected("first-install", "none", "1.0.0")));
-        Assert.That(journalDuringRun, Is.EqualTo("Committing"), "the commit is held while the program runs");
-        Assert.That(JournalState(), Is.Null, "the transaction folder is gone after the install");
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 1.0"));
+        await Assert.That(run.Path).IsEqualTo(Path.Combine(_installPath, Upgrade));
+        await Assert.That(run.WorkingDirectory).IsEqualTo(_installPath);
+        await Assert.That(ContractArgs(run)).IsEquivalentTo(Expected("first-install", "none", "1.0.0"), CollectionOrdering.Matching);
+        await Assert.That(journalDuringRun).IsEqualTo("Committing").Because("the commit is held while the program runs");
+        await Assert.That(JournalState()).IsNull().Because("the transaction folder is gone after the install");
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 1.0");
     }
 
     [Test]
@@ -121,68 +123,68 @@ public class AppUpgradeInstallTests
         var h = Harness("1.0");
         h.WhenProgramRuns(_ => ProgramOutcome.Exit(1, "creating tables").WithErrorOutput("disk full"));
 
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallAppUpgradeFailed));
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallAppUpgradeFailed);
 
-        Assert.That(Live("ExampleApp.exe"), Is.Null);
-        Assert.That(await Manifest(), Is.Null);
-        Assert.That(Log(h), Does.Contain("failed with exit code 1: disk full"));
-        Assert.That(Log(h), Does.Contain("app-upgrade (stderr): disk full"));
+        await Assert.That(Live("ExampleApp.exe")).IsNull();
+        await Assert.That(await Manifest()).IsNull();
+        await Assert.That(Log(h)).Contains("failed with exit code 1: disk full");
+        await Assert.That(Log(h)).Contains("app-upgrade (stderr): disk full");
     }
 
     [Test]
     public async Task AnUpgrade_PassesBothVersions_AndAFailure_RestoresThePreviousVersion()
     {
-        Assert.That(await Install(Harness("1.0")), Is.EqualTo(0));
+        await Assert.That(await Install(Harness("1.0"))).IsEqualTo(0);
 
         var v2 = Harness("2.0");
         v2.WhenProgramRuns(_ => ProgramOutcome.Exit(1));
-        Assert.That(await Install(v2), Is.EqualTo(15));
+        await Assert.That(await Install(v2)).IsEqualTo(15);
 
-        Assert.That(ContractArgs(v2.ProgramRuns.Single()), Is.EqualTo(Expected("upgrade", "1.0.0", "2.0.0")));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 1.0"), "the previous files are back");
-        Assert.That(Live(Upgrade), Is.EqualTo("upgrade program 1.0"));
-        Assert.That((await Manifest())!.Version, Is.EqualTo(new Version(1, 0, 0)));
-        Assert.That(JournalState(), Is.Null);
+        await Assert.That(ContractArgs(v2.ProgramRuns.Single())).IsEquivalentTo(Expected("upgrade", "1.0.0", "2.0.0"), CollectionOrdering.Matching);
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 1.0").Because("the previous files are back");
+        await Assert.That(Live(Upgrade)).IsEqualTo("upgrade program 1.0");
+        await Assert.That((await Manifest())!.Version).IsEqualTo(new Version(1, 0, 0));
+        await Assert.That(JournalState()).IsNull();
 
         var retry = Harness("2.0");
-        Assert.That(await Install(retry), Is.EqualTo(0), "a retry is a new operation");
-        Assert.That(ContractArgs(retry.ProgramRuns.Single()), Is.EqualTo(Expected("upgrade", "1.0.0", "2.0.0")));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 2.0"));
+        await Assert.That(await Install(retry)).IsEqualTo(0).Because("a retry is a new operation");
+        await Assert.That(ContractArgs(retry.ProgramRuns.Single())).IsEquivalentTo(Expected("upgrade", "1.0.0", "2.0.0"), CollectionOrdering.Matching);
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 2.0");
     }
 
     [Test]
     public async Task ARepair_PassesTheSameVersionTwice()
     {
-        Assert.That(await Install(Harness("1.5")), Is.EqualTo(0));
+        await Assert.That(await Install(Harness("1.5"))).IsEqualTo(0);
         var repair = Harness("1.5");
-        Assert.That(await Install(repair), Is.EqualTo(0));
-        Assert.That(ContractArgs(repair.ProgramRuns.Single()), Is.EqualTo(Expected("repair", "1.5.0", "1.5.0")));
+        await Assert.That(await Install(repair)).IsEqualTo(0);
+        await Assert.That(ContractArgs(repair.ProgramRuns.Single())).IsEquivalentTo(Expected("repair", "1.5.0", "1.5.0"), CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task ADowngrade_PassesTheNewerVersionAsFrom_AndTheAppMayRefuseIt()
     {
-        Assert.That(await Install(Harness("2.0")), Is.EqualTo(0));
+        await Assert.That(await Install(Harness("2.0"))).IsEqualTo(0);
 
         var older = Harness("1.0");
         older.WhenProgramRuns(_ => ProgramOutcome.Exit(2).WithErrorOutput("the database is from a newer version"));
-        Assert.That(await Install(older, "--allow-downgrade"), Is.EqualTo(15));
+        await Assert.That(await Install(older, "--allow-downgrade")).IsEqualTo(15);
 
-        Assert.That(ContractArgs(older.ProgramRuns.Single()), Is.EqualTo(Expected("downgrade", "2.0.0", "1.0.0")));
-        Assert.That(Log(older), Does.Contain("refused this change: the database is from a newer version"));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 2.0"));
+        await Assert.That(ContractArgs(older.ProgramRuns.Single())).IsEquivalentTo(Expected("downgrade", "2.0.0", "1.0.0"), CollectionOrdering.Matching);
+        await Assert.That(Log(older)).Contains("refused this change: the database is from a newer version");
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 2.0");
     }
 
     [Test]
     public async Task ATimeout_RollsBack_Exit15()
     {
-        Assert.That(await Install(Harness("1.0")), Is.EqualTo(0));
+        await Assert.That(await Install(Harness("1.0"))).IsEqualTo(0);
         var v2 = Harness("2.0");
         v2.WhenProgramRuns(_ => ProgramOutcome.TimeOut());
 
-        Assert.That(await Install(v2), Is.EqualTo(15));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 1.0"));
-        Assert.That(Log(v2), Does.Contain("did not finish within 30 minute(s)"));
+        await Assert.That(await Install(v2)).IsEqualTo(15);
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 1.0");
+        await Assert.That(Log(v2)).Contains("did not finish within 30 minute(s)");
     }
 
     [Test]
@@ -190,38 +192,39 @@ public class AppUpgradeInstallTests
     {
         var h = Harness("1.0");
         h.WhenProgramRuns(_ => ProgramOutcome.CannotStart("access is denied"));
-        Assert.That(await Install(h), Is.EqualTo(15));
-        Assert.That(Live("ExampleApp.exe"), Is.Null);
+        await Assert.That(await Install(h)).IsEqualTo(15);
+        await Assert.That(Live("ExampleApp.exe")).IsNull();
     }
 
-    [TestCase("""{"contractVersion":2,"program":"ExampleApp.Upgrade"}""", "contract version 2")]
-    [TestCase("""{"contractVersion":1,"program":"Missing.Upgrade"}""", "not one of the app's files")]
-    [TestCase("""{"contractVersion":1,"program":"../ExampleApp.Upgrade"}""", "illegal segment")]
-    [TestCase("not json", "is not valid")]
+    [Test]
+    [Arguments("""{"contractVersion":2,"program":"ExampleApp.Upgrade"}""", "contract version 2")]
+    [Arguments("""{"contractVersion":1,"program":"Missing.Upgrade"}""", "not one of the app's files")]
+    [Arguments("""{"contractVersion":1,"program":"../ExampleApp.Upgrade"}""", "illegal segment")]
+    [Arguments("not json", "is not valid")]
     public async Task ADeclarationThatCannotBeHonoured_FailsTheInstall_WithoutRunningAnything(string declaration, string reason)
     {
-        Assert.That(await Install(Harness("1.0")), Is.EqualTo(0));
+        await Assert.That(await Install(Harness("1.0"))).IsEqualTo(0);
         var v2 = Harness("2.0", declaration);
 
-        Assert.That(await Install(v2), Is.EqualTo(15));
-        Assert.That(v2.ProgramRuns, Is.Empty);
-        Assert.That(Log(v2), Does.Contain(reason));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 1.0"));
+        await Assert.That(await Install(v2)).IsEqualTo(15);
+        await Assert.That(v2.ProgramRuns).IsEmpty();
+        await Assert.That(Log(v2)).Contains(reason);
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 1.0");
     }
 
     [Test]
     public async Task WithoutADeclaration_NothingRuns_AndTheCommitIsNotHeld()
     {
         var h = Harness("1.0", declaration: null);
-        Assert.That(await Install(h), Is.EqualTo(0));
-        Assert.That(h.ProgramRuns, Is.Empty);
-        Assert.That(Log(h), Does.Contain("app-upgrade: skipped"));
+        await Assert.That(await Install(h)).IsEqualTo(0);
+        await Assert.That(h.ProgramRuns).IsEmpty();
+        await Assert.That(Log(h)).Contains("app-upgrade: skipped");
     }
 
     [Test]
     public async Task ALaterFinalizeStepFailing_RollsTheFilesBack_AndWarnsThatTheDataWasUpgraded()
     {
-        Assert.That(await Install(Harness("1.0")), Is.EqualTo(0));
+        await Assert.That(await Install(Harness("1.0"))).IsEqualTo(0);
         var ranBefore = false;
         var v2 = Harness("2.0", configure: b => b
             .AddStep("start-service", s => s.InStage(InstallStage.Finalize)
@@ -231,16 +234,16 @@ public class AppUpgradeInstallTests
 
         var exit = await Install(v2);
 
-        Assert.That(ranBefore, Is.True);
-        Assert.That(exit, Is.AnyOf((int)InstellaExitCode.InstallGeneralFailure, (int)InstellaExitCode.InstallRollbackCompletedWithWarnings));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 1.0"));
-        Assert.That(Log(v2), Does.Contain("the app's upgrade program already ran"));
+        await Assert.That(ranBefore).IsTrue();
+        await Assert.That(exit).IsIn((int)InstellaExitCode.InstallGeneralFailure, (int)InstellaExitCode.InstallRollbackCompletedWithWarnings);
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 1.0");
+        await Assert.That(Log(v2)).Contains("the app's upgrade program already ran");
     }
 
     [Test]
     public async Task ACancelWhileTheProgramRuns_DoesNotRollTheFilesBackOverUpgradedData()
     {
-        Assert.That(await Install(Harness("1.0")), Is.EqualTo(0));
+        await Assert.That(await Install(Harness("1.0"))).IsEqualTo(0);
         using var cts = new CancellationTokenSource();
         var laterStepRan = false;
         var v2 = Harness("2.0", configure: b => b
@@ -251,11 +254,11 @@ public class AppUpgradeInstallTests
 
         var exit = await v2.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath], cts.Token);
 
-        Assert.That(exit, Is.EqualTo(0), Log(v2));
-        Assert.That(laterStepRan, Is.True, "the install runs to its end");
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 2.0"));
-        Assert.That((await Manifest())!.Version, Is.EqualTo(new Version(2, 0, 0)));
-        Assert.That(Log(v2), Does.Contain("can no longer be cancelled"));
+        await Assert.That(exit).IsEqualTo(0).Because(Log(v2));
+        await Assert.That(laterStepRan).IsTrue().Because("the install runs to its end");
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 2.0");
+        await Assert.That((await Manifest())!.Version).IsEqualTo(new Version(2, 0, 0));
+        await Assert.That(Log(v2)).Contains("can no longer be cancelled");
     }
 
     // ---- Ordering and configuration ---------------------------------------------------------
@@ -268,7 +271,7 @@ public class AppUpgradeInstallTests
     private static StepExecuteAsync Ok => (_, _, _) => Task.FromResult(StepResult.Ok);
 
     [Test]
-    public void AppUpgrade_RunsRightAfterTheCommit_BeforeCustomFinalizeSteps_AndPointsOfNoReturn()
+    public async Task AppUpgrade_RunsRightAfterTheCommit_BeforeCustomFinalizeSteps_AndPointsOfNoReturn()
     {
         var config = Config(App()
             .AddStep("user-finalize", s => s.InStage(InstallStage.Finalize).Execute(Ok).NoRollbackNeeded("t"))
@@ -280,41 +283,41 @@ public class AppUpgradeInstallTests
             .Select(s => s.Name).ToList();
         int At(string name) => names.IndexOf(name);
 
-        Assert.That(At("early"), Is.EqualTo(At(CommitTransactionStep.StepName) + 1), "Before(\"app-upgrade\") opts in to running earlier");
-        Assert.That(At(AppUpgradeStep.StepName), Is.EqualTo(At("early") + 1));
-        Assert.That(At("user-finalize"), Is.GreaterThan(At(AppUpgradeStep.StepName)));
-        Assert.That(At("ponr"), Is.GreaterThan(At(AppUpgradeStep.StepName)));
-        Assert.That(names.Last(), Is.EqualTo("migration:after"));
+        await Assert.That(At("early")).IsEqualTo(At(CommitTransactionStep.StepName) + 1).Because("Before(\"app-upgrade\") opts in to running earlier");
+        await Assert.That(At(AppUpgradeStep.StepName)).IsEqualTo(At("early") + 1);
+        await Assert.That(At("user-finalize")).IsGreaterThan(At(AppUpgradeStep.StepName));
+        await Assert.That(At("ponr")).IsGreaterThan(At(AppUpgradeStep.StepName));
+        await Assert.That(names.Last()).IsEqualTo("migration:after");
     }
 
     [Test]
-    public void WithoutCustomSteps_AppUpgrade_FollowsTheCommit()
+    public async Task WithoutCustomSteps_AppUpgrade_FollowsTheCommit()
     {
         var names = OfflineInstallRunner.BuildDefaultSteps().Select(s => s.Name).ToList();
-        Assert.That(names.TakeLast(2), Is.EqualTo(new[] { CommitTransactionStep.StepName, AppUpgradeStep.StepName }));
+        await Assert.That(names.TakeLast(2)).IsEquivalentTo(new[] { CommitTransactionStep.StepName, AppUpgradeStep.StepName }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void APointOfNoReturn_BeforeAppUpgrade_IsRefusedAtBuild()
+    public async Task APointOfNoReturn_BeforeAppUpgrade_IsRefusedAtBuild()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => App()
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => App()
             .AddStep("ponr", s => s.InStage(InstallStage.Finalize).Before(AppUpgradeStep.StepName)
                 .Execute(Ok).NoRollbackNeeded("t").PointOfNoReturn("t"))
             .Build());
-        Assert.That(ex!.Message, Does.Contain("must run after 'app-upgrade'"));
+        await Assert.That(ex!.Message).Contains("must run after 'app-upgrade'");
     }
 
     [Test]
-    public void TheStepName_IsReserved()
+    public async Task TheStepName_IsReserved()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => App()
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => App()
             .AddStep(AppUpgradeStep.StepName, s => s.Execute(Ok).NoRollbackNeeded("t")).Build());
-        Assert.That(ex!.Message, Does.Contain("reserved for the app's upgrade program"));
+        await Assert.That(ex!.Message).Contains("reserved for the app's upgrade program");
     }
 
     [Test]
-    public void TheProgressPage_ShowsUpgradingYourData() =>
-        Assert.That(StepDisplayNames.For(new AppUpgradeStep()), Is.EqualTo("Upgrading your data"));
+    public async Task TheProgressPage_ShowsUpgradingYourData() =>
+        await Assert.That(StepDisplayNames.For(new AppUpgradeStep())).IsEqualTo("Upgrading your data");
 
     // ---- Uninstall ---------------------------------------------------------------------------
 
@@ -337,99 +340,102 @@ public class AppUpgradeInstallTests
             .AddMigration(migration)
             .AddStep("hooked", s => s.Execute(Ok).NoRollbackNeeded("t")
                 .OnUninstall((_, _) => { order.Add("hook"); return Task.CompletedTask; })));
+        bool? appPresentAtUninstall = null;
         h.WhenProgramRuns(run =>
         {
             if (run.Arguments[0] == "--instella-uninstall")
             {
                 order.Add("program");
-                Assert.That(_fs.Exists(Path.Combine(_installPath, "ExampleApp.exe")), Is.True, "nothing is removed yet");
+                appPresentAtUninstall = _fs.Exists(Path.Combine(_installPath, "ExampleApp.exe"));
             }
             return ProgramOutcome.Exit(0);
         });
-        Assert.That(await Install(h), Is.EqualTo(0));
+        await Assert.That(await Install(h)).IsEqualTo(0);
 
-        Assert.That(await Uninstall(h), Is.EqualTo(0), Log(h));
+        await Assert.That(await Uninstall(h)).IsEqualTo(0).Because(Log(h));
+        await Assert.That(appPresentAtUninstall).IsTrue().Because("nothing is removed yet");
 
-        Assert.That(order, Is.EqualTo(new[] { "program", "migration", "hook" }));
+        await Assert.That(order).IsEquivalentTo(new[] { "program", "migration", "hook" }, CollectionOrdering.Matching);
         var run = h.ProgramRuns.Last();
-        Assert.That(ContractArgs(run), Is.EqualTo(new[]
+        await Assert.That(ContractArgs(run)).IsEquivalentTo(new[]
         {
             "--instella-uninstall", "--contract", "1", "--mode", "uninstall", "--from", "1.0.0", "--to", "none",
             "--scope", "user", "--install-path", _installPath, "--app-id", "com.example.app",
-        }));
-        Assert.That(Live("ExampleApp.exe"), Is.Null, "the uninstall went ahead");
+        }, CollectionOrdering.Matching);
+        await Assert.That(Live("ExampleApp.exe")).IsNull().Because("the uninstall went ahead");
     }
 
-    [TestCase(1)]
-    [TestCase(2)]
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
     public async Task Uninstall_ContinuesWhenTheHandlerFails(int exitCode)
     {
         var h = Harness("1.0", HandlesUninstall);
-        Assert.That(await Install(h), Is.EqualTo(0));
+        await Assert.That(await Install(h)).IsEqualTo(0);
         h.WhenProgramRuns(_ => ProgramOutcome.Exit(exitCode));
 
-        Assert.That(await Uninstall(h), Is.EqualTo(0));
-        Assert.That(Live("ExampleApp.exe"), Is.Null);
-        Assert.That(Log(h), Does.Contain("uninstall handler did not succeed"));
+        await Assert.That(await Uninstall(h)).IsEqualTo(0);
+        await Assert.That(Live("ExampleApp.exe")).IsNull();
+        await Assert.That(Log(h)).Contains("uninstall handler did not succeed");
     }
 
     [Test]
     public async Task Uninstall_ContinuesWhenTheHandlerTimesOut()
     {
         var h = Harness("1.0", HandlesUninstall);
-        Assert.That(await Install(h), Is.EqualTo(0));
+        await Assert.That(await Install(h)).IsEqualTo(0);
         h.WhenProgramRuns(_ => ProgramOutcome.TimeOut());
 
-        Assert.That(await Uninstall(h), Is.EqualTo(0));
-        Assert.That(Live("ExampleApp.exe"), Is.Null);
+        await Assert.That(await Uninstall(h)).IsEqualTo(0);
+        await Assert.That(Live("ExampleApp.exe")).IsNull();
     }
 
     [Test]
     public async Task Uninstall_ContinuesWhenTheProgramIsMissing()
     {
         var h = Harness("1.0", HandlesUninstall);
-        Assert.That(await Install(h), Is.EqualTo(0));
+        await Assert.That(await Install(h)).IsEqualTo(0);
         await _fs.DeleteFileAsync(Path.Combine(_installPath, Upgrade), CancellationToken.None);
 
-        Assert.That(await Uninstall(h), Is.EqualTo(0));
-        Assert.That(h.ProgramRuns, Has.Count.EqualTo(1), "only the install ran it");
-        Assert.That(Log(h), Does.Contain("is missing"));
+        await Assert.That(await Uninstall(h)).IsEqualTo(0);
+        await Assert.That(h.ProgramRuns).Count().IsEqualTo(1).Because("only the install ran it");
+        await Assert.That(Log(h)).Contains("is missing");
     }
 
     [Test]
     public async Task Uninstall_WithoutHandlesUninstall_DoesNotRunTheProgram()
     {
         var h = Harness("1.0");
-        Assert.That(await Install(h), Is.EqualTo(0));
+        await Assert.That(await Install(h)).IsEqualTo(0);
 
-        Assert.That(await Uninstall(h), Is.EqualTo(0));
-        Assert.That(h.ProgramRuns, Has.Count.EqualTo(1), "only the install ran it");
+        await Assert.That(await Uninstall(h)).IsEqualTo(0);
+        await Assert.That(h.ProgramRuns).Count().IsEqualTo(1).Because("only the install ran it");
     }
 
     [Test]
     public async Task Uninstall_NeverRunsAProgramThatWasChangedAfterInstall()
     {
         var h = Harness("1.0", HandlesUninstall);
-        Assert.That(await Install(h), Is.EqualTo(0));
+        await Assert.That(await Install(h)).IsEqualTo(0);
         _fs.AddFile(Path.Combine(_installPath, Upgrade), Encoding.UTF8.GetBytes("replaced by someone else"));
 
-        Assert.That(await Uninstall(h), Is.EqualTo(0));
-        Assert.That(h.ProgramRuns, Has.Count.EqualTo(1), "only the install ran it");
-        Assert.That(Log(h), Does.Contain("changed since it was installed"));
+        await Assert.That(await Uninstall(h)).IsEqualTo(0);
+        await Assert.That(h.ProgramRuns).Count().IsEqualTo(1).Because("only the install ran it");
+        await Assert.That(Log(h)).Contains("changed since it was installed");
     }
 
     [Test]
     public async Task Uninstall_NeverTrustsADeclarationThatWasChangedAfterInstall()
     {
         var h = Harness("1.0", HandlesUninstall);
-        Assert.That(await Install(h), Is.EqualTo(0));
+        await Assert.That(await Install(h)).IsEqualTo(0);
         // Another genuine app file (its hash still matches), with arguments of someone else's choosing.
         _fs.AddFile(Path.Combine(_installPath, "instella-upgrade.json"), Encoding.UTF8.GetBytes(
             """{"contractVersion":1,"program":"ExampleApp","arguments":["--chosen"],"handlesUninstall":true}"""));
 
-        Assert.That(await Uninstall(h), Is.EqualTo(0));
-        Assert.That(h.ProgramRuns, Has.Count.EqualTo(1), "only the install ran a program");
-        Assert.That(Log(h), Does.Contain("'instella-upgrade.json' changed since it was installed"));
+        await Assert.That(await Uninstall(h)).IsEqualTo(0);
+        await Assert.That(h.ProgramRuns).Count().IsEqualTo(1).Because("only the install ran a program");
+        await Assert.That(Log(h)).Contains("'instella-upgrade.json' changed since it was installed");
     }
 
     private string? JournalState()

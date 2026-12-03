@@ -28,7 +28,7 @@ you pass `-KeepTemp`. `-Configuration` defaults to `Release`. The run stops at t
 | Stage | What it proves | Needs |
 |---|---|---|
 | `Build` | The solution builds; warnings are errors (including the public API analyzers) | .NET 10 SDK |
-| `Test` | Every unit, contract and integration test passes; at least one test ran. E2E and Docker tests are excluded (`TestCategory!=E2E&TestCategory!=Docker`) | .NET 10 SDK |
+| `Test` | Every unit, contract and integration test passes; at least one test ran. E2E, Docker and Signing tests are excluded (`--treenode-filter "/*/*/*/*[(Category!=E2E)&(Category!=Docker)&(Category!=Signing)]"`); each test assembly's HTML report goes to `TestResults/` | .NET 10 SDK |
 | `Migrations` | The server's EF model has no change without a migration (`dotnet ef migrations has-pending-model-changes`) | `dotnet tool restore` (pins `dotnet-ef` in `dotnet-tools.json`) |
 | `Audit` | No known-vulnerable package in the solution, direct or transitive | network access to nuget.org |
 | `Pack` | Packages pack with the right version and licence; a generated consumer publishes from the local feed with a valid footer and stub; a republish is byte-identical and drops stale files; `win-arm64`, `linux-x64` (with `INSTELLA0001`) and `UseArtifactsOutput` publishes work; the `instella-cli` tool from the feed runs `instella init` for an ordinary app and the generated installer publishes (every package at `InstellaPackagesVersion`, `instella-cli` at `InstellaCliVersion`, from `Version.props`) | .NET 10 SDK |
@@ -42,9 +42,17 @@ PASS**: a release candidate needs every stage to pass on a fully provisioned mac
 
 ## Notes per stage
 
-- **Build and Test** use `-nodeReuse:false`. A persistent MSBuild node would keep the
+- **Build and Test** turn MSBuild node reuse off: Build with `-nodeReuse:false`, Test with the
+  environment variable `MSBUILDDISABLENODEREUSE=1` (`dotnet test` on Microsoft.Testing.Platform
+  rejects `-nodeReuse:false`). A persistent MSBuild node would keep the
   `Instella.Installer.Build` task assembly locked and fail the next build (MSB3027/MSB3021);
   `dotnet build-server shutdown` clears a stuck one.
+- **Test** runs the TUnit tests on Microsoft.Testing.Platform (`global.json`):
+  `dotnet test --solution Instella.sln` with `--treenode-filter` (TUnit's `[Category]`) in place of
+  `--filter`. To run one project: `dotnet test --project tests/Instella.Core.Tests -c Release`.
+  Every test run of the script (Test, Signing, E2E, Docker) writes TUnit's HTML report per test
+  assembly (`<assembly>-<os>-<tfm>-report.html`) to `TestResults/` at the repository root; CI
+  uploads that folder as a `test-results-*` artifact.
 - **Test** includes `UploadConcurrencyTests`, which takes 15–30 s (SQLite write contention).
 - **Pack** restores the consumer into a private packages folder, because the package version
   does not change between runs and the user-wide NuGet cache would otherwise hide API changes.
@@ -55,8 +63,9 @@ PASS**: a release candidate needs every stage to pass on a fully provisioned mac
   silently reuses a non-AOT publish.
 - **E2E** builds its binaries with test hooks (`-p:InstellaTestHooks=true`) into its own
   temporary directory, so hooked binaries never reach `bin/`. Set `INSTELLA_E2E_KEEP=1` to keep
-  its work directory (builds, server data, logs). The tests are `[Explicit]`, so a plain
-  `dotnet test` never runs them; the stage runs them by category.
+  its work directory (builds, server data, logs). The tests are TUnit `[Explicit]`, so a plain
+  `dotnet test` never runs them; the stage selects them by category
+  (`--treenode-filter "/*/*/*/*[Category=E2E]"`), which runs explicit tests. Docker and Signing work the same way.
 - **Docker** seeds the admin user and an API key into the volume's database from the host
   rather than driving the interactive setup page.
 
@@ -88,7 +97,9 @@ GitHub Actions runs `.github/workflows/release.yml` for every pull request and e
 verifies each component in its own job: `verify-packages` (`verify.ps1 -Stage Build,Test,Audit,Pack
 -NoSkip` on `windows-latest`, plus Signing, Aot and E2E when the packages are being released),
 `verify-cli`, `verify-server` (the server tests and the Migrations and Docker stages on Ubuntu) and
-`contract`. On a push to master it then releases each component whose version in `Version.props` has no
+`contract`. Each of these jobs uploads `TestResults/` (the TUnit HTML reports) as an artifact named
+`test-results-packages`, `test-results-cli`, `test-results-server` or `test-results-contract`,
+also when the job fails. On a push to master it then releases each component whose version in `Version.props` has no
 tag yet. Run the other stages locally for changes that touch them and paste the summary into the pull
 request. Nothing is published from a pull request: PR runs only verify, with read-only permissions.
 `.github/workflows/server-image.yml` builds a one-off `:edge` server image when run by hand

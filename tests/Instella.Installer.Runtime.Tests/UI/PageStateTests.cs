@@ -1,110 +1,108 @@
 using System;
 using Instella.Installer.Runtime.UI.Widgets;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.UI;
 
-[TestFixture]
 public sealed class PageStateTests
 {
     [Test]
-    public void Set_and_Get_roundTrip()
+    public async Task Set_and_Get_roundTrip()
     {
         var state = new PageState();
         state.Set("name", "Alice");
-        Assert.That(state.Text("name"), Is.EqualTo("Alice"));
+        await Assert.That(state.Text("name")).IsEqualTo("Alice");
     }
 
     [Test]
-    public void Bool_returnsStoredValue()
+    public async Task Bool_returnsStoredValue()
     {
         var state = new PageState();
         state.Set("accept", true);
-        Assert.That(state.Bool("accept"), Is.True);
+        await Assert.That(state.Bool("accept")).IsTrue();
     }
 
     [Test]
-    public void Bool_returnsDefault_whenMissing()
+    public async Task Bool_returnsDefault_whenMissing()
     {
         var state = new PageState();
-        Assert.That(state.Bool("missing", @default: true), Is.True);
+        await Assert.That(state.Bool("missing", @default: true)).IsTrue();
     }
 
     [Test]
-    public void Text_returnsDefault_whenMissing()
+    public async Task Text_returnsDefault_whenMissing()
     {
         var state = new PageState();
-        Assert.That(state.Text("nope", "fallback"), Is.EqualTo("fallback"));
+        await Assert.That(state.Text("nope", "fallback")).IsEqualTo("fallback");
     }
 
     [Test]
-    public void TryGet_returnsFalse_whenMissing()
+    public async Task TryGet_returnsFalse_whenMissing()
     {
         var state = new PageState();
-        Assert.That(state.TryGet<int>("x", out var value), Is.False);
-        Assert.That(value, Is.EqualTo(0));
+        await Assert.That(state.TryGet<int>("x", out var value)).IsFalse();
+        await Assert.That(value).IsEqualTo(0);
     }
 
     [Test]
-    public void TryGet_returnsFalse_whenTypeMismatch()
+    public async Task TryGet_returnsFalse_whenTypeMismatch()
     {
         var state = new PageState();
         state.Set("x", "not-an-int");
-        Assert.That(state.TryGet<int>("x", out _), Is.False);
+        await Assert.That(state.TryGet<int>("x", out _)).IsFalse();
     }
 
     [Test]
-    public void StateChanged_firesOnInitialSet()
+    public async Task StateChanged_firesOnInitialSet()
     {
         var state = new PageState();
         var count = 0;
         state.StateChanged += () => count++;
         state.Set("a", 1);
-        Assert.That(count, Is.EqualTo(1));
+        await Assert.That(count).IsEqualTo(1);
     }
 
     [Test]
-    public void StateChanged_doesNotFire_whenValueUnchanged()
+    public async Task StateChanged_doesNotFire_whenValueUnchanged()
     {
         var state = new PageState();
         state.Set("a", 1);
         var count = 0;
         state.StateChanged += () => count++;
         state.Set("a", 1);
-        Assert.That(count, Is.EqualTo(0));
+        await Assert.That(count).IsEqualTo(0);
     }
 
     [Test]
-    public void StateChanged_firesOnDifferentValue()
+    public async Task StateChanged_firesOnDifferentValue()
     {
         var state = new PageState();
         state.Set("a", 1);
         var count = 0;
         state.StateChanged += () => count++;
         state.Set("a", 2);
-        Assert.That(count, Is.EqualTo(1));
+        await Assert.That(count).IsEqualTo(1);
     }
 
     [Test]
-    public void Clear_firesOnce_whenNonEmpty()
+    public async Task Clear_firesOnce_whenNonEmpty()
     {
         var state = new PageState();
         state.Set("a", 1);
         var count = 0;
         state.StateChanged += () => count++;
         state.Clear();
-        Assert.That(count, Is.EqualTo(1));
-        Assert.That(state.Snapshot().Count, Is.EqualTo(0));
+        await Assert.That(count).IsEqualTo(1);
+        await Assert.That(state.Snapshot().Count).IsEqualTo(0);
     }
 
     [Test]
-    public void Clear_doesNotFire_whenAlreadyEmpty()
+    public async Task Clear_doesNotFire_whenAlreadyEmpty()
     {
         var state = new PageState();
         var count = 0;
         state.StateChanged += () => count++;
         state.Clear();
-        Assert.That(count, Is.EqualTo(0));
+        await Assert.That(count).IsEqualTo(0);
     }
 
     [Test]
@@ -112,31 +110,31 @@ public sealed class PageStateTests
     {
         var state = new PageState();
         state.StateChanged += () => state.Set("x", "from-handler");
-        Assert.Throws<InvalidOperationException>(() => state.Set("a", 1));
+        Assert.ThrowsExactly<InvalidOperationException>(() => state.Set("a", 1));
     }
 
     [Test]
-    public void Snapshot_isIndependent_ofLaterMutation()
+    public async Task Snapshot_isIndependent_ofLaterMutation()
     {
         var state = new PageState();
         state.Set("a", 1);
         var snapshot = state.Snapshot();
         state.Set("a", 2);
-        Assert.That(snapshot["a"], Is.EqualTo(1));
+        await Assert.That(snapshot["a"]).IsEqualTo(1);
     }
 
     [Test]
     public void Set_rejectsEmptyKey()
     {
         var state = new PageState();
-        Assert.Throws<ArgumentException>(() => state.Set("", 1));
+        Assert.ThrowsExactly<ArgumentException>(() => state.Set("", 1));
     }
 
     [Test]
-    public void NullValue_isValid()
+    public async Task NullValue_isValid()
     {
         var state = new PageState();
         state.Set("a", null);
-        Assert.That(state.Get<string?>("a", "x"), Is.Null);
+        await Assert.That(state.Get<string?>("a", "x")).IsNull();
     }
 }

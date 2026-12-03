@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Xml.Linq;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Build.Tests;
 
@@ -29,10 +29,10 @@ namespace Instella.Installer.Build.Tests;
 ///
 /// Marked <c>Packaging</c> because it shells out to <c>dotnet pack</c> and costs
 /// seconds rather than milliseconds:
-/// <c>dotnet test --filter "TestCategory != Packaging"</c> skips it.
+/// <c>dotnet test --treenode-filter "/*/*/*/*[Category!=Packaging]"</c> skips it.
 /// </summary>
-[TestFixture]
 [Category("Packaging")]
+[NotInParallel("DotnetBuild")]
 public sealed class PackageLayoutTests
 {
     /// <summary>
@@ -44,18 +44,18 @@ public sealed class PackageLayoutTests
 
     private const string Tfm = "net10.0";
 
-    private string _outputDir = null!;
-    private string _packageContents = null!;
-    private string _nuspec = null!;
+    private static string _outputDir = null!;
+    private static string _packageContents = null!;
+    private static string _nuspec = null!;
 
-    [OneTimeSetUp]
-    public void PackOnce()
+    [Before(Class)]
+    public static async Task PackOnce()
     {
         _outputDir = Path.Combine(Path.GetTempPath(), $"instella-pack-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_outputDir);
 
-        var projectPath = Path.Combine(RepoRoot(), "src", "Instella.Installer.Build", "Instella.Installer.Build.csproj");
-        Assert.That(projectPath, Does.Exist, "could not locate the build task project from the test assembly");
+        var projectPath = Path.Combine(await RepoRoot(), "src", "Instella.Installer.Build", "Instella.Installer.Build.csproj");
+        await Assert.That(File.Exists(projectPath)).IsTrue().Because("could not locate the build task project from the test assembly");
 
         // -nodeReuse:false is required: persistent MSBuild nodes hold a lock on
         // Instella.Installer.Build.dll and the pack fails MSB3027 without it.
@@ -63,10 +63,10 @@ public sealed class PackageLayoutTests
             "dotnet",
             $"pack \"{projectPath}\" -c Release -o \"{_outputDir}\" --nologo -nodeReuse:false");
 
-        Assert.That(exitCode, Is.Zero, $"dotnet pack failed:{Environment.NewLine}{output}");
+        await Assert.That(exitCode).IsEqualTo(0).Because($"dotnet pack failed:{Environment.NewLine}{output}");
 
         var nupkg = Directory.GetFiles(_outputDir, "Instella.Installer.Build.*.nupkg").SingleOrDefault();
-        Assert.That(nupkg, Is.Not.Null, "pack produced no Instella.Installer.Build nupkg");
+        await Assert.That(nupkg).IsNotNull().Because("pack produced no Instella.Installer.Build nupkg");
 
         using var archive = ZipFile.OpenRead(nupkg!);
         _packageContents = string.Join(
@@ -75,14 +75,14 @@ public sealed class PackageLayoutTests
 
         var nuspecEntry = archive.Entries.SingleOrDefault(
             e => e.FullName.EndsWith(".nuspec", StringComparison.Ordinal) && !e.FullName.Contains('/'));
-        Assert.That(nuspecEntry, Is.Not.Null, "package has no .nuspec at its root");
+        await Assert.That(nuspecEntry).IsNotNull().Because("package has no .nuspec at its root");
 
         using var reader = new StreamReader(nuspecEntry!.Open());
         _nuspec = reader.ReadToEnd();
     }
 
-    [OneTimeTearDown]
-    public void Cleanup()
+    [After(Class)]
+    public static void Cleanup()
     {
         if (Directory.Exists(_outputDir))
         {
@@ -91,28 +91,25 @@ public sealed class PackageLayoutTests
         }
     }
 
-    [TestCase("Instella.Installer.Build.dll", Description = "the task assembly itself")]
-    [TestCase("Instella.Core.dll", Description = "PayloadAppender's static initialiser reads PayloadFooterReader from it")]
-    [TestCase("Microsoft.Extensions.FileSystemGlobbing.dll", Description = "payload filter glob matching")]
-    public void Package_carriesTaskDependency_besideTheTask(string assembly)
+    [Test]
+    [Arguments("Instella.Installer.Build.dll")]                   // the task assembly itself
+    [Arguments("Instella.Core.dll")]                              // PayloadAppender's static initialiser reads PayloadFooterReader from it
+    [Arguments("Microsoft.Extensions.FileSystemGlobbing.dll")]    // payload filter glob matching
+    public async Task Package_carriesTaskDependency_besideTheTask(string assembly)
     {
-        Assert.That(
-            Entries(), Contains.Item($"tasks/{Tfm}/{assembly}"),
-            $"{assembly} is missing from tasks/{Tfm}/. The task cannot resolve it at " +
+        await Assert.That(Entries()).Contains($"tasks/{Tfm}/{assembly}").Because($"{assembly} is missing from tasks/{Tfm}/. The task cannot resolve it at " +
             $"runtime, so a consumer's first publish will fail.{Environment.NewLine}" +
             $"Package contained:{Environment.NewLine}{_packageContents}");
     }
 
     [Test]
-    public void Package_doesNotShipMSBuildAssemblies()
+    public async Task Package_doesNotShipMSBuildAssemblies()
     {
         var msbuild = Entries()
             .Where(e => Path.GetFileName(e).StartsWith("Microsoft.Build", StringComparison.Ordinal))
             .ToArray();
 
-        Assert.That(
-            msbuild, Is.Empty,
-            "MSBuild assemblies are provided by the host and must not be packed; " +
+        await Assert.That(msbuild).IsEmpty().Because("MSBuild assemblies are provided by the host and must not be packed; " +
             $"shipping them risks loading a conflicting version. Found: {string.Join(", ", msbuild)}");
     }
 
@@ -132,7 +129,7 @@ public sealed class PackageLayoutTests
     /// visible to audit and SBOM tooling.
     /// </summary>
     [Test]
-    public void Package_declaresOnlyInstellaCoreAsADependency()
+    public async Task Package_declaresOnlyInstellaCoreAsADependency()
     {
         var dependencies = XDocument.Parse(_nuspec)
             .Descendants()
@@ -141,30 +138,28 @@ public sealed class PackageLayoutTests
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.That(
-            dependencies, Is.EqualTo(new[] { "Instella.Core" }),
-            "MSBuild assemblies are supplied by the host and must not be declared, or every " +
+        await Assert.That(dependencies).IsEquivalentTo(new[] { "Instella.Core" }, CollectionOrdering.Matching).Because("MSBuild assemblies are supplied by the host and must not be declared, or every " +
             "consumer drags MSBuild into its restore graph; Instella.Core must be declared so " +
             "the vendored copy's version stays on the record. " +
             $"Found: {string.Join(", ", dependencies)}");
     }
 
     [Test]
-    public void Package_carriesTheMSBuildIntegrationFiles()
+    public async Task Package_carriesTheMSBuildIntegrationFiles()
     {
-        Assert.That(Entries(), Contains.Item("build/Instella.Installer.Build.props"));
-        Assert.That(Entries(), Contains.Item("build/Instella.Installer.Build.targets"));
-        Assert.That(Entries(), Contains.Item("build/Instella.Installer.App.manifest"));
+        await Assert.That(Entries()).Contains("build/Instella.Installer.Build.props");
+        await Assert.That(Entries()).Contains("build/Instella.Installer.Build.targets");
+        await Assert.That(Entries()).Contains("build/Instella.Installer.App.manifest");
     }
 
-    private string[] Entries() =>
+    private static string[] Entries() =>
         _packageContents.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
     /// Walks up from the test assembly until the directory holding Instella.sln
     /// is found, so the test does not depend on the working directory.
     /// </summary>
-    private static string RepoRoot()
+    private static async Task<string> RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Instella.sln")))
@@ -172,7 +167,7 @@ public sealed class PackageLayoutTests
             dir = dir.Parent;
         }
 
-        Assert.That(dir, Is.Not.Null, "walked past the filesystem root without finding Instella.sln");
+        await Assert.That(dir).IsNotNull().Because("walked past the filesystem root without finding Instella.sln");
         return dir!.FullName;
     }
 

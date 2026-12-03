@@ -7,12 +7,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Core.Update;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
 /// <summary>8.9: installs behind one NAT address share the server's rate limit, so a 429 is retried.</summary>
-[TestFixture]
 public sealed class HttpUpdateDownloaderRetryTests
 {
     [Test]
@@ -26,22 +25,22 @@ public sealed class HttpUpdateDownloaderRetryTests
 
         await using var stream = await downloader.DownloadFileAsync("App.exe", CancellationToken.None);
 
-        Assert.That(new System.IO.StreamReader(stream).ReadToEnd(), Is.EqualTo("content"));
-        Assert.That(waits, Is.EqualTo(new[] { TimeSpan.FromSeconds(2) }));
-        Assert.That(handler.Calls, Is.EqualTo(2));
+        await Assert.That(new System.IO.StreamReader(stream).ReadToEnd()).IsEquivalentTo("content", CollectionOrdering.Matching);
+        await Assert.That(waits).IsEquivalentTo(new[] { TimeSpan.FromSeconds(2) }, CollectionOrdering.Matching);
+        await Assert.That(handler.Calls).IsEqualTo(2);
     }
 
     [Test]
-    public void A429_IsRetriedThreeTimes_ThenReported_AndLongWaitsAreCapped()
+    public async Task A429_IsRetriedThreeTimes_ThenReported_AndLongWaitsAreCapped()
     {
         var handler = new Sequence(() => Limited(TimeSpan.FromMinutes(10)));
         var waits = new List<TimeSpan>();
         using var downloader = Downloader(handler, waits);
 
-        Assert.ThrowsAsync<HttpRequestException>(() => downloader.DownloadFileAsync("App.exe", CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => downloader.DownloadFileAsync("App.exe", CancellationToken.None));
 
-        Assert.That(handler.Calls, Is.EqualTo(4), "the first try and three retries");
-        Assert.That(waits, Is.All.EqualTo(TimeSpan.FromSeconds(30)));
+        await Assert.That(handler.Calls).IsEqualTo(4).Because("the first try and three retries");
+        await Assert.That(waits).All(x => Equals(x, TimeSpan.FromSeconds(30)));
     }
 
     private static HttpUpdateDownloader Downloader(HttpMessageHandler handler, List<TimeSpan> waits) =>

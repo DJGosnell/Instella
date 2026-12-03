@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Instella.Core.Installation;
 using Instella.Installer.Runtime.Installation.ExternalFiles;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.ExternalFiles;
 
@@ -14,7 +13,6 @@ namespace Instella.Installer.Runtime.Tests.ExternalFiles;
 /// <see cref="ExternalFilesRecovery"/> on hand-made journals: each state a crash can leave, committed or
 /// not, and a journal it cannot read.
 /// </summary>
-[TestFixture]
 public class ExternalFilesRecoveryTests
 {
     private static readonly string Root = OperatingSystem.IsWindows() ? @"C:\Apps\App" : "/apps/app";
@@ -23,7 +21,7 @@ public class ExternalFilesRecoveryTests
     private InMemoryFileSystem _fs = null!;
     private RecordingSink _sink = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -52,7 +50,7 @@ public class ExternalFilesRecoveryTests
     [Test]
     public async Task NoJournal_DoesNothing()
     {
-        Assert.That(await Recover(), Is.False);
+        await Assert.That(await Recover()).IsFalse();
     }
 
     [Test]
@@ -63,11 +61,11 @@ public class ExternalFilesRecoveryTests
         _fs.AddFile(Final, B("new"));
         _fs.AddFile(ExternalFilePaths.OldOf(Final), B("old"));
 
-        Assert.That(await Recover(), Is.True);
+        await Assert.That(await Recover()).IsTrue();
 
-        Assert.That(Text(Final), Is.EqualTo("old"));
-        Assert.That(_fs.Exists(ExternalFilePaths.OldOf(Final)), Is.False);
-        Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(Root)), Is.False);
+        await Assert.That(Text(Final)).IsEqualTo("old");
+        await Assert.That(_fs.Exists(ExternalFilePaths.OldOf(Final))).IsFalse();
+        await Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(Root))).IsFalse();
     }
 
     [Test]
@@ -80,8 +78,8 @@ public class ExternalFilesRecoveryTests
 
         await Recover();
 
-        Assert.That(Text(Final), Is.EqualTo("old"));
-        Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(Final)), Is.False);
+        await Assert.That(Text(Final)).IsEqualTo("old");
+        await Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(Final))).IsFalse();
     }
 
     [Test]
@@ -94,8 +92,8 @@ public class ExternalFilesRecoveryTests
 
         await Recover();
 
-        Assert.That(Text(Final), Is.EqualTo("old"));
-        Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(Final)), Is.False);
+        await Assert.That(Text(Final)).IsEqualTo("old");
+        await Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(Final))).IsFalse();
     }
 
     [Test]
@@ -106,7 +104,7 @@ public class ExternalFilesRecoveryTests
 
         await Recover();
 
-        Assert.That(_fs.Exists(Final), Is.False, "no installed manifest: never committed");
+        await Assert.That(_fs.Exists(Final)).IsFalse().Because("no installed manifest: never committed");
     }
 
     [Test]
@@ -119,7 +117,7 @@ public class ExternalFilesRecoveryTests
 
         await Recover();
 
-        Assert.That(Text(Final), Is.EqualTo("old"), "the manifest predates the run: not committed");
+        await Assert.That(Text(Final)).IsEqualTo("old").Because("the manifest predates the run: not committed");
     }
 
     [Test]
@@ -132,13 +130,13 @@ public class ExternalFilesRecoveryTests
         _fs.AddFile(ExternalFilePaths.OldOf(Final), B("old"));
         _fs.AddFile(dropped, B("x"));
 
-        Assert.That(await Recover(), Is.True);
+        await Assert.That(await Recover()).IsTrue();
 
-        Assert.That(Text(Final), Is.EqualTo("new"));
-        Assert.That(_fs.Exists(ExternalFilePaths.OldOf(Final)), Is.False);
-        Assert.That(_fs.Exists(dropped), Is.False);
-        Assert.That(_fs.DirectoryExists(Path.Combine(Known, "Corp", "gone")), Is.False);
-        Assert.That(_fs.DirectoryExists(Known), Is.True);
+        await Assert.That(Text(Final)).IsEqualTo("new");
+        await Assert.That(_fs.Exists(ExternalFilePaths.OldOf(Final))).IsFalse();
+        await Assert.That(_fs.Exists(dropped)).IsFalse();
+        await Assert.That(_fs.DirectoryExists(Path.Combine(Known, "Corp", "gone"))).IsFalse();
+        await Assert.That(_fs.DirectoryExists(Known)).IsTrue();
     }
 
     [Test]
@@ -146,10 +144,10 @@ public class ExternalFilesRecoveryTests
     {
         _fs.AddFile(ExternalFilesJournal.PathOf(Root), B("not json"));
 
-        Assert.That(await Recover(), Is.False);
+        await Assert.That(await Recover()).IsFalse();
 
-        Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(Root)), Is.True);
-        Assert.That(_sink.Entries, Has.Some.Matches<Instella.Core.Logging.InstellaLogEntry>(e => e.Message.Contains("could not recover external files")));
+        await Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(Root))).IsTrue();
+        await Assert.That(_sink.Entries).Any(e => e.Message.Contains("could not recover external files"));
     }
 
     [Test]
@@ -161,6 +159,6 @@ public class ExternalFilesRecoveryTests
         await Runtime.Core.Services.ServiceRecovery.RecoverAsync(_fs, Root, declared: null, manager: null,
             new RecordingLogger(_sink), CancellationToken.None);
 
-        Assert.That(_fs.Exists(Final), Is.False);
+        await Assert.That(_fs.Exists(Final)).IsFalse();
     }
 }

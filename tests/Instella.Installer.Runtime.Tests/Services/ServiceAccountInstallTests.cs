@@ -11,7 +11,8 @@ using Instella.Core.Manifest;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -23,8 +24,8 @@ namespace Instella.Installer.Runtime.Tests.Services;
 /// failing at <c>start-services</c> (1069, exit 16), an upgrade that keeps the account, and a password
 /// that never reaches the log, stderr, the installed manifest or page state.
 /// </summary>
-[TestFixture, Platform("Win")]
-[NonParallelizable]
+[RunOn(OS.Windows)]
+[NotInParallel(new[] { "Environment", "Statics" })]
 public class ServiceAccountInstallTests
 {
     private const string AppId = "com.example.app";
@@ -38,7 +39,7 @@ public class ServiceAccountInstallTests
     private string _installPath = null!;
     private string _passwordFile = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -49,7 +50,7 @@ public class ServiceAccountInstallTests
         _passwordFile = Path.Combine(_root, "password.txt");
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown()
     {
         foreach (var h in _harnesses) await h.DisposeAsync();
@@ -108,11 +109,8 @@ public class ServiceAccountInstallTests
 
     private static async Task<(T Result, string Stderr)> CaptureStderr<T>(Func<Task<T>> run)
     {
-        var original = Console.Error;
-        var writer = new StringWriter();
-        Console.SetError(writer);
-        try { return (await run(), writer.ToString()); }
-        finally { Console.SetError(original); }
+        var result = await run();
+        return (result, TestContext.Current!.GetErrorOutput());
     }
 
     // ---- ServiceAccount.FromInstaller, silent ----
@@ -124,16 +122,16 @@ public class ServiceAccountInstallTests
 
         var exit = await InstallWithPasswordFile(Installer("1.0", CustomService), Password);
 
-        Assert.That(exit, Is.EqualTo(0));
+        await Assert.That(exit).IsEqualTo(0);
         var svc = Scm.Find("App.Svc")!;
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(svc.AccountName, Is.EqualTo(User));
-            Assert.That(svc.PasswordSupplied, Is.True);
-            Assert.That(svc.State, Is.EqualTo(FakeServiceState.Running), "the right password lets the service start");
-            Assert.That(File.Exists(_passwordFile), Is.True, "the password file is left in place");
-        });
-        Assert.That((await Manifest())!.Services!.Single().AccountName, Is.EqualTo(User));
+            await Assert.That(svc.AccountName).IsEqualTo(User);
+            await Assert.That(svc.PasswordSupplied).IsTrue();
+            await Assert.That(svc.State).IsEqualTo(FakeServiceState.Running).Because("the right password lets the service start");
+            await Assert.That(File.Exists(_passwordFile)).IsTrue().Because("the password file is left in place");
+        }
+        await Assert.That((await Manifest())!.Services!.Single().AccountName).IsEqualTo(User);
     }
 
     [Test]
@@ -143,8 +141,8 @@ public class ServiceAccountInstallTests
 
         var exit = await InstallWithPasswordFile(Installer("1.0", CustomService), Password + "\r\n");
 
-        Assert.That(exit, Is.EqualTo(0), "the trailing newline is not part of the password");
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
+        await Assert.That(exit).IsEqualTo(0).Because("the trailing newline is not part of the password");
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
     }
 
     [Test]
@@ -157,10 +155,10 @@ public class ServiceAccountInstallTests
             .AddService("App.Worker", s => s.WithExecutable("bin/App.Worker.exe").RunAs(ServiceAccount.FromInstaller(@"CORP\other")))),
             Password);
 
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(Scm.Find("App.Svc")!.AccountName, Is.EqualTo(User));
-        Assert.That(Scm.Find("App.Worker")!.AccountName, Is.EqualTo(User));
-        Assert.That(Scm.Find("App.Worker")!.PasswordSupplied, Is.True);
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(Scm.Find("App.Svc")!.AccountName).IsEqualTo(User);
+        await Assert.That(Scm.Find("App.Worker")!.AccountName).IsEqualTo(User);
+        await Assert.That(Scm.Find("App.Worker")!.PasswordSupplied).IsTrue();
     }
 
     [Test]
@@ -170,8 +168,8 @@ public class ServiceAccountInstallTests
 
         var exit = await InstallWithPasswordFile(Installer("1.0", CustomService), Password, account: "svc-app");
 
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(Scm.Find("App.Svc")!.AccountName, Is.EqualTo(@".\svc-app"));
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(Scm.Find("App.Svc")!.AccountName).IsEqualTo(@".\svc-app");
     }
 
     [Test]
@@ -188,8 +186,8 @@ public class ServiceAccountInstallTests
 
             var exit = await Install(harness, "--service-account", User);
 
-            Assert.That(exit, Is.EqualTo(0));
-            Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
+            await Assert.That(exit).IsEqualTo(0);
+            await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
         }
         finally
         {
@@ -207,8 +205,8 @@ public class ServiceAccountInstallTests
         {
             var exit = await Install(Installer("1.0", CustomService), "--service-account", User);
 
-            Assert.That(exit, Is.EqualTo(0));
-            Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
+            await Assert.That(exit).IsEqualTo(0);
+            await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
         }
         finally
         {
@@ -223,9 +221,9 @@ public class ServiceAccountInstallTests
 
         var (exit, stderr) = await CaptureStderr(() => Install(harness));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallSilentMissingState));
-        Assert.That(stderr, Does.Contain("--service-account"));
-        Assert.That(Scm.Calls, Is.Empty, "nothing is registered");
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallSilentMissingState);
+        await Assert.That(stderr).Contains("--service-account");
+        await Assert.That(Scm.Calls).IsEmpty().Because("nothing is registered");
     }
 
     [Test]
@@ -239,9 +237,9 @@ public class ServiceAccountInstallTests
 
             var (exit, stderr) = await CaptureStderr(() => Install(harness, "--service-account", User));
 
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallSilentMissingState));
-            Assert.That(stderr, Does.Contain("--service-password-file").And.Contain("INSTELLA_SERVICE_PASSWORD"));
-            Assert.That(Scm.Calls, Is.Empty);
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallSilentMissingState);
+            await Assert.That(stderr).Contains("--service-password-file").And.Contains("INSTELLA_SERVICE_PASSWORD");
+            await Assert.That(Scm.Calls).IsEmpty();
         }
         finally
         {
@@ -254,8 +252,8 @@ public class ServiceAccountInstallTests
     {
         var exit = await Install(Installer("1.0", CustomService), "--service-account", User, "--service-password", Password);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
-        Assert.That(Scm.Calls, Is.Empty);
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(Scm.Calls).IsEmpty();
     }
 
     // ---- wrong password ----
@@ -268,11 +266,11 @@ public class ServiceAccountInstallTests
 
         var exit = await InstallWithPasswordFile(harness, "not-the-password");
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallServiceFailed));
-        Assert.That(Scm.Find("App.Svc"), Is.Null, "the service the install created is deleted");
-        Assert.That(await Manifest(), Is.Null);
-        Assert.That(Log(harness), Does.Contain("1069").And.Contain("user name or password").IgnoreCase);
-        Assert.That(Log(harness), Does.Contain(@"the service 'App.Svc' could not log on as 'CORP\svc-app' (error 1069)"));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallServiceFailed);
+        await Assert.That(Scm.Find("App.Svc")).IsNull().Because("the service the install created is deleted");
+        await Assert.That(await Manifest()).IsNull();
+        await Assert.That(Log(harness)).Contains("1069").And.Contains("user name or password").IgnoringCase();
+        await Assert.That(Log(harness)).Contains(@"the service 'App.Svc' could not log on as 'CORP\svc-app' (error 1069)");
     }
 
     // ---- logon right ----
@@ -282,10 +280,10 @@ public class ServiceAccountInstallTests
     {
         Scm.SetAccountPassword(User, Password);
 
-        Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password), Is.EqualTo(0));
+        await Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password)).IsEqualTo(0);
 
-        Assert.That(_platform.LogonRights.Has(User), Is.True);
-        Assert.That((await Manifest())!.GrantedLogonRights, Is.EqualTo(new[] { User }));
+        await Assert.That(_platform.LogonRights.Has(User)).IsTrue();
+        await Assert.That((await Manifest())!.GrantedLogonRights).IsEquivalentTo(new[] { User }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -294,10 +292,10 @@ public class ServiceAccountInstallTests
         Scm.SetAccountPassword(User, Password);
         _platform.LogonRights.Grant(User);
 
-        Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password), Is.EqualTo(0));
+        await Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password)).IsEqualTo(0);
 
-        Assert.That(_platform.LogonRights.Calls, Has.None.StartsWith("grant:"));
-        Assert.That((await Manifest())!.GrantedLogonRights ?? [], Is.Empty);
+        await Assert.That(_platform.LogonRights.Calls).DoesNotContain(x => x.StartsWith("grant:", StringComparison.Ordinal));
+        await Assert.That((await Manifest())!.GrantedLogonRights ?? []).IsEmpty();
     }
 
     [Test]
@@ -305,12 +303,12 @@ public class ServiceAccountInstallTests
     {
         var exit = await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.RunAs(ServiceAccount.ManagedServiceAccount(Gmsa)))));
 
-        Assert.That(exit, Is.EqualTo(0));
+        await Assert.That(exit).IsEqualTo(0);
         var svc = Scm.Find("App.Svc")!;
-        Assert.That(svc.AccountName, Is.EqualTo(Gmsa));
-        Assert.That(svc.PasswordSupplied, Is.False, "a gMSA has no password");
-        Assert.That(_platform.LogonRights.Has(Gmsa), Is.True);
-        Assert.That((await Manifest())!.GrantedLogonRights, Is.EqualTo(new[] { Gmsa }));
+        await Assert.That(svc.AccountName).IsEqualTo(Gmsa);
+        await Assert.That(svc.PasswordSupplied).IsFalse().Because("a gMSA has no password");
+        await Assert.That(_platform.LogonRights.Has(Gmsa)).IsTrue();
+        await Assert.That((await Manifest())!.GrantedLogonRights).IsEquivalentTo(new[] { Gmsa }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -320,8 +318,8 @@ public class ServiceAccountInstallTests
             .AddService("App.Svc", s => s.RunAs(ServiceAccount.NetworkService))
             .AddService("App.Worker", s => s.WithExecutable("bin/App.Worker.exe").RunAs(ServiceAccount.VirtualAccount))));
 
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(_platform.LogonRights.Calls, Is.Empty);
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(_platform.LogonRights.Calls).IsEmpty();
     }
 
     [Test]
@@ -331,9 +329,9 @@ public class ServiceAccountInstallTests
 
         var exit = await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.RunAs(ServiceAccount.ManagedServiceAccount(Gmsa)))));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallServiceFailed));
-        Assert.That(_platform.LogonRights.Has(Gmsa), Is.False);
-        Assert.That(_platform.LogonRights.Calls, Is.EqualTo(new[] { "grant:" + Gmsa, "revoke:" + Gmsa }));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallServiceFailed);
+        await Assert.That(_platform.LogonRights.Has(Gmsa)).IsFalse();
+        await Assert.That(_platform.LogonRights.Calls).IsEquivalentTo(new[] { "grant:" + Gmsa, "revoke:" + Gmsa }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -344,9 +342,9 @@ public class ServiceAccountInstallTests
 
         var exit = await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.RunAs(ServiceAccount.ManagedServiceAccount(Gmsa)))));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallServiceFailed));
-        Assert.That(_platform.LogonRights.Has(Gmsa), Is.True);
-        Assert.That(_platform.LogonRights.Calls, Has.None.StartsWith("revoke:"));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallServiceFailed);
+        await Assert.That(_platform.LogonRights.Has(Gmsa)).IsTrue();
+        await Assert.That(_platform.LogonRights.Calls).DoesNotContain(x => x.StartsWith("revoke:", StringComparison.Ordinal));
     }
 
     [Test]
@@ -356,12 +354,12 @@ public class ServiceAccountInstallTests
             .AddService("App.Svc", s => s.RunAs(ServiceAccount.ManagedServiceAccount(Gmsa)))
             .AddService("App.Worker", s => s.WithExecutable("bin/App.Worker.exe").RunAs(ServiceAccount.ManagedServiceAccount(@"CORP\other$"))));
         _platform.LogonRights.Grant(@"CORP\other$");
-        Assert.That(await Install(harness), Is.EqualTo(0));
+        await Assert.That(await Install(harness)).IsEqualTo(0);
 
-        Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", _installPath]), Is.EqualTo(0));
+        await Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", _installPath])).IsEqualTo(0);
 
-        Assert.That(_platform.LogonRights.Has(Gmsa), Is.False, "the right Instella granted is revoked");
-        Assert.That(_platform.LogonRights.Has(@"CORP\other$"), Is.True, "a right an administrator set up is kept");
+        await Assert.That(_platform.LogonRights.Has(Gmsa)).IsFalse().Because("the right Instella granted is revoked");
+        await Assert.That(_platform.LogonRights.Has(@"CORP\other$")).IsTrue().Because("a right an administrator set up is kept");
     }
 
     // ---- upgrade / repair ----
@@ -370,7 +368,7 @@ public class ServiceAccountInstallTests
     public async Task Upgrade_WithTheSameAccount_NeedsNoPassword_AndKeepsTheStoredSecret()
     {
         Scm.SetAccountPassword(User, Password);
-        Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password), Is.EqualTo(0));
+        await Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password)).IsEqualTo(0);
         File.Delete(_passwordFile);
         var previous = Environment.GetEnvironmentVariable("INSTELLA_SERVICE_PASSWORD");
         Environment.SetEnvironmentVariable("INSTELLA_SERVICE_PASSWORD", null);
@@ -378,12 +376,12 @@ public class ServiceAccountInstallTests
         {
             var exit = await Install(Installer("2.0", CustomService));
 
-            Assert.That(exit, Is.EqualTo(0), "no --service-account and no password are needed");
+            await Assert.That(exit).IsEqualTo(0).Because("no --service-account and no password are needed");
             var svc = Scm.Find("App.Svc")!;
-            Assert.That(svc.AccountName, Is.EqualTo(User));
-            Assert.That(svc.PasswordSupplied, Is.True, "the service manager keeps the stored secret");
-            Assert.That(svc.State, Is.EqualTo(FakeServiceState.Running));
-            Assert.That((await Manifest())!.GrantedLogonRights, Is.EqualTo(new[] { User }), "the grant stays recorded");
+            await Assert.That(svc.AccountName).IsEqualTo(User);
+            await Assert.That(svc.PasswordSupplied).IsTrue().Because("the service manager keeps the stored secret");
+            await Assert.That(svc.State).IsEqualTo(FakeServiceState.Running);
+            await Assert.That((await Manifest())!.GrantedLogonRights).IsEquivalentTo(new[] { User }, CollectionOrdering.Matching).Because("the grant stays recorded");
         }
         finally
         {
@@ -401,15 +399,15 @@ public class ServiceAccountInstallTests
 
         var (exit, stderr) = await CaptureStderr(() => InstallWithPasswordFile(harness, Password));
 
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.Multiple(() =>
+        await Assert.That(exit).IsEqualTo(0);
+        using (Assert.Multiple())
         {
-            Assert.That(Log(harness), Does.Not.Contain(Password));
-            Assert.That(stderr, Does.Not.Contain(Password));
-            Assert.That(ManifestText(), Is.Not.Null.And.Not.Contain(Password));
+            await Assert.That(Log(harness)).DoesNotContain(Password);
+            await Assert.That(stderr).DoesNotContain(Password);
+            await Assert.That(ManifestText()).IsNotNull().And.DoesNotContain(Password);
             foreach (var (page, state) in harness.PageStates)
-                Assert.That(string.Join("\n", state.Snapshot().Select(kv => kv.Key + "=" + kv.Value)), Does.Not.Contain(Password), page);
-        });
+                await Assert.That(string.Join("\n", state.Snapshot().Select(kv => kv.Key + "=" + kv.Value))).DoesNotContain(Password).Because(page);
+        }
     }
 
     [Test]
@@ -420,9 +418,9 @@ public class ServiceAccountInstallTests
 
         var (exit, stderr) = await CaptureStderr(() => InstallWithPasswordFile(harness, Password));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallServiceFailed));
-        Assert.That(Log(harness), Does.Not.Contain(Password));
-        Assert.That(stderr, Does.Not.Contain(Password));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallServiceFailed);
+        await Assert.That(Log(harness)).DoesNotContain(Password);
+        await Assert.That(stderr).DoesNotContain(Password);
     }
 
     // ---- silent upgrade: the recorded account over the default user ----
@@ -436,15 +434,15 @@ public class ServiceAccountInstallTests
     public async Task SilentUpgrade_KeepsTheRecordedAccount_OverTheDefaultUser_WithoutAPassword()
     {
         Scm.SetAccountPassword(User, Password);
-        Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomServiceWithDefault), Password), Is.EqualTo(0));
+        await Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomServiceWithDefault), Password)).IsEqualTo(0);
         var previous = Environment.GetEnvironmentVariable("INSTELLA_SERVICE_PASSWORD");
         Environment.SetEnvironmentVariable("INSTELLA_SERVICE_PASSWORD", null);
         try
         {
             var upgrade = await Install(Installer("2.0", CustomServiceWithDefault));
 
-            Assert.That(upgrade, Is.EqualTo(0), "a silent upgrade that keeps the installation's account needs no password");
-            Assert.That(Scm.Find("App.Svc")!.AccountName, Is.EqualTo(User));
+            await Assert.That(upgrade).IsEqualTo(0).Because("a silent upgrade that keeps the installation's account needs no password");
+            await Assert.That(Scm.Find("App.Svc")!.AccountName).IsEqualTo(User);
         }
         finally
         {
@@ -458,17 +456,17 @@ public class ServiceAccountInstallTests
         // With the password variable set, the default user must not take over the service either.
         Scm.SetAccountPassword(User, Password);
         Scm.SetAccountPassword(DefaultUser, "default-pa55");
-        Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomServiceWithDefault), Password), Is.EqualTo(0));
+        await Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomServiceWithDefault), Password)).IsEqualTo(0);
         var previous = Environment.GetEnvironmentVariable("INSTELLA_SERVICE_PASSWORD");
         Environment.SetEnvironmentVariable("INSTELLA_SERVICE_PASSWORD", "default-pa55");
         try
         {
             var exit = await Install(Installer("2.0", CustomServiceWithDefault));
 
-            Assert.That(exit, Is.EqualTo(0), "a silent upgrade keeps the recorded account and needs no password, as the wizard does");
+            await Assert.That(exit).IsEqualTo(0).Because("a silent upgrade keeps the recorded account and needs no password, as the wizard does");
             var svc = Scm.Find("App.Svc")!;
-            Assert.That(svc.AccountName, Is.EqualTo(User));
-            Assert.That(svc.State, Is.EqualTo(FakeServiceState.Running), "the stored secret is kept");
+            await Assert.That(svc.AccountName).IsEqualTo(User);
+            await Assert.That(svc.State).IsEqualTo(FakeServiceState.Running).Because("the stored secret is kept");
         }
         finally
         {
@@ -482,16 +480,16 @@ public class ServiceAccountInstallTests
     public async Task AnEmptyPasswordFile_OnAnUpgrade_Exits14_NamingTheFile()
     {
         Scm.SetAccountPassword(User, Password);
-        Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password), Is.EqualTo(0));
+        await Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password)).IsEqualTo(0);
         File.WriteAllText(_passwordFile, "");
         var calls = Scm.Calls.Count;
 
         var (exit, stderr) = await CaptureStderr(() => Install(Installer("2.0", CustomService), "--service-password-file", _passwordFile));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallSilentMissingState));
-        Assert.That(stderr, Does.Contain(_passwordFile).And.Contain("is empty"));
-        Assert.That(Scm.Calls.Count, Is.EqualTo(calls), "nothing is changed before the check");
-        Assert.That((await Manifest())!.Version, Is.EqualTo(Version.Parse("1.0.0")));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallSilentMissingState);
+        await Assert.That(stderr).Contains(_passwordFile).And.Contains("is empty");
+        await Assert.That(Scm.Calls.Count).IsEqualTo(calls).Because("nothing is changed before the check");
+        await Assert.That((await Manifest())!.Version).IsEqualTo(Version.Parse("1.0.0"));
     }
 
     [Test]
@@ -502,10 +500,10 @@ public class ServiceAccountInstallTests
         var (exit, stderr) = await CaptureStderr(() =>
             Install(Installer("1.0", CustomService), "--service-account", User, "--service-password-file", missing));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallSilentMissingState));
-        Assert.That(stderr, Does.Contain(missing).And.Contain("could not be read"));
-        Assert.That(Scm.Calls, Is.Empty);
-        Assert.That(await Manifest(), Is.Null);
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallSilentMissingState);
+        await Assert.That(stderr).Contains(missing).And.Contains("could not be read");
+        await Assert.That(Scm.Calls).IsEmpty();
+        await Assert.That(await Manifest()).IsNull();
     }
 
     // ---- an upgrade that changes the account ----
@@ -516,13 +514,13 @@ public class ServiceAccountInstallTests
         const string other = @"CORP\svc-other";
         Scm.SetAccountPassword(User, Password);
         Scm.SetAccountPassword(other, "other-pa55");
-        Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password), Is.EqualTo(0));
+        await Assert.That(await InstallWithPasswordFile(Installer("1.0", CustomService), Password)).IsEqualTo(0);
         var harness = Installer("2.0", CustomService);
 
         var exit = await InstallWithPasswordFile(harness, "not-the-password", other);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallServiceFailed));
-        Assert.That(Scm.Find("App.Svc")!.AccountName, Is.EqualTo(User), "rollback puts the previous account back");
-        Assert.That(Log(harness), Does.Contain($"'App.Svc' runs as '{User}' again").And.Contain("cannot be restored"));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallServiceFailed);
+        await Assert.That(Scm.Find("App.Svc")!.AccountName).IsEqualTo(User).Because("rollback puts the previous account back");
+        await Assert.That(Log(harness)).Contains($"'App.Svc' runs as '{User}' again").And.Contains("cannot be restored");
     }
 }

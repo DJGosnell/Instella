@@ -1,7 +1,6 @@
 using System.Text;
 using System.Threading;
 using Instella.Core.Utilities;
-using NUnit.Framework;
 
 namespace Instella.Core.Tests;
 
@@ -13,7 +12,6 @@ namespace Instella.Core.Tests;
 /// stored hash from matching — so the vectors below are asserted literally
 /// rather than by round-tripping the implementation against itself.
 /// </summary>
-[TestFixture]
 public class ChecksumTests
 {
     // NIST vectors for the canonical inputs.
@@ -25,31 +23,31 @@ public class ChecksumTests
     private static byte[] Abc => Encoding.ASCII.GetBytes("abc");
 
     [Test]
-    public void ComputeSHA256_byteArray_matchesKnownVector()
+    public async Task ComputeSHA256_byteArray_matchesKnownVector()
     {
-        Assert.That(Checksum.ComputeSHA256(Abc), Is.EqualTo(HashOfAbc));
+        await Assert.That(Checksum.ComputeSHA256(Abc)).IsEqualTo(HashOfAbc);
     }
 
     [Test]
-    public void ComputeSHA256_emptyByteArray_matchesKnownVector()
+    public async Task ComputeSHA256_emptyByteArray_matchesKnownVector()
     {
-        Assert.That(Checksum.ComputeSHA256(Array.Empty<byte>()), Is.EqualTo(HashOfEmpty));
+        await Assert.That(Checksum.ComputeSHA256(Array.Empty<byte>())).IsEqualTo(HashOfEmpty);
     }
 
     [Test]
-    public void ComputeSHA256_span_matchesKnownVector()
+    public async Task ComputeSHA256_span_matchesKnownVector()
     {
-        Assert.That(Checksum.ComputeSHA256(Abc.AsSpan()), Is.EqualTo(HashOfAbc));
+        await Assert.That(Checksum.ComputeSHA256(Abc.AsSpan())).IsEqualTo(HashOfAbc);
     }
 
     [Test]
-    public void ComputeSHA256_emptySpan_matchesKnownVector()
+    public async Task ComputeSHA256_emptySpan_matchesKnownVector()
     {
-        Assert.That(Checksum.ComputeSHA256(ReadOnlySpan<byte>.Empty), Is.EqualTo(HashOfEmpty));
+        await Assert.That(Checksum.ComputeSHA256(ReadOnlySpan<byte>.Empty)).IsEqualTo(HashOfEmpty);
     }
 
     [Test]
-    public void ComputeSHA256_spanAndArrayOverloads_agree()
+    public async Task ComputeSHA256_spanAndArrayOverloads_agree()
     {
         var data = new byte[512];
         for (var i = 0; i < data.Length; i++)
@@ -57,17 +55,17 @@ public class ChecksumTests
             data[i] = (byte)(i * 7);
         }
 
-        Assert.That(Checksum.ComputeSHA256(data.AsSpan()), Is.EqualTo(Checksum.ComputeSHA256(data)));
+        await Assert.That(Checksum.ComputeSHA256(data.AsSpan())).IsEqualTo(Checksum.ComputeSHA256(data));
     }
 
     [Test]
-    public void ComputeSHA256_output_isLowercaseHexOf32Bytes()
+    public async Task ComputeSHA256_output_isLowercaseHexOf32Bytes()
     {
         var hash = Checksum.ComputeSHA256(Abc);
 
-        Assert.That(hash, Has.Length.EqualTo(64), "SHA-256 is 32 bytes = 64 hex characters.");
-        Assert.That(hash, Is.EqualTo(hash.ToLowerInvariant()));
-        Assert.That(hash, Does.Match("^[0-9a-f]{64}$"));
+        await Assert.That(hash.Length).IsEqualTo(64).Because("SHA-256 is 32 bytes = 64 hex characters.");
+        await Assert.That(hash).IsEqualTo(hash.ToLowerInvariant());
+        await Assert.That(hash).Matches("^[0-9a-f]{64}$");
     }
 
     [Test]
@@ -75,7 +73,7 @@ public class ChecksumTests
     {
         using var stream = new MemoryStream(Abc);
 
-        Assert.That(await Checksum.ComputeSHA256Async(stream), Is.EqualTo(HashOfAbc));
+        await Assert.That(await Checksum.ComputeSHA256Async(stream)).IsEqualTo(HashOfAbc);
     }
 
     [Test]
@@ -83,7 +81,7 @@ public class ChecksumTests
     {
         using var stream = new MemoryStream();
 
-        Assert.That(await Checksum.ComputeSHA256Async(stream), Is.EqualTo(HashOfEmpty));
+        await Assert.That(await Checksum.ComputeSHA256Async(stream)).IsEqualTo(HashOfEmpty);
     }
 
     [Test]
@@ -92,7 +90,7 @@ public class ChecksumTests
         var data = Encoding.UTF8.GetBytes("the quick brown fox jumps over the lazy dog");
         using var stream = new MemoryStream(data);
 
-        Assert.That(await Checksum.ComputeSHA256Async(stream), Is.EqualTo(Checksum.ComputeSHA256(data)));
+        await Assert.That(await Checksum.ComputeSHA256Async(stream)).IsEqualTo(Checksum.ComputeSHA256(data));
     }
 
     /// <summary>
@@ -111,8 +109,8 @@ public class ChecksumTests
 
         var hash = await Checksum.ComputeSHA256Async(stream);
 
-        Assert.That(hash, Is.EqualTo(HashOfAbc), "should hash \"abc\", the bytes after the position");
-        Assert.That(hash, Is.Not.EqualTo(Checksum.ComputeSHA256(data)));
+        await Assert.That(hash).IsEqualTo(HashOfAbc).Because("should hash \"abc\", the bytes after the position");
+        await Assert.That(hash).IsNotEqualTo(Checksum.ComputeSHA256(data));
     }
 
     /// <summary>
@@ -122,27 +120,23 @@ public class ChecksumTests
     /// <c>ct</c> on the way through would keep every other test in this fixture green.
     /// </summary>
     [Test]
-    public void ComputeSHA256Async_alreadyCancelledToken_throwsOperationCanceled()
+    public async Task ComputeSHA256Async_alreadyCancelledToken_throwsOperationCanceled()
     {
         using var stream = new MemoryStream(new byte[1024 * 1024]);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        Assert.That(
-            async () => await Checksum.ComputeSHA256Async(stream, cts.Token),
-            Throws.InstanceOf<OperationCanceledException>());
+        await Assert.That(async () => await Checksum.ComputeSHA256Async(stream, cts.Token)).Throws<OperationCanceledException>();
     }
 
     [Test]
-    public void VerifySHA256Async_alreadyCancelledToken_throwsOperationCanceled()
+    public async Task VerifySHA256Async_alreadyCancelledToken_throwsOperationCanceled()
     {
         using var stream = new MemoryStream(new byte[1024 * 1024]);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        Assert.That(
-            async () => await Checksum.VerifySHA256Async(stream, HashOfAbc, cts.Token),
-            Throws.InstanceOf<OperationCanceledException>());
+        await Assert.That(async () => await Checksum.VerifySHA256Async(stream, HashOfAbc, cts.Token)).Throws<OperationCanceledException>();
     }
 
     [Test]
@@ -151,7 +145,7 @@ public class ChecksumTests
         using var stream = new MemoryStream(Abc);
         using var cts = new CancellationTokenSource();
 
-        Assert.That(await Checksum.ComputeSHA256Async(stream, cts.Token), Is.EqualTo(HashOfAbc));
+        await Assert.That(await Checksum.ComputeSHA256Async(stream, cts.Token)).IsEqualTo(HashOfAbc);
     }
 
     [Test]
@@ -159,7 +153,7 @@ public class ChecksumTests
     {
         using var stream = new MemoryStream(Abc);
 
-        Assert.That(await Checksum.VerifySHA256Async(stream, HashOfAbc), Is.True);
+        await Assert.That(await Checksum.VerifySHA256Async(stream, HashOfAbc)).IsTrue();
     }
 
     [Test]
@@ -167,7 +161,7 @@ public class ChecksumTests
     {
         using var stream = new MemoryStream(Abc);
 
-        Assert.That(await Checksum.VerifySHA256Async(stream, HashOfEmpty), Is.False);
+        await Assert.That(await Checksum.VerifySHA256Async(stream, HashOfEmpty)).IsFalse();
     }
 
     /// <summary>
@@ -180,7 +174,7 @@ public class ChecksumTests
     {
         using var stream = new MemoryStream(Abc);
 
-        Assert.That(await Checksum.VerifySHA256Async(stream, HashOfAbc.ToUpperInvariant()), Is.True);
+        await Assert.That(await Checksum.VerifySHA256Async(stream, HashOfAbc.ToUpperInvariant())).IsTrue();
     }
 
     [Test]
@@ -188,6 +182,6 @@ public class ChecksumTests
     {
         using var stream = new MemoryStream(Abc);
 
-        Assert.That(await Checksum.VerifySHA256Async(stream, string.Empty), Is.False);
+        await Assert.That(await Checksum.VerifySHA256Async(stream, string.Empty)).IsFalse();
     }
 }

@@ -56,10 +56,10 @@ missing, holds nothing but headings and comments, or its heading is not `# <comp
 | Job (name in the Actions run) | Runner | What |
 |---|---|---|
 | `plan` (Plan) | ubuntu | `scripts/Get-PendingReleases.ps1`: the pending components and their versions. On a pull request also `scripts/Test-VersionBumps.ps1` (below). |
-| `verify-packages` (Packages) | windows | `verify.ps1 -Stage Build,Test,Audit,Pack -NoSkip`; when the packages are being released also Signing, Aot and E2E, then `scripts/Invoke-ComponentPack.ps1 -Component packages` |
-| `verify-cli` (CLI) | windows | the CLI tests and `Invoke-ComponentPack.ps1 -Component cli` |
-| `verify-server` (Server) | ubuntu | the server tests and `verify.ps1 -Stage Migrations,Docker -NoSkip` |
-| `contract` (Contract tests) | ubuntu | `tests/Instella.Contract.Tests` (clients against the server) |
+| `verify-packages` (Packages) | windows | `verify.ps1 -Stage Build,Test,Audit,Pack -NoSkip`; when the packages are being released also Signing, Aot and E2E, then `scripts/Invoke-ComponentPack.ps1 -Component packages`. Test reports: artifact `test-results-packages` |
+| `verify-cli` (CLI) | windows | the CLI tests (`dotnet test --project tests/Instella.CLI.Tests`) and `Invoke-ComponentPack.ps1 -Component cli`. Test reports: `test-results-cli` |
+| `verify-server` (Server) | ubuntu | the server tests (`dotnet test --project tests/Instella.Server.Tests`) and `verify.ps1 -Stage Migrations,Docker -NoSkip`. Test reports: `test-results-server` |
+| `contract` (Contract tests) | ubuntu | `dotnet test --project tests/Instella.Contract.Tests` (clients against the server). Test reports: `test-results-contract` |
 | `release` (Release) | ubuntu | per pending component, in this order: packages (nuget.org push of the five packages and their symbols, tag, release page), cli (nuget.org push of `instella-cli`, tag, release page), server (the image to ghcr.io, tag, release page) |
 
 The `release` job runs only on `master`, only when a component is pending, and only after a reviewer

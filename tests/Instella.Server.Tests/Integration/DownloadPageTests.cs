@@ -5,7 +5,7 @@ using Instella.Server.Data.Entities;
 using Instella.Server.Models;
 using Instella.Server.Services;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -13,19 +13,18 @@ namespace Instella.Server.Tests.Integration;
 /// The public download page: open packages only, no sign-in, newest first, deprecated versions
 /// hidden, and the newest version per platform linked through <c>latest</c>.
 /// </summary>
-[TestFixture]
 public sealed class DownloadPageTests
 {
     private ServerTestFixture _fixture = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _fixture = new ServerTestFixture();
         await _fixture.SeedPackageAsync("com.test.app", "Quick Notes");
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => _fixture.Dispose();
 
     [Test]
@@ -39,12 +38,10 @@ public sealed class DownloadPageTests
 
         var model = await new DownloadPageService(_fixture.Db).GetAsync("com.test.app", "stable");
 
-        Assert.That(model!.Versions.Select(v => v.Version), Is.EqualTo(new[] { "1.1.0", "1.0.0" }),
-            "deprecated 1.2.0 and installer-less 1.3.0 are not offered");
+        await Assert.That(model!.Versions.Select(v => v.Version)).IsEquivalentTo(new[] { "1.1.0", "1.0.0" }, CollectionOrdering.Matching).Because("deprecated 1.2.0 and installer-less 1.3.0 are not offered");
         // 1.3.0 is the newest build for windows/x64, so no listed version is "latest" there.
-        Assert.That(model.Versions.SelectMany(v => v.Installers).Select(i => i.Url), Has.None.Contains("/latest/"));
-        Assert.That(model.Versions[1].Installers.Single(i => i.Kind == InstallerKinds.Offline).Url,
-            Is.EqualTo("/api/v1/installer/com.test.app/1.0.0/windows/x64/offline"));
+        await Assert.That(model.Versions.SelectMany(v => v.Installers).Select(i => i.Url)).All(url => !url.Contains("/latest/", StringComparison.Ordinal));
+        await Assert.That(model.Versions[1].Installers.Single(i => i.Kind == InstallerKinds.Offline).Url).IsEqualTo("/api/v1/installer/com.test.app/1.0.0/windows/x64/offline");
     }
 
     [Test]
@@ -55,8 +52,8 @@ public sealed class DownloadPageTests
 
         var model = await new DownloadPageService(_fixture.Db).GetAsync("com.test.app", "stable");
 
-        Assert.That(model!.Versions[0].Installers.Single().Url, Is.EqualTo("/api/v1/installer/com.test.app/latest/windows/x64/online"));
-        Assert.That(model.Versions[1].Installers.Single().Url, Is.EqualTo("/api/v1/installer/com.test.app/1.0.0/windows/x64/online"));
+        await Assert.That(model!.Versions[0].Installers.Single().Url).IsEqualTo("/api/v1/installer/com.test.app/latest/windows/x64/online");
+        await Assert.That(model.Versions[1].Installers.Single().Url).IsEqualTo("/api/v1/installer/com.test.app/1.0.0/windows/x64/online");
     }
 
     [Test]
@@ -68,19 +65,19 @@ public sealed class DownloadPageTests
 
         var model = await new DownloadPageService(_fixture.Db).GetAsync("com.test.app", "RC");
 
-        Assert.That(model!.Channel, Is.EqualTo("rc"));
-        Assert.That(model.Versions.Select(v => v.Version), Is.EqualTo(new[] { "1.1.0" }));
-        Assert.That(model.Versions[0].Installers.Single().Url,
-            Is.EqualTo("/api/v1/installer/com.test.app/latest/windows/x64/online?channel=rc"));
+        await Assert.That(model!.Channel).IsEqualTo("rc");
+        await Assert.That(model.Versions.Select(v => v.Version)).IsEquivalentTo(new[] { "1.1.0" }, CollectionOrdering.Matching);
+        await Assert.That(model.Versions[0].Installers.Single().Url).IsEqualTo("/api/v1/installer/com.test.app/latest/windows/x64/online?channel=rc");
     }
 
-    [TestCase("nope")]
-    [TestCase("not a channel")]
+    [Test]
+    [Arguments("nope")]
+    [Arguments("not a channel")]
     public async Task Model_AChannelThePackageDoesNotHave_LooksLikeAnUnknownPackage(string channel)
     {
         await Publish("1.0.0", (InstallerKinds.Online, "Web-1.0.0.exe"));
 
-        Assert.That(await new DownloadPageService(_fixture.Db).GetAsync("com.test.app", channel), Is.Null);
+        await Assert.That(await new DownloadPageService(_fixture.Db).GetAsync("com.test.app", channel)).IsNull();
     }
 
     [Test]
@@ -89,8 +86,8 @@ public sealed class DownloadPageTests
         await Publish("1.0.0", (InstallerKinds.Online, "Web-1.0.0.exe"));
         await _fixture.Db.Packages.ExecuteUpdateAsync(u => u.SetProperty(p => p.DownloadAccessMode, DownloadAccessMode.PackageKeyRequired));
 
-        Assert.That(await new DownloadPageService(_fixture.Db).GetAsync("com.test.app", "stable"), Is.Null);
-        Assert.That(await new DownloadPageService(_fixture.Db).GetAsync("com.unknown", "stable"), Is.Null);
+        await Assert.That(await new DownloadPageService(_fixture.Db).GetAsync("com.test.app", "stable")).IsNull();
+        await Assert.That(await new DownloadPageService(_fixture.Db).GetAsync("com.unknown", "stable")).IsNull();
     }
 
     [Test]
@@ -103,17 +100,16 @@ public sealed class DownloadPageTests
         var service = new DownloadPageService(_fixture.Db);
         var settings = new StorageSettingsService(_fixture.Db, SecretProtector.None);
 
-        Assert.That(await service.GetIndexAsync(), Is.Null, "no settings row: off");
-        Assert.That(await settings.SetPublicDownloadIndexAsync(true), Is.False, "nothing to save before setup");
+        await Assert.That(await service.GetIndexAsync()).IsNull().Because("no settings row: off");
+        await Assert.That(await settings.SetPublicDownloadIndexAsync(true)).IsFalse().Because("nothing to save before setup");
 
         _fixture.Db.ServerSettings.Add(new ServerSettings());
         await _fixture.Db.SaveChangesAsync();
-        Assert.That(await service.GetIndexAsync(), Is.Null, "default off");
+        await Assert.That(await service.GetIndexAsync()).IsNull().Because("default off");
 
-        Assert.That(await settings.SetPublicDownloadIndexAsync(true), Is.True);
+        await Assert.That(await settings.SetPublicDownloadIndexAsync(true)).IsTrue();
         var index = await service.GetIndexAsync();
-        Assert.That(index!.Select(p => p.PackageId), Is.EqualTo(new[] { "com.test.other", "com.test.app" }),
-            "open packages by display name; the private one is not listed");
+        await Assert.That(index!.Select(p => p.PackageId)).IsEquivalentTo(new[] { "com.test.other", "com.test.app" }, CollectionOrdering.Matching).Because("open packages by display name; the private one is not listed");
     }
 
     private Task Publish(string version, params (string Kind, string FileName)[] installers) =>

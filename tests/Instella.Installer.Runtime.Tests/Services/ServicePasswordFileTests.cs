@@ -1,4 +1,3 @@
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -6,8 +5,7 @@ namespace Instella.Installer.Runtime.Tests.Services;
 /// The <c>--service-password-file</c> of a silent upgrade that keeps the recorded account: an empty
 /// file must never replace the password the service manager stores.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel(new[] { "Environment", "Statics" })]
 public class ServicePasswordFileTests
 {
     [Test]
@@ -45,15 +43,13 @@ public class ServicePasswordFileTests
             System.IO.File.WriteAllText(passwordFile, password);
             var first = await Installer("1.0").RunFullWithArgsAsync(
                 new[] { "--install", "--silent", "--path", installPath, "--service-account", user, "--service-password-file", passwordFile });
-            NUnit.Framework.Assert.That(first, NUnit.Framework.Is.EqualTo(0));
+            await Assert.That(first).IsEqualTo(0);
 
             System.IO.File.WriteAllText(passwordFile, "");
             await Installer("2.0").RunFullWithArgsAsync(
                 new[] { "--install", "--silent", "--path", installPath, "--service-password-file", passwordFile });
 
-            NUnit.Framework.Assert.That(platform.ServiceManager.Find("App.Svc")!.State,
-                NUnit.Framework.Is.EqualTo(Instella.Installer.Testing.FakeServiceState.Running),
-                "an empty password file replaced the service's stored password with an empty one");
+            await Assert.That(platform.ServiceManager.Find("App.Svc")!.State).IsEqualTo(Instella.Installer.Testing.FakeServiceState.Running).Because("an empty password file replaced the service's stored password with an empty one");
         }
         finally
         {

@@ -19,7 +19,7 @@ using Instella.Installer.Runtime.Installation.Builders;
 using Instella.Installer.Runtime.Installation.BuiltIn;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
@@ -27,7 +27,6 @@ namespace Instella.Installer.Runtime.Tests.Transactions;
 /// Running an installer over an existing installation is a transactional
 /// upgrade or repair, and a failed upgrade leaves the previous version fully working.
 /// </summary>
-[TestFixture]
 public class InstallOverExistingTests
 {
     private const string AppId = "com.test.quicknotes";
@@ -38,7 +37,7 @@ public class InstallOverExistingTests
     private InMemoryFileSystem _fs = null!;
     private FakePlatformServices _platform = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _root = Path.Combine(Path.GetTempPath(), "instella-over-tests", Guid.NewGuid().ToString("N"), "QuickNotes");
@@ -50,20 +49,20 @@ public class InstallOverExistingTests
     public async Task FirstInstall_ThenUpgrade_SwapsFilesAndDropsRemovedOnes()
     {
         var first = await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1", ["old.dll"] = "old" });
-        Assert.That(first.Success, Is.True, first.Error);
+        await Assert.That(first.Success).IsTrue().Because(first.Error ?? string.Empty);
 
         var upgrade = await InstallAsync(V2, new() { ["QuickNotes.exe"] = "exe-v2", ["lib/new.dll"] = "new" });
 
-        Assert.That(upgrade.Success, Is.True, upgrade.Error);
-        Assert.That(PayloadTree(), Is.EquivalentTo(new Dictionary<string, string>
+        await Assert.That(upgrade.Success).IsTrue().Because(upgrade.Error ?? string.Empty);
+        await Assert.That(PayloadTree()).IsEquivalentTo(new Dictionary<string, string>
         {
             ["QuickNotes.exe"] = "exe-v2",
             ["lib/new.dll"] = "new",
-        }));
+        });
         var manifest = await ReadManifest();
-        Assert.That(manifest.Version, Is.EqualTo(V2));
-        Assert.That(manifest.Files.Select(f => f.RelativePath), Is.EquivalentTo(new[] { "QuickNotes.exe", "lib/new.dll" }));
-        Assert.That(_fs.DirectoryExists(Path.Combine(_root, ".instella")), Is.False, "no transaction folder is left behind");
+        await Assert.That(manifest.Version).IsEqualTo(V2);
+        await Assert.That(manifest.Files.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "QuickNotes.exe", "lib/new.dll" });
+        await Assert.That(_fs.DirectoryExists(Path.Combine(_root, ".instella"))).IsFalse().Because("no transaction folder is left behind");
     }
 
     [Test]
@@ -78,21 +77,21 @@ public class InstallOverExistingTests
             .Build();
         var upgrade = await InstallAsync(V2, new() { ["QuickNotes.exe"] = "exe-v2", ["new.dll"] = "n" }, userSteps: [failing]);
 
-        Assert.That(upgrade.Success, Is.False);
+        await Assert.That(upgrade.Success).IsFalse();
         // Files and manifest are v1 again.
-        Assert.That(PayloadTree(), Is.EquivalentTo(new Dictionary<string, string>
+        await Assert.That(PayloadTree()).IsEquivalentTo(new Dictionary<string, string>
         {
             ["QuickNotes.exe"] = "exe-v1",
             ["lib.dll"] = "lib-v1",
-        }));
-        Assert.That((await ReadManifest()).Version, Is.EqualTo(V1));
+        });
+        await Assert.That((await ReadManifest()).Version).IsEqualTo(V1);
         // Shortcuts and the ARP entry are restored, never removed.
-        Assert.That(_platform.ShortcutsRemoved, Is.Empty);
-        Assert.That(_platform.Shortcuts.Count, Is.GreaterThan(shortcutsBefore), "the upgrade re-created the v1 shortcuts on rollback");
-        Assert.That(_platform.Shortcuts[^1].TargetPath, Does.EndWith("QuickNotes.exe"));
-        Assert.That(_platform.UninstallEntriesRemoved, Is.Empty);
-        Assert.That(_platform.UninstallEntries[^1].DisplayVersion, Is.EqualTo("1.0.0"));
-        Assert.That(_platform.PathEntriesRemoved, Is.Empty);
+        await Assert.That(_platform.ShortcutsRemoved).IsEmpty();
+        await Assert.That(_platform.Shortcuts.Count).IsGreaterThan(shortcutsBefore).Because("the upgrade re-created the v1 shortcuts on rollback");
+        await Assert.That(_platform.Shortcuts[^1].TargetPath).EndsWith("QuickNotes.exe");
+        await Assert.That(_platform.UninstallEntriesRemoved).IsEmpty();
+        await Assert.That(_platform.UninstallEntries[^1].DisplayVersion).IsEqualTo("1.0.0");
+        await Assert.That(_platform.PathEntriesRemoved).IsEmpty();
     }
 
     [Test]
@@ -100,15 +99,14 @@ public class InstallOverExistingTests
     {
         var writes = new[] { new RegistryWriteSpec(RegistryHive.CurrentUser, @"Software\QuickNotes", "Theme", InstellaRegistryValueKind.String, _ => "v1-theme") };
         await InstallAsync(V1, new() { ["QuickNotes.exe"] = "v1" }, registry: writes);
-        Assert.That(_platform.Registry.Get(RegistryHive.CurrentUser, @"Software\QuickNotes", "Theme"), Is.EqualTo("v1-theme"));
+        await Assert.That(_platform.Registry.Get(RegistryHive.CurrentUser, @"Software\QuickNotes", "Theme")).IsEqualTo("v1-theme");
 
         var writesV2 = new[] { new RegistryWriteSpec(RegistryHive.CurrentUser, @"Software\QuickNotes", "Theme", InstellaRegistryValueKind.String, _ => "v2-theme") };
         var failing = StepBuilder.Create("boom").InStage(InstallStage.Register).After("write-registry-specs")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Fail("boom"))).NoRollbackNeeded("fails").Build();
         await InstallAsync(V2, new() { ["QuickNotes.exe"] = "v2" }, registry: writesV2, userSteps: [failing]);
 
-        Assert.That(_platform.Registry.Get(RegistryHive.CurrentUser, @"Software\QuickNotes", "Theme"), Is.EqualTo("v1-theme"),
-            "a value the previous version had is restored, not deleted");
+        await Assert.That(_platform.Registry.Get(RegistryHive.CurrentUser, @"Software\QuickNotes", "Theme")).IsEqualTo("v1-theme").Because("a value the previous version had is restored, not deleted");
     }
 
     [Test]
@@ -117,19 +115,19 @@ public class InstallOverExistingTests
         var keyA = NewKey();
         var keyB = NewKey();
         await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe" }, publisherKeys: [keyA]);
-        Assert.That((await ReadManifest()).TrustedKeys, Is.EqualTo(new[] { keyA }));
+        await Assert.That((await ReadManifest()).TrustedKeys).IsEquivalentTo(new[] { keyA }, CollectionOrdering.Matching);
 
         // An update signed by A rotated the installation to [B] (A revoked).
         var rotated = (await ReadManifest()) with { TrustedKeys = [keyB] };
         await new InstallManifestWriter(_fs).WriteAsync(_root, rotated, CancellationToken.None);
 
         var repair = await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe" }, publisherKeys: [keyA]);
-        Assert.That(repair.Success, Is.True, repair.Error);
-        Assert.That((await ReadManifest()).TrustedKeys, Is.EqualTo(new[] { keyB }), "an older installer must not reinstate a revoked key");
+        await Assert.That(repair.Success).IsTrue().Because(repair.Error ?? string.Empty);
+        await Assert.That((await ReadManifest()).TrustedKeys).IsEquivalentTo(new[] { keyB }, CollectionOrdering.Matching).Because("an older installer must not reinstate a revoked key");
 
         var upgrade = await InstallAsync(V2, new() { ["QuickNotes.exe"] = "exe2" }, publisherKeys: [keyB, keyA]);
-        Assert.That(upgrade.Success, Is.True, upgrade.Error);
-        Assert.That((await ReadManifest()).TrustedKeys, Is.EqualTo(new[] { keyB, keyA }), "a newer installer carries the publisher's current keys");
+        await Assert.That(upgrade.Success).IsTrue().Because(upgrade.Error ?? string.Empty);
+        await Assert.That((await ReadManifest()).TrustedKeys).IsEquivalentTo(new[] { keyB, keyA }, CollectionOrdering.Matching).Because("a newer installer carries the publisher's current keys");
     }
 
     [Test]
@@ -139,8 +137,8 @@ public class InstallOverExistingTests
 
         var result = await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe" }, downloadToken: token);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That((await ReadManifest()).DownloadToken, Is.EqualTo(token));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That((await ReadManifest()).DownloadToken).IsEqualTo(token);
     }
 
     // ---- an upgrade keeps and removes integrations correctly ----
@@ -160,22 +158,22 @@ public class InstallOverExistingTests
     public async Task UpgradeWithoutTheDesktopShortcut_RemovesIt_AndUninstallLeavesNoTrace()
     {
         var before = _platform.Snapshot();
-        Assert.That((await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1" }, options: Options(autoStart: true))).Success, Is.True);
-        Assert.That(_platform.Snapshot().Shortcuts, Has.Some.StartsWith("Desktop:"));
+        await Assert.That((await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1" }, options: Options(autoStart: true))).Success).IsTrue();
+        await Assert.That(_platform.Snapshot().Shortcuts).Contains(x => x.StartsWith("Desktop:", StringComparison.Ordinal));
 
         var upgrade = await InstallAsync(V2, new() { ["QuickNotes.exe"] = "exe-v2" }, options: Options(desktop: false, path: false, autoStart: false));
 
-        Assert.That(upgrade.Success, Is.True, upgrade.Error);
+        await Assert.That(upgrade.Success).IsTrue().Because(upgrade.Error ?? string.Empty);
         var after = _platform.Snapshot();
-        Assert.That(after.Shortcuts, Has.None.StartsWith("Desktop:"), "the unticked shortcut is gone");
-        Assert.That(after.Shortcuts, Has.Some.StartsWith("StartMenu:"));
-        Assert.That(after.PathEntries, Is.Empty, "the dropped PATH entry is gone");
-        Assert.That(after.AutoStarts, Is.Empty, "the dropped auto-start is gone");
+        await Assert.That(after.Shortcuts).DoesNotContain(x => x.StartsWith("Desktop:", StringComparison.Ordinal)).Because("the unticked shortcut is gone");
+        await Assert.That(after.Shortcuts).Contains(x => x.StartsWith("StartMenu:", StringComparison.Ordinal));
+        await Assert.That(after.PathEntries).IsEmpty().Because("the dropped PATH entry is gone");
+        await Assert.That(after.AutoStarts).IsEmpty().Because("the dropped auto-start is gone");
 
         var exit = await new UninstallModeRunner(Config(V2), new NullLog(), _platform, _fs)
             .RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Uninstall, _root, IsSilent: true), CancellationToken.None);
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(_platform.Snapshot().SameAs(before), Is.True, $"left behind: {_platform.Snapshot()}");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(_platform.Snapshot().SameAs(before)).IsTrue().Because($"left behind: {_platform.Snapshot()}");
     }
 
     [Test]
@@ -183,35 +181,35 @@ public class InstallOverExistingTests
     {
         var qnote = new FileAssociation(".qnote", "QuickNotes note", null);
         var qtext = new FileAssociation(".qtext", "QuickNotes text", null);
-        Assert.That((await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1" }, options: Options(associations: true), associations: [qnote, qtext])).Success, Is.True);
-        Assert.That(_platform.Snapshot().FileAssociations, Has.Some.Contains(".qnote"));
+        await Assert.That((await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1" }, options: Options(associations: true), associations: [qnote, qtext])).Success).IsTrue();
+        await Assert.That(_platform.Snapshot().FileAssociations).Contains(x => x.Contains(".qnote", StringComparison.Ordinal));
 
         var upgrade = await InstallAsync(V2, new() { ["QuickNotes.exe"] = "exe-v2" }, options: Options(associations: true), associations: [qtext]);
 
-        Assert.That(upgrade.Success, Is.True, upgrade.Error);
-        Assert.That(_platform.Snapshot().FileAssociations, Has.None.Contains(".qnote"));
-        Assert.That(_platform.Snapshot().FileAssociations, Has.Some.Contains(".qtext"));
-        Assert.That((await ReadManifest()).FileAssociations, Is.EqualTo(new[] { ".qtext" }));
+        await Assert.That(upgrade.Success).IsTrue().Because(upgrade.Error ?? string.Empty);
+        await Assert.That(_platform.Snapshot().FileAssociations).DoesNotContain(x => x.Contains(".qnote", StringComparison.Ordinal));
+        await Assert.That(_platform.Snapshot().FileAssociations).Contains(x => x.Contains(".qtext", StringComparison.Ordinal));
+        await Assert.That((await ReadManifest()).FileAssociations).IsEquivalentTo(new[] { ".qtext" }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task FailedUpgrade_AfterTheRemoval_RestoresTheShortcut_PointingAtTheOldExe()
     {
-        Assert.That((await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1" }, options: Options())).Success, Is.True);
+        await Assert.That((await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1" }, options: Options())).Success).IsTrue();
         var failing = StepBuilder.Create("boom").InStage(InstallStage.Register).After("remove-dropped-integrations")
             .Execute((_, _, _) => Task.FromResult(StepResult.Fail("boom"))).NoRollbackNeeded("never succeeds").Build();
 
         var upgrade = await InstallAsync(V2, new() { ["QuickNotes.exe"] = "exe-v2" }, userSteps: [failing], options: Options(desktop: false));
 
-        Assert.That(upgrade.Success, Is.False);
-        Assert.That(_platform.Snapshot().Shortcuts, Has.Some.StartsWith("Desktop:"), "re-created by rollback");
+        await Assert.That(upgrade.Success).IsFalse();
+        await Assert.That(_platform.Snapshot().Shortcuts).Contains(x => x.StartsWith("Desktop:", StringComparison.Ordinal)).Because("re-created by rollback");
         var recreated = _platform.Shortcuts.Last(s => s.Location == ShortcutLocation.Desktop);
-        Assert.That(recreated.TargetPath, Is.EqualTo(Path.Combine(_root, "QuickNotes.exe")));
-        Assert.That((await ReadManifest()).Version, Is.EqualTo(V1));
+        await Assert.That(recreated.TargetPath).IsEqualTo(Path.Combine(_root, "QuickNotes.exe"));
+        await Assert.That((await ReadManifest()).Version).IsEqualTo(V1);
     }
 
     [Test]
-    public void SilentUpgrade_KeepsARemovedShortcutRemoved()
+    public async Task SilentUpgrade_KeepsARemovedShortcutRemoved()
     {
         var config = ((InstellaInstallerImpl)InstellaInstaller.Create().WithApp("QuickNotes", AppId, V2)
             .WithShortcuts(s => s.Desktop().StartMenu()).Build()).ConfigForTests;
@@ -223,9 +221,9 @@ public class InstallOverExistingTests
 
         var options = InstallModeResolver.FollowExisting(Options(), config, existing);
 
-        Assert.That(options.CreateDesktopShortcut, Is.False);
-        Assert.That(options.CreateStartMenuShortcut, Is.True);
-        Assert.That(InstallModeResolver.FollowExisting(Options(), config, null), Is.EqualTo(Options()), "a first install is unchanged");
+        await Assert.That(options.CreateDesktopShortcut).IsFalse();
+        await Assert.That(options.CreateStartMenuShortcut).IsTrue();
+        await Assert.That(InstallModeResolver.FollowExisting(Options(), config, null)).IsEqualTo(Options()).Because("a first install is unchanged");
     }
 
     private static PublisherKey NewKey()
@@ -241,13 +239,13 @@ public class InstallOverExistingTests
         await _fs.DeleteFileAsync(Path.Combine(_root, "lib.dll"), CancellationToken.None);
 
         var (mode, existing) = await InstallModeResolver.ResolveAsync(Config(V1), _fs, _root, default, new NullLog(), CancellationToken.None);
-        Assert.That(mode, Is.EqualTo(InstallerMode.Repair));
+        await Assert.That(mode).IsEqualTo(InstallerMode.Repair);
 
         var repair = await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe", ["lib.dll"] = "lib" });
 
-        Assert.That(repair.Success, Is.True, repair.Error);
-        Assert.That(PayloadTree()["lib.dll"], Is.EqualTo("lib"));
-        Assert.That(existing!.Version, Is.EqualTo(V1));
+        await Assert.That(repair.Success).IsTrue().Because(repair.Error ?? string.Empty);
+        await Assert.That(PayloadTree()["lib.dll"]).IsEqualTo("lib");
+        await Assert.That(existing!.Version).IsEqualTo(V1);
     }
 
     [Test]
@@ -265,35 +263,34 @@ public class InstallOverExistingTests
 
         var result = await InstallAsync(V1, new() { ["QuickNotes.exe"] = "exe-v1" }, userSteps: [probe]);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(seen, Is.EqualTo("exe-v1"));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(seen).IsEqualTo("exe-v1");
     }
 
     [Test]
-    public void PointOfNoReturn_OutsideFinalize_IsABuildError_AndDefaultsToFinalize()
+    public async Task PointOfNoReturn_OutsideFinalize_IsABuildError_AndDefaultsToFinalize()
     {
         var defaulted = StepBuilder.Create("ponr").Execute((c, p, t) => Task.FromResult(StepResult.Ok))
             .NoRollbackNeeded("x").PointOfNoReturn("irreversible").Build();
-        Assert.That(defaulted.Stage, Is.EqualTo(InstallStage.Finalize));
+        await Assert.That(defaulted.Stage).IsEqualTo(InstallStage.Finalize);
 
-        Assert.Throws<InvalidOperationException>(() => StepBuilder.Create("ponr").InStage(InstallStage.Register)
+        Assert.ThrowsExactly<InvalidOperationException>(() => StepBuilder.Create("ponr").InStage(InstallStage.Register)
             .Execute((c, p, t) => Task.FromResult(StepResult.Ok)).NoRollbackNeeded("x").PointOfNoReturn("irreversible").Build());
     }
 
     [Test]
-    public void PointOfNoReturn_IsOrderedAfterCommit()
+    public async Task PointOfNoReturn_IsOrderedAfterCommit()
     {
         var ponr = StepBuilder.Create("ponr").Execute((c, p, t) => Task.FromResult(StepResult.Ok))
             .NoRollbackNeeded("x").PointOfNoReturn("irreversible").Before("write-manifest").Build();
 
-        Assert.Throws<InvalidOperationException>(
-            () => StepOrdering.BuildOrderedSteps(OfflineInstallRunner.BuildDefaultSteps(), [ponr]),
-            "a point of no return can never run before the commit, even when asked to");
+        await Assert.That(() => StepOrdering.BuildOrderedSteps(OfflineInstallRunner.BuildDefaultSteps(), [ponr]))
+            .ThrowsExactly<InvalidOperationException>().Because("a point of no return can never run before the commit, even when asked to");
 
         var plain = StepBuilder.Create("plain").InStage(InstallStage.Finalize)
             .Execute((c, p, t) => Task.FromResult(StepResult.Ok)).NoRollbackNeeded("x").Build();
         var names = StepOrdering.BuildOrderedSteps(OfflineInstallRunner.BuildDefaultSteps(), [plain]).Select(s => s.Name).ToList();
-        Assert.That(names.IndexOf("plain"), Is.GreaterThan(names.IndexOf(CommitTransactionStep.StepName)));
+        await Assert.That(names.IndexOf("plain")).IsGreaterThan(names.IndexOf(CommitTransactionStep.StepName));
     }
 
     // ---- Mode resolution table ----
@@ -302,39 +299,38 @@ public class InstallOverExistingTests
     public async Task ModeResolution_Table()
     {
         // Empty / missing directory: first install.
-        Assert.That((await Resolve(V1)).Mode, Is.EqualTo(InstallerMode.FirstInstall));
+        await Assert.That((await Resolve(V1)).Mode).IsEqualTo(InstallerMode.FirstInstall);
 
         await InstallAsync(V1, new() { ["QuickNotes.exe"] = "x" });
-        Assert.That((await Resolve(V2)).Mode, Is.EqualTo(InstallerMode.Upgrade));
-        Assert.That((await Resolve(V1)).Mode, Is.EqualTo(InstallerMode.Repair));
+        await Assert.That((await Resolve(V2)).Mode).IsEqualTo(InstallerMode.Upgrade);
+        await Assert.That((await Resolve(V1)).Mode).IsEqualTo(InstallerMode.Repair);
 
         var older = new Version(0, 9);
-        var refused = Assert.ThrowsAsync<InstallRefusedException>(() => Resolve(older));
-        Assert.That(refused!.ExitCode, Is.EqualTo(InstellaExitCode.UsageInvalidArgs));
-        Assert.That((await Resolve(older, new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, _root, AllowDowngrade: true))).Mode,
-            Is.EqualTo(InstallerMode.Upgrade));
+        var refused = await Assert.ThrowsExactlyAsync<InstallRefusedException>(() => Resolve(older));
+        await Assert.That(refused!.ExitCode).IsEqualTo(InstellaExitCode.UsageInvalidArgs);
+        await Assert.That((await Resolve(older, new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, _root, AllowDowngrade: true))).Mode).IsEqualTo(InstallerMode.Upgrade);
 
-        var foreign = Assert.ThrowsAsync<InstallRefusedException>(() => InstallModeResolver.ResolveAsync(
+        var foreign = await Assert.ThrowsExactlyAsync<InstallRefusedException>(() => InstallModeResolver.ResolveAsync(
             Config(V2, appId: "com.other.app"), _fs, _root, default, new NullLog(), CancellationToken.None));
-        Assert.That(foreign!.ExitCode, Is.EqualTo(InstellaExitCode.InstallGeneralFailure));
-        Assert.That(foreign.Message, Does.Contain("different application"));
+        await Assert.That(foreign!.ExitCode).IsEqualTo(InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(foreign.Message).Contains("different application");
     }
 
     [Test]
     public async Task Precheck_MatchesResolve_AndStepsAsideForAnInterruptedTransaction()
     {
-        Assert.That(await Precheck(V1), Is.Null, "nothing installed");
+        await Assert.That(await Precheck(V1)).IsNull().Because("nothing installed");
         await InstallAsync(V2, new() { ["QuickNotes.exe"] = "x" });
 
-        Assert.That(await Precheck(V2), Is.Null, "repair");
+        await Assert.That(await Precheck(V2)).IsNull().Because("repair");
         var older = await Precheck(V1);
-        Assert.That(older?.ExitCode, Is.EqualTo(InstellaExitCode.UsageInvalidArgs));
-        Assert.That(older!.Message, Does.Contain("2.0.0").And.Contain("1.0.0").And.Contain("--allow-downgrade"));
-        Assert.That(await Precheck(V1, new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, _root, AllowDowngrade: true)), Is.Null);
+        await Assert.That(older?.ExitCode).IsEqualTo(InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(older!.Message).Contains("2.0.0").And.Contains("1.0.0").And.Contains("--allow-downgrade");
+        await Assert.That(await Precheck(V1, new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, _root, AllowDowngrade: true))).IsNull();
 
         // Recovery of an interrupted update can roll the version back: leave that to ResolveAsync.
         _fs.AddFile(Path.Combine(_root, ".instella", "txn", "abc", "journal.json"), [1]);
-        Assert.That(await Precheck(V1), Is.Null);
+        await Assert.That(await Precheck(V1)).IsNull();
     }
 
     private Task<InstallRefusedException?> Precheck(Version installerVersion, DispatchResult? dispatch = null) =>
@@ -346,12 +342,12 @@ public class InstallOverExistingTests
     {
         _fs.AddFile(Path.Combine(_root, "unrelated.txt"), [1]);
 
-        var refused = Assert.ThrowsAsync<InstallRefusedException>(() => Resolve(V1));
-        Assert.That(refused!.ExitCode, Is.EqualTo(InstellaExitCode.InstallGeneralFailure));
-        Assert.That(refused.Message, Does.Contain("--force"));
+        var refused = await Assert.ThrowsExactlyAsync<InstallRefusedException>(() => Resolve(V1));
+        await Assert.That(refused!.ExitCode).IsEqualTo(InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(refused.Message).Contains("--force");
 
         var forced = await Resolve(V1, new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, _root, Force: true));
-        Assert.That(forced.Mode, Is.EqualTo(InstallerMode.FirstInstall));
+        await Assert.That(forced.Mode).IsEqualTo(InstallerMode.FirstInstall);
     }
 
     // ---- helpers ----

@@ -5,12 +5,10 @@ using Instella.Core.Platform;
 using Instella.Core.Trust;
 using Instella.Core.Wire;
 using Instella.Sdk.Internal;
-using NUnit.Framework;
 
 namespace Instella.Sdk.Tests;
 
 /// <summary>What <see cref="HttpUpdateClient"/> accepts from a server it does not trust.</summary>
-[TestFixture]
 public class UpdateCheckTrustTests
 {
     private const string AppId = "com.example.app";
@@ -22,15 +20,15 @@ public class UpdateCheckTrustTests
         var info = Info(ReleaseKeys.PublicKeyOf(key));
 
         var beta = await CheckAsync(info, "stable", Release(key, "beta"));
-        Assert.That(beta.UpdateAvailable, Is.False);
-        Assert.That(beta.Error, Does.Contain("channel mismatch"));
+        await Assert.That(beta.UpdateAvailable).IsFalse();
+        await Assert.That(beta.Error).Contains("channel mismatch");
 
         var stable = await CheckAsync(info, "stable", Release(key, "stable"));
-        Assert.That(stable.Error, Is.Null);
-        Assert.That(stable.UpdateAvailable, Is.True);
+        await Assert.That(stable.Error).IsNull();
+        await Assert.That(stable.UpdateAvailable).IsTrue();
 
         var optedIn = await CheckAsync(info, "beta", Release(key, "beta"));
-        Assert.That(optedIn.UpdateAvailable, Is.True, "an app that asks for beta accepts beta");
+        await Assert.That(optedIn.UpdateAvailable).IsTrue().Because("an app that asks for beta accepts beta");
     }
 
     [Test]
@@ -40,10 +38,10 @@ public class UpdateCheckTrustTests
         var info = Info(ReleaseKeys.PublicKeyOf(key)) with { ServerUrl = "http://updates.example.test" };
 
         var refused = await CheckAsync(info, "stable", Release(key, "stable"));
-        Assert.That(refused.Error, Does.Contain("plain http"));
+        await Assert.That(refused.Error).Contains("plain http");
 
         var allowed = await CheckAsync(info with { AllowInsecureServer = true }, "stable", Release(key, "stable"));
-        Assert.That(allowed.UpdateAvailable, Is.True, allowed.Error);
+        await Assert.That(allowed.UpdateAvailable).IsTrue().Because(allowed.Error ?? string.Empty);
     }
 
     [Test]
@@ -60,8 +58,8 @@ public class UpdateCheckTrustTests
 
         var result = await new HttpUpdateClient(new HttpClient(stub)).CheckAsync(info, "stable", CancellationToken.None);
 
-        Assert.That(result.UpdateAvailable, Is.True, result.Error);
-        Assert.That(stub.Authorization, Is.EqualTo("Bearer idt_" + new string('A', 43)));
+        await Assert.That(result.UpdateAvailable).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(stub.Authorization).IsEqualTo("Bearer idt_" + new string('A', 43));
     }
 
     [Test]
@@ -73,7 +71,7 @@ public class UpdateCheckTrustTests
 
         await new HttpUpdateClient(new HttpClient(stub)).CheckAsync(Info(ReleaseKeys.PublicKeyOf(key)), "stable", CancellationToken.None);
 
-        Assert.That(stub.Authorization, Is.Null);
+        await Assert.That(stub.Authorization).IsNull();
     }
 
     private static InstellaInfo Info(PublisherKey key) => new()

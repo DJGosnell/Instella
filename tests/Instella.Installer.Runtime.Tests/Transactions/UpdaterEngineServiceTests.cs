@@ -17,7 +17,8 @@ using Instella.Installer.Runtime.Core.Processes;
 using Instella.Installer.Runtime.Core.Update;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
@@ -27,11 +28,12 @@ namespace Instella.Installer.Runtime.Tests.Transactions;
 /// failed start rolls the update back; <c>--restart</c> starts the service instead of launching
 /// its executable; <c>--recover</c> starts again what an interrupted update left stopped.
 /// </summary>
+[NotInParallel("Statics")]
 public partial class UpdaterEngineTests
 {
     private const string ServiceName = "App.Svc";
 
-    [Test, Platform("Win")]
+    [Test, RunOn(OS.Windows)]
     public async Task Update_StopsTheRunningService_BeforeCommit_AndStartsItAgainAfter()
     {
         var scm = await InstallWithService(running: true);
@@ -44,15 +46,14 @@ public partial class UpdaterEngineTests
 
         var result = await ServiceEngine(fs, server, scm).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v2"));
-        Assert.That(stateAtCommit, Is.Not.Empty.And.All.EqualTo(FakeServiceState.Stopped),
-            "no file is swapped under the running service");
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Running), "the service runs the new version");
-        Assert.That(scm.Calls, Is.EqualTo(new[] { "create:" + ServiceName, "start:" + ServiceName, "stop:" + ServiceName, "start:" + ServiceName }));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v2");
+        await Assert.That(stateAtCommit).IsNotEmpty().And.All(x => Equals(x, FakeServiceState.Stopped)).Because("no file is swapped under the running service");
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Running).Because("the service runs the new version");
+        await Assert.That(scm.Calls).IsEquivalentTo(new[] { "create:" + ServiceName, "start:" + ServiceName, "stop:" + ServiceName, "start:" + ServiceName }, CollectionOrdering.Matching);
     }
 
-    [Test, Platform("Win")]
+    [Test, RunOn(OS.Windows)]
     public async Task Repair_StopsTheRunningService_AndStartsItAgainAfter()
     {
         var scm = await InstallWithService(running: true);
@@ -61,13 +62,13 @@ public partial class UpdaterEngineTests
 
         var result = await ServiceEngine(_fs, server, scm, to: V1, repair: true).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That(scm.Calls.Skip(2), Is.EqualTo(new[] { "stop:" + ServiceName, "start:" + ServiceName }));
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Running));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEquivalentTo("app-v1", CollectionOrdering.Matching);
+        await Assert.That(scm.Calls.Skip(2)).IsEquivalentTo(new[] { "stop:" + ServiceName, "start:" + ServiceName }, CollectionOrdering.Matching);
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Running);
     }
 
-    [Test, Platform("Win")]
+    [Test, RunOn(OS.Windows)]
     public async Task Update_ServiceThatWillNotStop_Exits26_BeforeStaging()
     {
         var scm = await InstallWithService(running: true);
@@ -76,15 +77,15 @@ public partial class UpdaterEngineTests
 
         var result = await ServiceEngine(_fs, server, scm).RunAsync(CancellationToken.None);
 
-        Assert.That((int)result.ExitCode, Is.EqualTo(26), "UpdateServiceFailed");
-        Assert.That(result.Error, Does.Contain(ServiceName));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That(server.Downloaded, Is.Empty, "nothing is staged once a service would not stop");
-        Assert.That(_fs.DirectoryExists(Path.Combine(_root, ".instella", "txn")), Is.False);
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Running));
+        await Assert.That((int)result.ExitCode).IsEqualTo(26).Because("UpdateServiceFailed");
+        await Assert.That(result.Error).Contains(ServiceName);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
+        await Assert.That(server.Downloaded).IsEmpty().Because("nothing is staged once a service would not stop");
+        await Assert.That(_fs.DirectoryExists(Path.Combine(_root, ".instella", "txn"))).IsFalse();
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Running);
     }
 
-    [Test, Platform("Win")]
+    [Test, RunOn(OS.Windows)]
     public async Task Update_NewVersionFailsToStart_RollsBack_StartsThePreviousVersion_Exits26()
     {
         var scm = await InstallWithService(running: true);
@@ -93,16 +94,16 @@ public partial class UpdaterEngineTests
 
         var result = await ServiceEngine(_fs, server, flaky).RunAsync(CancellationToken.None);
 
-        Assert.That((int)result.ExitCode, Is.EqualTo(26), "UpdateServiceFailed");
-        Assert.That(result.Error, Does.Contain(ServiceName));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"), "the files were rolled back");
-        Assert.That((await ReadManifest()).Version, Is.EqualTo(V1));
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Running), "the previous version runs again");
-        Assert.That(scm.Calls.Skip(2), Is.EqualTo(new[] { "stop:" + ServiceName, "start:" + ServiceName, "start:" + ServiceName }));
-        Assert.That(Markers(), Is.Empty);
+        await Assert.That((int)result.ExitCode).IsEqualTo(26).Because("UpdateServiceFailed");
+        await Assert.That(result.Error).Contains(ServiceName);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1").Because("the files were rolled back");
+        await Assert.That((await ReadManifest()).Version).IsEqualTo(V1);
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Running).Because("the previous version runs again");
+        await Assert.That(scm.Calls.Skip(2)).IsEquivalentTo(new[] { "stop:" + ServiceName, "start:" + ServiceName, "start:" + ServiceName }, CollectionOrdering.Matching);
+        await Assert.That(Markers()).IsEmpty();
     }
 
-    [Test, Platform("Win")]
+    [Test, RunOn(OS.Windows)]
     public async Task Update_ServiceThatWasStopped_IsNotStarted()
     {
         var scm = await InstallWithService(running: false);
@@ -110,12 +111,12 @@ public partial class UpdaterEngineTests
 
         var result = await ServiceEngine(_fs, server, scm).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Stopped));
-        Assert.That(scm.Calls.Where(c => c.StartsWith("start:", StringComparison.Ordinal)), Is.Empty);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Stopped);
+        await Assert.That(scm.Calls.Where(c => c.StartsWith("start:", StringComparison.Ordinal))).IsEmpty();
     }
 
-    [Test, Platform("Win")]
+    [Test, RunOn(OS.Windows)]
     public async Task Update_InterruptedWithTheServiceStopped_RecoverStartsItAgain()
     {
         var scm = await InstallWithService(running: true);
@@ -126,9 +127,8 @@ public partial class UpdaterEngineTests
 
         var update = await ServiceEngine(broken, server, scm).RunAsync(CancellationToken.None);
 
-        Assert.That(update.ExitCode, Is.EqualTo(InstellaExitCode.UpdateRollbackFailed), update.Error);
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Stopped),
-            "with the files half rolled back the service is left stopped for --recover");
+        await Assert.That(update.ExitCode).IsEqualTo(InstellaExitCode.UpdateRollbackFailed).Because(update.Error ?? string.Empty);
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Stopped).Because("with the files half rolled back the service is left stopped for --recover");
 
         await using var harness = InstellaTestHarness.Create()
             .WithInstaller(InstellaInstaller.Create().WithApp("App", AppId, V1).WithExecutableName("App.exe")
@@ -139,12 +139,12 @@ public partial class UpdaterEngineTests
             .Build();
         var exit = await harness.RunFullWithArgsAsync(["--recover", "--silent", "--path", _root]);
 
-        Assert.That(exit, Is.EqualTo(0), string.Join("\n", harness.LogSink.Entries.Select(e => e.Message)));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Running), "recover starts again what was running");
+        await Assert.That(exit).IsEqualTo(0).Because(string.Join("\n", harness.LogSink.Entries.Select(e => e.Message)));
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Running).Because("recover starts again what was running");
     }
 
-    [Test, Platform("Win")]
+    [Test, RunOn(OS.Windows)]
     public async Task Restart_WhenTheMainExecutableIsAService_StartsTheService_InsteadOfLaunchingTheExe()
     {
         // The user had stopped the service: the update leaves it alone, but --restart asks for the
@@ -169,10 +169,10 @@ public partial class UpdaterEngineTests
         var exit = await new UpdateModeRunner(config, new RecordingLogger(sink), _platform, _fs) { Services = services }
             .RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success), string.Join("\n", sink.Entries.Select(e => e.Message)));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v2"));
-        Assert.That(launcher.Launched, Is.Empty, "a service executable is never started as a desktop program");
-        Assert.That(scm.Find(ServiceName)!.State, Is.EqualTo(FakeServiceState.Running), "the service is started instead");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success).Because(string.Join("\n", sink.Entries.Select(e => e.Message)));
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v2");
+        await Assert.That(launcher.Launched).IsEmpty().Because("a service executable is never started as a desktop program");
+        await Assert.That(scm.Find(ServiceName)!.State).IsEqualTo(FakeServiceState.Running).Because("the service is started instead");
     }
 
     // ---- helpers ----
@@ -204,9 +204,9 @@ public partial class UpdaterEngineTests
             DisplayName = ServiceName,
             ExecutablePath = Path.Combine(_root, "App.exe"),
         }, null, CancellationToken.None);
-        Assert.That(created.Outcome.Success, Is.True, created.Outcome.Error);
+        await Assert.That(created.Outcome.Success).IsTrue().Because(created.Outcome.Error ?? string.Empty);
         if (running)
-            Assert.That((await manager.StartAsync(ServiceName, TimeSpan.FromSeconds(1), CancellationToken.None)).Outcome.Success, Is.True);
+            await Assert.That((await manager.StartAsync(ServiceName, TimeSpan.FromSeconds(1), CancellationToken.None)).Outcome.Success).IsTrue();
         return scm;
     }
 

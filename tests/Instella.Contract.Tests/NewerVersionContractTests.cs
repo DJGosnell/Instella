@@ -6,7 +6,7 @@ using Instella.Core.Trust;
 using Instella.Core.Wire;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Contract.Tests;
 
@@ -15,7 +15,6 @@ namespace Instella.Contract.Tests;
 /// online installer, verifies it against its own publisher keys, downloads it and hands over;
 /// every failure on the way leaves the install of its own version going.
 /// </summary>
-[TestFixture]
 public class NewerVersionContractTests
 {
     private const string PackageId = "com.instella.newer";
@@ -28,7 +27,7 @@ public class NewerVersionContractTests
     private ECDsa _signingKey = null!;
     private PublisherKey _publicKey = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _server = new ContractServer();
@@ -38,7 +37,7 @@ public class NewerVersionContractTests
         _publicKey = ReleaseKeys.PublicKeyOf(_signingKey);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _signingKey.Dispose();
@@ -52,11 +51,12 @@ public class NewerVersionContractTests
         await Publish(V1, "web installer 1");
         var v2Installer = await Publish(V2, "web installer 2", changelog: "Faster notes");
         AvailableVersion? offered = null;
+        Version? currentSeen = null;
         (string Path, IReadOnlyList<string> Args)? launched = null;
 
         var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, current, newer) =>
         {
-            Assert.That(current, Is.EqualTo(V1));
+            currentSeen = current;
             offered = newer;
             return NewerVersionChoice.InstallNewer;
         })
@@ -66,41 +66,43 @@ public class NewerVersionContractTests
         };
         var exit = await offer.RunAsync(_server.CreateClient(), ["--path", @"C:\Apps\Notes"], CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(0), "the handed-over installer's exit code is returned");
-        Assert.That(offered!.Version, Is.EqualTo(V2));
-        Assert.That(offered.Changelog, Is.EqualTo("Faster notes"));
-        Assert.That(File.ReadAllBytes(launched!.Value.Path), Is.EqualTo(File.ReadAllBytes(v2Installer)));
-        Assert.That(Path.GetFileName(launched.Value.Path), Is.EqualTo(Path.GetFileName(v2Installer)));
-        Assert.That(launched.Value.Args, Is.EqualTo(new[] { "--path", @"C:\Apps\Notes" }),
-            "the original arguments are forwarded (RunAsync adds --no-newer-check)");
+        await Assert.That(currentSeen).IsEqualTo(V1);
+        await Assert.That(exit).IsEqualTo(0).Because("the handed-over installer's exit code is returned");
+        await Assert.That(offered!.Version).IsEqualTo(V2);
+        await Assert.That(offered.Changelog).IsEqualTo("Faster notes");
+        await Assert.That(File.ReadAllBytes(launched!.Value.Path)).IsEquivalentTo(File.ReadAllBytes(v2Installer), CollectionOrdering.Matching);
+        await Assert.That(Path.GetFileName(launched.Value.Path)).IsEqualTo(Path.GetFileName(v2Installer));
+        await Assert.That(launched.Value.Args).IsEquivalentTo(new[] { "--path", @"C:\Apps\Notes" }, CollectionOrdering.Matching).Because("the original arguments are forwarded (RunAsync adds --no-newer-check)");
     }
 
-    [TestCase(false, null)]
-    [TestCase(true, (int)InstellaExitCode.UserCancelled)]
+    [Test]
+    [Arguments(false, null)]
+    [Arguments(true, (int)InstellaExitCode.UserCancelled)]
     public async Task NewerVersion_Declined_InstallsThisVersionOrStops(bool cancel, int? expected)
     {
         var choice = cancel ? NewerVersionChoice.Cancel : NewerVersionChoice.InstallThis;
         await Publish(V2, "web installer 2");
         var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => choice)
         {
-            Launcher = (_, _, _) => throw new AssertionException("nothing is handed over"),
+            Launcher = (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("nothing is handed over"),
         };
 
-        Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None), Is.EqualTo(expected));
+        await Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None)).IsEqualTo(expected);
     }
 
-    [TestCase("2.0.0")]
-    [TestCase("2.1.0")]
+    [Test]
+    [Arguments("2.0.0")]
+    [Arguments("2.1.0")]
     public async Task NewerVersion_AlreadyInstalled_IsNotOffered(string installed)
     {
         // Hand test: with 1.4.0 installed, the 1.2.0 installer still offered to install 1.4.0.
         await Publish(V2, "web installer 2");
-        var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => throw new AssertionException("already installed"))
+        var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("already installed"))
         {
             InstalledVersion = _ => Task.FromResult<Version?>(Version.Parse(installed)),
         };
 
-        Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None), Is.Null);
+        await Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None)).IsNull();
     }
 
     [Test]
@@ -115,16 +117,16 @@ public class NewerVersionContractTests
 
         await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None);
 
-        Assert.That(asked, Is.True);
+        await Assert.That(asked).IsTrue();
     }
 
     [Test]
     public async Task NoNewerVersion_AsksNothing()
     {
         await Publish(V1, "web installer 1");
-        var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => throw new AssertionException("nothing to offer"));
+        var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("nothing to offer"));
 
-        Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None), Is.Null);
+        await Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None)).IsNull();
     }
 
     [Test]
@@ -132,9 +134,9 @@ public class NewerVersionContractTests
     {
         using var other = ReleaseKeys.Generate();
         await Publish(V2, "web installer 2", key: other);
-        var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => throw new AssertionException("an unverified release is never offered"));
+        var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("an unverified release is never offered"));
 
-        Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None), Is.Null);
+        await Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None)).IsNull();
     }
 
     [Test]
@@ -147,22 +149,22 @@ public class NewerVersionContractTests
 
         var offer = new NewerVersionOffer(Config(V1), new NullLog(), (_, _, _) => NewerVersionChoice.InstallNewer, e => error = e)
         {
-            Launcher = (_, _, _) => throw new AssertionException("a tampered installer is never run"),
+            Launcher = (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("a tampered installer is never run"),
             Authenticode = Instella.Core.Platform.Windows.NoAuthenticodeReader.Instance,
         };
 
-        Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None), Is.Null);
-        Assert.That(error, Does.Contain("does not match the signed release"));
+        await Assert.That(await offer.RunAsync(_server.CreateClient(), [], CancellationToken.None)).IsNull();
+        await Assert.That(error).Contains("does not match the signed release");
     }
 
     [Test]
     public async Task ServerUnreachable_CarriesOnSilently()
     {
         var config = Config(V1) with { ServerUrl = "http://127.0.0.1:9/" };
-        var offer = new NewerVersionOffer(config, new NullLog(), (_, _, _) => throw new AssertionException("nothing to offer"));
+        var offer = new NewerVersionOffer(config, new NullLog(), (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("nothing to offer"));
 
         using var http = new HttpClient();
-        Assert.That(await offer.RunAsync(http, [], CancellationToken.None), Is.Null);
+        await Assert.That(await offer.RunAsync(http, [], CancellationToken.None)).IsNull();
     }
 
     private FrozenConfig Config(Version version) => ((InstellaInstallerImpl)InstellaInstaller.Create()
@@ -191,7 +193,7 @@ public class NewerVersionContractTests
             SigningKey = key ?? _signingKey, Changelog = changelog,
             Installers = [new InstallerUpload(InstallerKinds.Online, installer)],
         });
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
         return installer;
     }
 

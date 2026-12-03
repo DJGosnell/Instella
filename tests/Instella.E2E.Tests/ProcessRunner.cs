@@ -51,7 +51,7 @@ internal static class ProcessRunner
     {
         var result = Run("dotnet", arguments, workingDirectory);
         if (result.ExitCode != 0)
-            NUnit.Framework.Assert.Fail($"dotnet {string.Join(' ', arguments)} exited {result.ExitCode}:\n{Tail(result.Output)}");
+            Assert.Fail($"dotnet {string.Join(' ', arguments)} exited {result.ExitCode}:\n{Tail(result.Output)}");
         return result.Output;
     }
 

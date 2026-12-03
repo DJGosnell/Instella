@@ -1,20 +1,19 @@
 using System.Net;
 using Instella.Core.Wire;
-using NUnit.Framework;
 
 namespace Instella.Core.Tests;
 
 /// <summary>The download token goes to the update server itself and nowhere else.</summary>
-[TestFixture]
 public sealed class ServerHttpTests
 {
     private const string Token = "idt_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
-    [TestCase("https://updates.example.com/api/v1/check-update?packageId=x", true)]
-    [TestCase("https://UPDATES.example.com/api/v1/packages", true)]
-    [TestCase("https://s3.example.com/bucket/ab/cd/blob", false)]
-    [TestCase("https://updates.example.com:8443/api/v1/packages", false)]
-    [TestCase("http://updates.example.com/api/v1/packages", false)]
+    [Test]
+    [Arguments("https://updates.example.com/api/v1/check-update?packageId=x", true)]
+    [Arguments("https://UPDATES.example.com/api/v1/packages", true)]
+    [Arguments("https://s3.example.com/bucket/ab/cd/blob", false)]
+    [Arguments("https://updates.example.com:8443/api/v1/packages", false)]
+    [Arguments("http://updates.example.com/api/v1/packages", false)]
     public async Task TheToken_IsSentOnlyToTheServer(string url, bool sent)
     {
         var capture = new Capture();
@@ -23,8 +22,11 @@ public sealed class ServerHttpTests
 
         using var _ = await http.GetAsync(url);
 
-        Assert.That(capture.Authorization, sent ? Is.EqualTo("Bearer " + Token) : Is.Null);
-        Assert.That(capture.UserAgent, Is.EqualTo("Instella-Test/1.0"));
+        if (sent)
+            await Assert.That(capture.Authorization).IsEqualTo("Bearer " + Token);
+        else
+            await Assert.That(capture.Authorization).IsNull();
+        await Assert.That(capture.UserAgent).IsEqualTo("Instella-Test/1.0");
     }
 
     [Test]
@@ -36,7 +38,7 @@ public sealed class ServerHttpTests
 
         using var _ = await http.GetAsync("https://updates.example.com/api/v1/packages");
 
-        Assert.That(capture.Authorization, Is.Null);
+        await Assert.That(capture.Authorization).IsNull();
     }
 
     private sealed class Capture : HttpMessageHandler

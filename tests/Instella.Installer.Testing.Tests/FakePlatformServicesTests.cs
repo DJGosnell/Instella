@@ -1,9 +1,7 @@
 using Instella.Core.Platform;
-using NUnit.Framework;
 
 namespace Instella.Installer.Testing.Tests;
 
-[TestFixture]
 public class FakePlatformServicesTests
 {
     [Test]
@@ -16,8 +14,8 @@ public class FakePlatformServicesTests
             RegistryHive.CurrentUser, "Software\\Example", "Name",
             InstellaRegistryValueKind.String, "test", perUser: true, default);
 
-        Assert.That(ok.Success, Is.True);
-        Assert.That(registry.Get(RegistryHive.CurrentUser, "Software\\Example", "Name"), Is.EqualTo("test"));
+        await Assert.That(ok.Success).IsTrue();
+        await Assert.That(registry.Get(RegistryHive.CurrentUser, "Software\\Example", "Name")).IsEqualTo("test");
     }
 
     [Test]
@@ -30,8 +28,8 @@ public class FakePlatformServicesTests
         var ok = await platform.DeleteRegistryValueAsync(
             RegistryHive.CurrentUser, "K", "V", perUser: true, default);
 
-        Assert.That(ok.Success, Is.True);
-        Assert.That(registry.Get(RegistryHive.CurrentUser, "K", "V"), Is.Null);
+        await Assert.That(ok.Success).IsTrue();
+        await Assert.That(registry.Get(RegistryHive.CurrentUser, "K", "V")).IsNull();
     }
 
     [Test]
@@ -40,7 +38,7 @@ public class FakePlatformServicesTests
         var platform = new FakePlatformServices();
         var ok = await platform.DeleteRegistryValueAsync(
             RegistryHive.CurrentUser, "K", "V", perUser: true, default);
-        Assert.That(ok.Success, Is.False);
+        await Assert.That(ok.Success).IsFalse();
     }
 
     [Test]
@@ -52,8 +50,8 @@ public class FakePlatformServicesTests
         var platform = new FakePlatformServices(registry);
 
         var ok = await platform.DeleteRegistryKeyAsync(RegistryHive.CurrentUser, "K", perUser: true, default);
-        Assert.That(ok.Success, Is.True);
-        Assert.That(registry.Contains(RegistryHive.CurrentUser, "K"), Is.False);
+        await Assert.That(ok.Success).IsTrue();
+        await Assert.That(registry.Contains(RegistryHive.CurrentUser, "K")).IsFalse();
     }
 
     [Test]
@@ -70,10 +68,10 @@ public class FakePlatformServicesTests
 
         await platform.AddToPathAsync("C:\\App", perUser: true, default);
 
-        Assert.That(platform.Shortcuts.Count, Is.EqualTo(1));
-        Assert.That(platform.Shortcuts[0].Name, Is.EqualTo("TestApp"));
-        Assert.That(platform.PathEntries.Count, Is.EqualTo(1));
-        Assert.That(platform.PathEntries[0].Directory, Is.EqualTo("C:\\App"));
+        await Assert.That(platform.Shortcuts.Count).IsEqualTo(1);
+        await Assert.That(platform.Shortcuts[0].Name).IsEqualTo("TestApp");
+        await Assert.That(platform.PathEntries.Count).IsEqualTo(1);
+        await Assert.That(platform.PathEntries[0].Directory).IsEqualTo("C:\\App");
     }
 
     [Test]
@@ -95,15 +93,15 @@ public class FakePlatformServicesTests
 
         await platform.UnregisterUninstallEntryAsync("com.test", perUser: true, default);
 
-        Assert.That(platform.UninstallEntries.Count, Is.EqualTo(1));
-        Assert.That(platform.UninstallEntriesRemoved.Count, Is.EqualTo(1));
+        await Assert.That(platform.UninstallEntries.Count).IsEqualTo(1);
+        await Assert.That(platform.UninstallEntriesRemoved.Count).IsEqualTo(1);
     }
 
     [Test]
-    public void Platform_property_reflects_constructor_argument()
+    public async Task Platform_property_reflects_constructor_argument()
     {
-        Assert.That(new FakePlatformServices().Platform, Is.EqualTo(TargetPlatform.Windows));
-        Assert.That(new FakePlatformServices(TargetPlatform.Linux).Platform, Is.EqualTo(TargetPlatform.Linux));
-        Assert.That(new FakePlatformServices(new InMemoryRegistry(), TargetPlatform.MacOS).Platform, Is.EqualTo(TargetPlatform.MacOS));
+        await Assert.That(new FakePlatformServices().Platform).IsEqualTo(TargetPlatform.Windows);
+        await Assert.That(new FakePlatformServices(TargetPlatform.Linux).Platform).IsEqualTo(TargetPlatform.Linux);
+        await Assert.That(new FakePlatformServices(new InMemoryRegistry(), TargetPlatform.MacOS).Platform).IsEqualTo(TargetPlatform.MacOS);
     }
 }

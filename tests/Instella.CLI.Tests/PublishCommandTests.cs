@@ -5,7 +5,6 @@ using Instella.CLI.Services;
 using Instella.Core.Platform;
 using Instella.Core.Trust;
 using Instella.Core.Wire;
-using NUnit.Framework;
 
 namespace Instella.CLI.Tests;
 
@@ -13,13 +12,12 @@ namespace Instella.CLI.Tests;
 /// <c>instella publish</c> refuses to sign a draft that does not match what the person expects;
 /// <c>upload --draft</c> never signs.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Environment")]
 public class PublishCommandTests
 {
     private string _dir = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dir = Directory.CreateTempSubdirectory("instella-publish-").FullName;
@@ -28,11 +26,11 @@ public class PublishCommandTests
         File.WriteAllText(Path.Combine(_dir, "lib", "core.dll"), "core");
     }
 
-    [TearDown]
-    public void TearDown() => Directory.Delete(_dir, recursive: true);
+    [After(Test)]
+    public async Task TearDown() => Directory.Delete(_dir, recursive: true);
 
     [Test]
-    public void Check_MatchingFilesAndInstaller_HasNoProblems()
+    public async Task Check_MatchingFilesAndInstaller_HasNoProblems()
     {
         var installer = Path.Combine(_dir, "..", Path.GetFileName(_dir) + "-setup.exe");
         File.WriteAllText(installer, "setup");
@@ -41,7 +39,7 @@ public class PublishCommandTests
             var manifest = Manifest(installers: [new ReleaseInstaller(InstallerKinds.Online, "Setup.exe", 5, Sha("setup"))]);
             var problems = PublishCommand.Check(manifest, "com.app", new Version(1, 0, 0), TargetPlatform.Windows, Architecture.X64,
                 new DirectoryInfo(_dir), new FileInfo(installer), offlineInstaller: null);
-            Assert.That(problems, Is.Empty);
+            await Assert.That(problems).IsEmpty();
         }
         finally
         {
@@ -50,7 +48,7 @@ public class PublishCommandTests
     }
 
     [Test]
-    public void Check_ReportsChangedMissingAndExtraFiles_AndAWrongIdentity()
+    public async Task Check_ReportsChangedMissingAndExtraFiles_AndAWrongIdentity()
     {
         File.WriteAllText(Path.Combine(_dir, "lib", "core.dll"), "tampered");
         File.WriteAllText(Path.Combine(_dir, "extra.txt"), "x");
@@ -59,11 +57,11 @@ public class PublishCommandTests
         var problems = PublishCommand.Check(manifest, "com.other", new Version(1, 0, 0), TargetPlatform.Linux, Architecture.X64,
             new DirectoryInfo(_dir), installer: null, offlineInstaller: null);
 
-        Assert.That(problems, Has.Some.Contains("'lib/core.dll' differs"));
-        Assert.That(problems, Has.Some.Contains("lists 'missing.dll'"));
-        Assert.That(problems, Has.Some.Contains("'extra.txt' in --path is not in the draft"));
-        Assert.That(problems, Has.Some.Contains("not 'com.other'"));
-        Assert.That(problems, Has.Some.Contains("is for windows/x64"));
+        await Assert.That(problems).Contains(p => p.Contains("'lib/core.dll' differs", StringComparison.Ordinal));
+        await Assert.That(problems).Contains(p => p.Contains("lists 'missing.dll'", StringComparison.Ordinal));
+        await Assert.That(problems).Contains(p => p.Contains("'extra.txt' in --path is not in the draft", StringComparison.Ordinal));
+        await Assert.That(problems).Contains(p => p.Contains("not 'com.other'", StringComparison.Ordinal));
+        await Assert.That(problems).Contains(p => p.Contains("is for windows/x64", StringComparison.Ordinal));
     }
 
     [Test]
@@ -80,7 +78,7 @@ public class PublishCommandTests
             var exit = await root.Parse(["upload", "--server", "http://127.0.0.1:1", "--api-key", "k", "--package", "p",
                 "--version", "1.0.0", "--path", _dir, "--os", "windows", "--arch", "x64", "--draft", "--signing-key", keyFile]).InvokeAsync();
             File.Delete(keyFile);
-            Assert.That(exit, Is.EqualTo(ExitCodes.Usage));
+            await Assert.That(exit).IsEqualTo(ExitCodes.Usage);
         }
         finally
         {
@@ -98,7 +96,7 @@ public class PublishCommandTests
             var root = new RootCommand { PublishCommand.Create() };
             var exit = await root.Parse(["publish", "--server", "http://127.0.0.1:1", "--api-key", "k", "--package", "p",
                 "--version", "1.0.0", "--os", "windows", "--arch", "x64", "--yes"]).InvokeAsync();
-            Assert.That(exit, Is.EqualTo(ExitCodes.Usage), "a server error (2) would mean it tried to connect");
+            await Assert.That(exit).IsEqualTo(ExitCodes.Usage).Because("a server error (2) would mean it tried to connect");
         }
         finally
         {

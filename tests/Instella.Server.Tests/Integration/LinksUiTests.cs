@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -18,7 +18,6 @@ namespace Instella.Server.Tests.Integration;
 /// (create, copy URL, regenerate behind a confirmation, alias rename/remove, password, expiry,
 /// revoke, and the per-package update warnings).
 /// </summary>
-[TestFixture]
 public sealed class LinksUiTests
 {
     private ServerTestFixture _fixture = null!;
@@ -26,7 +25,7 @@ public sealed class LinksUiTests
     private PackageTagService _tags = null!;
     private DownloadLinkService _links = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fixture = new ServerTestFixture();
@@ -44,7 +43,7 @@ public sealed class LinksUiTests
         _ctx.Services.AddSingleton(_links);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _ctx.Dispose();
@@ -87,21 +86,21 @@ public sealed class LinksUiTests
         var package = (await _fixture.PackageService.GetPackageByIdAsync(seeded.Id))!;
 
         var cut = _ctx.Render<PackageProperties>(p => p.Add(x => x.Package, package));
-        Assert.That(cut.Markup, Does.Contain("No tags."));
+        await Assert.That(cut.Markup).Contains("No tags.");
 
         cut.Find("#new-tag").Change("Partner-A, beta");
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add tag").ClickAsync(new());
-        Assert.That(await _tags.GetTagsAsync(package.Id), Is.EqualTo(new[] { "beta", "partner-a" }));
-        Assert.That(cut.FindAll(".tag-chip span").Select(s => s.TextContent), Is.EqualTo(new[] { "beta", "partner-a" }));
+        await Assert.That(await _tags.GetTagsAsync(package.Id)).IsEquivalentTo(new[] { "beta", "partner-a" }, CollectionOrdering.Matching);
+        await Assert.That(cut.FindAll(".tag-chip span").Select(s => s.TextContent)).IsEquivalentTo(new[] { "beta", "partner-a" }, CollectionOrdering.Matching);
 
         cut.Find("#new-tag").Change("-bad");
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Add tag").ClickAsync(new());
-        Assert.That(cut.Find(".error").TextContent, Does.Contain("'-bad'").And.Contain(PackageTagService.Rule));
-        Assert.That(await _tags.GetTagsAsync(package.Id), Has.Count.EqualTo(2));
+        await Assert.That(cut.Find(".error").TextContent).Contains("'-bad'").And.Contains(PackageTagService.Rule);
+        await Assert.That(await _tags.GetTagsAsync(package.Id)).Count().IsEqualTo(2);
 
         await cut.Find("button[aria-label='Remove tag beta']").ClickAsync(new());
-        Assert.That(await _tags.GetTagsAsync(package.Id), Is.EqualTo(new[] { "partner-a" }));
-        Assert.That(cut.FindAll(".tag-chip span").Select(s => s.TextContent), Is.EqualTo(new[] { "partner-a" }));
+        await Assert.That(await _tags.GetTagsAsync(package.Id)).IsEquivalentTo(new[] { "partner-a" }, CollectionOrdering.Matching);
+        await Assert.That(cut.FindAll(".tag-chip span").Select(s => s.TextContent)).IsEquivalentTo(new[] { "partner-a" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -116,19 +115,18 @@ public sealed class LinksUiTests
         await Button(cut, "Create link").ClickAsync(new());
 
         var link = await _fixture.Db.DownloadLinks.AsNoTracking().Include(l => l.Tags).SingleAsync();
-        Assert.That(link.Name, Is.EqualTo("Partner A"));
-        Assert.That(link.Tags.Select(t => t.Name), Is.EqualTo(new[] { "partner" }));
-        Assert.That(link.Alias, Is.EqualTo("partner-a"));
-        Assert.That((await _fixture.Db.SecurityEvents.SingleAsync()).Username, Is.EqualTo("alice"));
+        await Assert.That(link.Name).IsEqualTo("Partner A");
+        await Assert.That(link.Tags.Select(t => t.Name)).IsEquivalentTo(new[] { "partner" }, CollectionOrdering.Matching);
+        await Assert.That(link.Alias).IsEqualTo("partner-a");
+        await Assert.That((await _fixture.Db.SecurityEvents.SingleAsync()).Username).IsEqualTo("alice");
 
         cut.WaitForElement(".link-pane h3");
         var urls = cut.FindAll(".copyable-url input").Select(i => i.GetAttribute("value")).ToList();
-        Assert.That(urls, Is.EqualTo(new[] { "http://localhost/get/" + _links.GetKey(link), "http://localhost/get/partner-a" }));
-        Assert.That(cut.Find(".links-table").TextContent, Does.Contain("Partner A").And.Contain("Active"));
+        await Assert.That(urls).IsEquivalentTo(new string?[] { "http://localhost/get/" + _links.GetKey(link), "http://localhost/get/partner-a" }, CollectionOrdering.Matching);
+        await Assert.That(cut.Find(".links-table").TextContent).Contains("Partner A").And.Contains("Active");
 
         await cut.FindAll(".copyable-url button")[0].ClickAsync(new());
-        Assert.That(_ctx.JSInterop.Invocations.Single(i => i.Identifier == "navigator.clipboard.writeText").Arguments[0],
-            Is.EqualTo("http://localhost/get/" + _links.GetKey(link)));
+        await Assert.That(_ctx.JSInterop.Invocations.Single(i => i.Identifier == "navigator.clipboard.writeText").Arguments[0]).IsEqualTo("http://localhost/get/" + _links.GetKey(link));
     }
 
     [Test]
@@ -139,8 +137,8 @@ public sealed class LinksUiTests
         cut.Find("#new-link-tags").Change("not_a_tag");
         await Button(cut, "Create link").ClickAsync(new());
 
-        Assert.That(cut.Find(".error").TextContent, Does.Contain("'not_a_tag'"));
-        Assert.That(await _fixture.Db.DownloadLinks.CountAsync(), Is.Zero);
+        await Assert.That(cut.Find(".error").TextContent).Contains("'not_a_tag'");
+        await Assert.That(await _fixture.Db.DownloadLinks.CountAsync()).IsZero();
     }
 
     [Test]
@@ -150,17 +148,16 @@ public sealed class LinksUiTests
         var cut = await OpenLinkAsync(created.Id);
 
         await Button(cut, "Regenerate key…").ClickAsync(new());
-        Assert.That(cut.Find(".confirm-panel").TextContent, Does.Contain("stop working immediately").And.Contain(oldKey));
-        Assert.That(_links.GetKey(await LinkAsync(created.Id)), Is.EqualTo(oldKey), "nothing happens before the confirmation");
+        await Assert.That(cut.Find(".confirm-panel").TextContent).Contains("stop working immediately").And.Contains(oldKey);
+        await Assert.That(_links.GetKey(await LinkAsync(created.Id))).IsEqualTo(oldKey).Because("nothing happens before the confirmation");
 
         await Button(cut, "Regenerate key").ClickAsync(new());
 
         var newKey = _links.GetKey(await LinkAsync(created.Id));
-        Assert.That(newKey, Is.Not.EqualTo(oldKey));
-        Assert.That(await _links.ResolveAsync(oldKey, "198.51.100.9"), Is.Null);
-        Assert.That(cut.Find(".new-key-banner input").GetAttribute("value"), Is.EqualTo("http://localhost/get/" + newKey));
-        Assert.That(await _fixture.Db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.DownloadLinkKeyRegenerated && e.Username == "alice"),
-            Is.EqualTo(1));
+        await Assert.That(newKey).IsNotEqualTo(oldKey);
+        await Assert.That(await _links.ResolveAsync(oldKey, "198.51.100.9")).IsNull();
+        await Assert.That(cut.Find(".new-key-banner input").GetAttribute("value")).IsEqualTo("http://localhost/get/" + newKey);
+        await Assert.That(await _fixture.Db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.DownloadLinkKeyRegenerated && e.Username == "alice")).IsEqualTo(1);
     }
 
     [Test]
@@ -172,21 +169,21 @@ public sealed class LinksUiTests
 
         cut.Find("#link-alias").Change("First");
         await Button(cut, "Set alias").ClickAsync(new());
-        Assert.That((await LinkAsync(created.Id)).Alias, Is.EqualTo("first"));
-        Assert.That(cut.FindAll(".copyable-url input").Select(i => i.GetAttribute("value")), Does.Contain("http://localhost/get/first"));
+        await Assert.That((await LinkAsync(created.Id)).Alias).IsEqualTo("first");
+        await Assert.That(cut.FindAll(".copyable-url input").Select(i => i.GetAttribute("value"))).Contains("http://localhost/get/first");
 
         cut.Find("#link-alias").Change("taken");
         await Button(cut, "Rename").ClickAsync(new());
-        Assert.That(cut.Find(".link-pane .error").TextContent, Does.Contain("taken"));
-        Assert.That((await LinkAsync(created.Id)).Alias, Is.EqualTo("first"));
+        await Assert.That(cut.Find(".link-pane .error").TextContent).Contains("taken");
+        await Assert.That((await LinkAsync(created.Id)).Alias).IsEqualTo("first");
 
         cut.Find("#link-alias").Change("second");
         await Button(cut, "Rename").ClickAsync(new());
-        Assert.That((await LinkAsync(created.Id)).Alias, Is.EqualTo("second"));
+        await Assert.That((await LinkAsync(created.Id)).Alias).IsEqualTo("second");
 
         await Button(cut, "Remove alias").ClickAsync(new());
-        Assert.That((await LinkAsync(created.Id)).Alias, Is.Null);
-        Assert.That(await _fixture.Db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.DownloadLinkAliasChanged), Is.EqualTo(3));
+        await Assert.That((await LinkAsync(created.Id)).Alias).IsNull();
+        await Assert.That(await _fixture.Db.SecurityEvents.CountAsync(e => e.EventType == SecurityEventType.DownloadLinkAliasChanged)).IsEqualTo(3);
     }
 
     [Test]
@@ -201,26 +198,26 @@ public sealed class LinksUiTests
         cut.Find("#link-mode").Change(DownloadLinkDisplayMode.FullHistory.ToString());
         await Button(cut, "Save").ClickAsync(new());
         var link = await LinkAsync(created.Id);
-        Assert.That((link.Name, link.Channel, link.DisplayMode), Is.EqualTo(("Partner B", "beta", DownloadLinkDisplayMode.FullHistory)));
-        Assert.That(link.Tags.Select(t => t.Name).Order(), Is.EqualTo(new[] { "beta", "partner" }));
+        await Assert.That((link.Name, link.Channel, link.DisplayMode)).IsEqualTo(("Partner B", "beta", DownloadLinkDisplayMode.FullHistory));
+        await Assert.That(link.Tags.Select(t => t.Name).Order()).IsEquivalentTo(new[] { "beta", "partner" }, CollectionOrdering.Matching);
 
         cut.Find("#link-password").Change("s3cret");
         await Button(cut, "Set password").ClickAsync(new());
         link = await LinkAsync(created.Id);
-        Assert.That((DownloadLinkService.VerifyPassword(link, "s3cret"), link.PasswordGeneration), Is.EqualTo((true, 2)));
+        await Assert.That((DownloadLinkService.VerifyPassword(link, "s3cret"), link.PasswordGeneration)).IsEqualTo((true, 2));
         await Button(cut, "Remove password").ClickAsync(new());
         link = await LinkAsync(created.Id);
-        Assert.That((link.PasswordHash, link.PasswordGeneration), Is.EqualTo(((string?)null, 3)));
+        await Assert.That((link.PasswordHash, link.PasswordGeneration)).IsEqualTo(((string?)null, 3));
 
         cut.Find("#link-expiry").Change(DateTime.Now.AddDays(10).ToString("yyyy-MM-dd"));
         await Button(cut, "Set expiry").ClickAsync(new());
-        Assert.That((await LinkAsync(created.Id)).ExpiresAt, Is.GreaterThan(DateTime.UtcNow.AddDays(8)));
+        await Assert.That((await LinkAsync(created.Id)).ExpiresAt.GetValueOrDefault()).IsGreaterThan(DateTime.UtcNow.AddDays(8));
         await Button(cut, "Never expire").ClickAsync(new());
-        Assert.That((await LinkAsync(created.Id)).ExpiresAt, Is.Null);
+        await Assert.That((await LinkAsync(created.Id)).ExpiresAt).IsNull();
 
         cut.Find("#link-expiry").Change(DateTime.Now.AddDays(-2).ToString("yyyy-MM-dd"));
         await Button(cut, "Set expiry").ClickAsync(new());
-        Assert.That(cut.Find(".link-pane .error").TextContent, Does.Contain("future"));
+        await Assert.That(cut.Find(".link-pane .error").TextContent).Contains("future");
     }
 
     [Test]
@@ -235,10 +232,10 @@ public sealed class LinksUiTests
         var cut = await OpenLinkAsync(created.Id);
 
         var rows = cut.FindAll(".matched-packages tbody tr").Select(r => r.TextContent).ToList();
-        Assert.That(rows, Has.Count.EqualTo(3));
-        Assert.That(rows.Single(r => r.Contains("com.token")), Does.Contain(".WithDownloadToken(...)"));
-        Assert.That(rows.Single(r => r.Contains("com.master")), Does.Contain("cannot update"));
-        Assert.That(rows.Single(r => r.Contains("com.open")), Does.Contain("updates as usual"));
+        await Assert.That(rows).Count().IsEqualTo(3);
+        await Assert.That(rows.Single(r => r.Contains("com.token"))).Contains(".WithDownloadToken(...)");
+        await Assert.That(rows.Single(r => r.Contains("com.master"))).Contains("cannot update");
+        await Assert.That(rows.Single(r => r.Contains("com.open"))).Contains("updates as usual");
     }
 
     [Test]
@@ -248,12 +245,12 @@ public sealed class LinksUiTests
         var cut = await OpenLinkAsync(created.Id);
 
         await Button(cut, "Revoke…").ClickAsync(new());
-        Assert.That((await LinkAsync(created.Id)).IsRevoked, Is.False, "nothing happens before the confirmation");
+        await Assert.That((await LinkAsync(created.Id)).IsRevoked).IsFalse().Because("nothing happens before the confirmation");
         await Button(cut, "Revoke").ClickAsync(new());
 
-        Assert.That((await LinkAsync(created.Id)).IsRevoked, Is.True);
-        Assert.That(await _links.ResolveAsync(key, "198.51.100.9"), Is.Null);
-        Assert.That(cut.Find(".link-pane h3").TextContent, Does.Contain("Revoked"));
-        Assert.That(cut.FindAll(".copyable-url"), Is.Empty, "a revoked link offers no URL to copy");
+        await Assert.That((await LinkAsync(created.Id)).IsRevoked).IsTrue();
+        await Assert.That(await _links.ResolveAsync(key, "198.51.100.9")).IsNull();
+        await Assert.That(cut.Find(".link-pane h3").TextContent).Contains("Revoked");
+        await Assert.That(cut.FindAll(".copyable-url")).IsEmpty().Because("a revoked link offers no URL to copy");
     }
 }

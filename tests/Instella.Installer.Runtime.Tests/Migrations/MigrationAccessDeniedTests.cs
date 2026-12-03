@@ -9,7 +9,6 @@ using Instella.Core.Installation;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Migrations;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Migrations;
 
@@ -17,13 +16,12 @@ namespace Instella.Installer.Runtime.Tests.Migrations;
 /// Reads and writes the installer is not allowed to do: every one fails the migration with the
 /// reason (or, for a condition, skips it), never crashes, and BeforeCommit still undoes what it can.
 /// </summary>
-[TestFixture]
 public class MigrationAccessDeniedTests
 {
     private MigrationTestBed _bed = null!;
     private InstallContext _context = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _bed = new MigrationTestBed();
@@ -52,10 +50,10 @@ public class MigrationAccessDeniedTests
     {
         _bed.FileSystem.DenyWrites(OldFolder);
         var result = await Run(t => t.DeleteFilesAsync(Old(t), ["ExampleApp.exe", "ExampleApp.pdb"], default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("could not delete").And.Contain("denied"));
-        Assert.That(_bed.FileSystem.Exists(OldExe) && _bed.FileSystem.Exists(OldPdb), Is.True);
-        Assert.That(_context.Migrations.Completed, Is.Empty, "not recorded: it is tried again next time");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("could not delete").And.Contains("denied");
+        await Assert.That(_bed.FileSystem.Exists(OldExe) && _bed.FileSystem.Exists(OldPdb)).IsTrue();
+        await Assert.That(_context.Migrations.Completed).IsEmpty().Because("not recorded: it is tried again next time");
     }
 
     [Test]
@@ -63,9 +61,9 @@ public class MigrationAccessDeniedTests
     {
         _bed.FileSystem.DenyWrites(OldPdb);
         var result = await Run(t => t.DeleteFilesAsync(Old(t), ["ExampleApp.exe", "ExampleApp.pdb"], default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("ExampleApp.pdb"));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.False, "AfterCommit is best effort: what was done stays done");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("ExampleApp.pdb");
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsFalse().Because("AfterCommit is best effort: what was done stays done");
     }
 
     [Test]
@@ -73,10 +71,10 @@ public class MigrationAccessDeniedTests
     {
         _bed.FileSystem.DenyWrites(OldPdb);
         var result = await Run(t => t.DeleteFilesAsync(Old(t), ["ExampleApp.exe", "ExampleApp.pdb"], default), MigrationTiming.BeforeCommit);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(result.Reason, Does.Contain("denied"));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.True, "restored from the undo copy");
-        Assert.That(_bed.FileSystem.Exists(OldPdb), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(result.Reason).Contains("denied");
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsTrue().Because("restored from the undo copy");
+        await Assert.That(_bed.FileSystem.Exists(OldPdb)).IsTrue();
     }
 
     [Test]
@@ -84,8 +82,8 @@ public class MigrationAccessDeniedTests
     {
         _bed.FileSystem.DenyWrites(Path.Combine(_bed.Root, "undo"));
         var result = await Run(t => t.DeleteFilesAsync(Old(t), ["ExampleApp.exe"], default), MigrationTiming.BeforeCommit);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.True, "no undo copy, no delete");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsTrue().Because("no undo copy, no delete");
     }
 
     [Test]
@@ -97,18 +95,17 @@ public class MigrationAccessDeniedTests
             _bed.FileSystem.DenyWrites(OldFolder);   // the folder became read-only in the meantime
             throw new InvalidOperationException("custom code failed");
         }, MigrationTiming.BeforeCommit);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("rollback: could not restore").And.Contains("denied"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("rollback: could not restore", StringComparison.Ordinal) && x.Contains("denied", StringComparison.Ordinal));
 
         // The undo copy is the only copy left: it must survive the rollback and the clean-up.
         var kept = _bed.FileSystem.EnumerateFiles(Path.Combine(_bed.Root, "undo", "denied")).ToList();
-        Assert.That(kept.Select(Path.GetFileName), Is.EquivalentTo(new[] { "0-ExampleApp.exe", "undo.json" }),
-            "the copy, and the journal the next installer run retries from");
+        await Assert.That(kept.Select(Path.GetFileName)).IsEquivalentTo(new string?[] { "0-ExampleApp.exe", "undo.json" }).Because("the copy, and the journal the next installer run retries from");
         kept.RemoveAll(k => k.EndsWith("undo.json", StringComparison.Ordinal));
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("are kept in").And.Contains(Path.Combine(_bed.Root, "undo", "denied")));
-        Assert.That(_context.Migrations.UndoCopiesKept, Is.True);
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("are kept in", StringComparison.Ordinal) && x.Contains(Path.Combine(_bed.Root, "undo", "denied"), StringComparison.Ordinal));
+        await Assert.That(_context.Migrations.UndoCopiesKept).IsTrue();
         foreach (var completion in _context.CompletionActions) await completion();
-        Assert.That(_bed.FileSystem.Exists(kept[0]), Is.True, "the completion clean-up leaves kept copies alone");
+        await Assert.That(_bed.FileSystem.Exists(kept[0])).IsTrue().Because("the completion clean-up leaves kept copies alone");
     }
 
     [Test]
@@ -119,10 +116,10 @@ public class MigrationAccessDeniedTests
             await t.DeleteFilesAsync(Old(t), ["ExampleApp.exe"], default);
             throw new InvalidOperationException("custom code failed");
         }, MigrationTiming.BeforeCommit);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.True);
-        Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo", "denied")), Is.False);
-        Assert.That(_context.Migrations.UndoCopiesKept, Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsTrue();
+        await Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo", "denied"))).IsFalse();
+        await Assert.That(_context.Migrations.UndoCopiesKept).IsFalse();
     }
 
     [Test]
@@ -131,9 +128,9 @@ public class MigrationAccessDeniedTests
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/private/secret.dat");
         _bed.FileSystem.DenyReads(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/private"));
         var result = await Run(t => t.DeleteFolderIfEmptyAsync(Old(t), default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("cannot be checked for Instella installations").And.Contain("denied"));
-        Assert.That(_bed.FileSystem.DirectoryExists(OldFolder), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("cannot be checked for Instella installations").And.Contains("denied");
+        await Assert.That(_bed.FileSystem.DirectoryExists(OldFolder)).IsTrue();
     }
 
     [Test]
@@ -143,9 +140,9 @@ public class MigrationAccessDeniedTests
         _bed.FileSystem.DenyWrites(_bed.PathOf(KnownFolder.LocalAppData, "Empty"));
         bool deleted = true;
         var result = await Run(async t => deleted = await t.DeleteFolderIfEmptyAsync(t.Folder(KnownFolder.LocalAppData, "Empty"), default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed));
-        Assert.That(deleted, Is.False);
-        Assert.That(_bed.Log.Lines, Has.Some.Contains("could not be removed").And.Contains("denied"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed);
+        await Assert.That(deleted).IsFalse();
+        await Assert.That(_bed.Log.Lines).Contains(x => x.Contains("could not be removed", StringComparison.Ordinal) && x.Contains("denied", StringComparison.Ordinal));
     }
 
     [Test]
@@ -155,8 +152,8 @@ public class MigrationAccessDeniedTests
         _bed.FileSystem.DenyReads(OldFolder);
         var result = await Run(t => t.DeleteFilesAsync(Old(t), ["ExampleApp.exe"], default),
             when: t => t.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Skipped));
-        Assert.That(_context.Migrations.Completed, Is.Empty);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Skipped);
+        await Assert.That(_context.Migrations.Completed).IsEmpty();
     }
 
     [Test]
@@ -166,21 +163,21 @@ public class MigrationAccessDeniedTests
         foreach (var timing in new[] { MigrationTiming.BeforeCommit, MigrationTiming.AfterCommit })
         {
             var result = await Run(_ => Task.CompletedTask, timing, t => t.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"));
-            Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Skipped), timing.ToString());
-            Assert.That(result.Reason, Does.Contain("could not evaluate the condition").And.Contain("UnauthorizedAccessException"));
+            await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Skipped).Because(timing.ToString());
+            await Assert.That(result.Reason).Contains("could not evaluate the condition").And.Contains("UnauthorizedAccessException");
         }
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("tried again the next time"));
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("tried again the next time", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task InTheInstallPipeline_ABeforeCommitConditionThatCannotBeRead_DoesNotFailTheInstall()
     {
         _bed.FileSystemOverride = new ThrowingReads(_bed.FileSystem);
-        _context = _bed.Context();
+        var context = _bed.Context();
         var step = new MigrationStep(new TestMigration("b", MigrationTiming.BeforeCommit)
             { WhenFactory = t => t.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe") });
-        var result = await new StepExecutor([step]).ExecuteAsync(_context, null, CancellationToken.None);
-        Assert.That(result.Success, Is.True, result.Error);
+        var result = await new StepExecutor([step]).ExecuteAsync(context, null, CancellationToken.None);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
     }
 
     // ---- Registry --------------------------------------------------------------------------
@@ -191,9 +188,9 @@ public class MigrationAccessDeniedTests
         _bed.SetRunValue("ExampleApp", $"\"{OldExe}\"");
         _bed.Platform.DenyRegistryWrites(RegistryHive.CurrentUser, RunCommand.RunKey);
         var result = await Run(t => t.RepointRunValueAsync("ExampleApp", Old(t), default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("could not write Run value 'ExampleApp'").And.Contain("denied"));
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{OldExe}\""));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("could not write Run value 'ExampleApp'").And.Contains("denied");
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{OldExe}\"");
     }
 
     [Test]
@@ -202,9 +199,9 @@ public class MigrationAccessDeniedTests
         _bed.SetRunValue("ExampleApp", $"\"{OldExe}\"");
         _bed.Platform.DenyRegistryWrites(RegistryHive.CurrentUser, RunCommand.RunKey);
         var result = await Run(t => t.DeleteRunValueAsync("ExampleApp", Old(t), default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("could not delete Run value").And.Contain("denied"));
-        Assert.That(_bed.RunValue("ExampleApp"), Is.Not.Null);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("could not delete Run value").And.Contains("denied");
+        await Assert.That(_bed.RunValue("ExampleApp")).IsNotNull();
     }
 
     [Test]
@@ -213,14 +210,15 @@ public class MigrationAccessDeniedTests
         _bed.SetRunValue("ExampleApp", $"\"{OldExe}\"");
         _bed.Platform.DenyRegistryReads(RegistryHive.CurrentUser, RunCommand.RunKey);
         var result = await Run(t => t.DeleteFilesAsync(Old(t), ["ExampleApp.exe"], default), when: t => !t.RunValueExists("ExampleApp"));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Skipped));
-        Assert.That(result.Reason, Does.Contain("could not be read"));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Skipped);
+        await Assert.That(result.Reason).Contains("could not be read");
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsTrue();
     }
 
-    [TestCase("repoint")]
-    [TestCase("delete")]
-    [TestCase("adopt")]
+    [Test]
+    [Arguments("repoint")]
+    [Arguments("delete")]
+    [Arguments("adopt")]
     public async Task AnUnreadableRunKey_FailsTheRunValueActions(string which)
     {
         _bed.SetRunValue("ExampleApp", $"\"{OldExe}\"");
@@ -231,8 +229,8 @@ public class MigrationAccessDeniedTests
             "delete" => t.DeleteRunValueAsync("ExampleApp", Old(t), default),
             _ => t.AdoptRunValueAsync("ExampleApp", default),
         });
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("could not read Run value 'ExampleApp'").And.Contain("denied"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("could not read Run value 'ExampleApp'").And.Contains("denied");
     }
 
     [Test]
@@ -240,8 +238,8 @@ public class MigrationAccessDeniedTests
     {
         _bed.FileSystem.DenyReads(OldPdb);
         var result = await Run(t => t.DeleteFilesAsync(Old(t), ["ExampleApp.pdb"], default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("cannot be read"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("cannot be read");
     }
 
     [Test]
@@ -250,7 +248,7 @@ public class MigrationAccessDeniedTests
         _bed.AddFile(KnownFolder.LocalAppData, "Locked/app.exe");
         _bed.FileSystem.DenyReads(_bed.PathOf(KnownFolder.LocalAppData, "Locked"));
         var result = await Run(t => t.StopProcessesInAsync(t.Folder(KnownFolder.LocalAppData, "Locked"), default));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
     }
 
     [Test]
@@ -259,8 +257,8 @@ public class MigrationAccessDeniedTests
         _bed.AddFile(KnownFolder.ProgramFiles, "OldVendor/uninstall.exe");
         _bed.FileSystem.DenyReads(_bed.PathOf(KnownFolder.ProgramFiles, "OldVendor"));
         var result = await Run(t => t.RunProgramAsync(_bed.PathOf(KnownFolder.ProgramFiles, "OldVendor/uninstall.exe"), [], [0], default));
-        Assert.That(result.Reason, Does.Contain("cannot be read"));
-        Assert.That(_bed.Programs.Runs, Is.Empty);
+        await Assert.That(result.Reason).Contains("cannot be read");
+        await Assert.That(_bed.Programs.Runs).IsEmpty();
     }
 
     [Test]
@@ -273,8 +271,8 @@ public class MigrationAccessDeniedTests
             _bed.Platform.DenyRegistryWrites(RegistryHive.CurrentUser, RunCommand.RunKey);
             throw new InvalidOperationException("custom code failed");
         }, MigrationTiming.BeforeCommit);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("rollback: could not restore Run value 'ExampleApp'"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("rollback: could not restore Run value 'ExampleApp'", StringComparison.Ordinal));
     }
 
     [Test]
@@ -290,7 +288,7 @@ public class MigrationAccessDeniedTests
             AdoptedItems = [new ManifestAdoptedItem("run-value", "ExampleApp", true, "m")],
         };
         await MigrationPipeline.RemoveAdoptedItemsAsync(manifest, _bed.InstallPath, [], _bed.Platform, _bed.Log, CancellationToken.None);
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("could not remove Run value 'ExampleApp'").And.Contains("denied"));
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("could not remove Run value 'ExampleApp'", StringComparison.Ordinal) && x.Contains("denied", StringComparison.Ordinal));
     }
 
     /// <summary>A file system whose existence checks throw, as a broken network share or driver can.</summary>

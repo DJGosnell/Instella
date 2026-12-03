@@ -9,18 +9,17 @@ using Instella.Installer.Runtime.Core.Processes;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Runtime.Tests.Transactions;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Migrations;
 
 /// <summary>Every migration action: what it does, what it refuses, preview, and BeforeCommit undo.</summary>
-[TestFixture]
 public class MigrationActionTests
 {
     private MigrationTestBed _bed = null!;
     private InstallContext _context = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _bed = new MigrationTestBed();
@@ -59,10 +58,10 @@ public class MigrationActionTests
 
         var result = await Run(Body(m => m.StopProcessesInAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
 
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed), result.Reason);
-        Assert.That(_bed.Processes.Closed, Is.EqualTo(new[] { OldExe }));
-        Assert.That(_bed.Processes.IsRunning(elsewhere), Is.True, "only processes from the folder");
-        Assert.That(result.Run.Actions.Single().Kind, Is.EqualTo("stop-process"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed).Because(result.Reason ?? string.Empty);
+        await Assert.That(_bed.Processes.Closed).IsEquivalentTo(new[] { OldExe }, CollectionOrdering.Matching);
+        await Assert.That(_bed.Processes.IsRunning(elsewhere)).IsTrue().Because("only processes from the folder");
+        await Assert.That(result.Run.Actions.Single().Kind).IsEqualTo("stop-process");
     }
 
     [Test]
@@ -70,8 +69,8 @@ public class MigrationActionTests
     {
         SeedOldCopy();
         var result = await Run(Body(m => m.StopProcessesInAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed));
-        Assert.That(result.Run.Actions, Is.Empty);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed);
+        await Assert.That(result.Run.Actions).IsEmpty();
     }
 
     [Test]
@@ -80,8 +79,8 @@ public class MigrationActionTests
         SeedOldCopy();
         _bed.Processes.Start(OldExe, closes: false);
         var result = await Run(Body(m => m.StopProcessesInAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("still running"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("still running");
     }
 
     [Test]
@@ -91,24 +90,27 @@ public class MigrationActionTests
         _bed.Processes.Start(OldExe);
         _bed.ForceClose = false;
         var result = await Run(Body(m => m.StopProcessesInAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("--force-close"));
-        Assert.That(_bed.Processes.IsRunning(OldExe), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("--force-close");
+        await Assert.That(_bed.Processes.IsRunning(OldExe)).IsTrue();
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task StopProcesses_Interactive_AsksFirst(bool closed)
     {
         SeedOldCopy();
         _bed.Processes.Start(OldExe);
         _bed.ForceClose = false;
         var asked = 0;
-        _bed.Prompt = (_, programs) => { asked++; Assert.That(programs.Single(), Does.Contain("ExampleApp.exe")); return closed ? AppRunningChoice.CloseAutomatically : AppRunningChoice.Cancel; };
+        string? askedAbout = null;
+        _bed.Prompt = (_, programs) => { asked++; askedAbout = programs.Single(); return closed ? AppRunningChoice.CloseAutomatically : AppRunningChoice.Cancel; };
         var result = await Run(Body(m => m.StopProcessesInAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(asked, Is.EqualTo(1));
-        Assert.That(_bed.Processes.IsRunning(OldExe), Is.EqualTo(!closed));
-        Assert.That(result.Outcome, Is.EqualTo(closed ? MigrationRunOutcome.Completed : MigrationRunOutcome.Failed));
+        await Assert.That(asked).IsEqualTo(1);
+        await Assert.That(askedAbout).Contains("ExampleApp.exe");
+        await Assert.That(_bed.Processes.IsRunning(OldExe)).IsEqualTo(!closed);
+        await Assert.That(result.Outcome).IsEqualTo(closed ? MigrationRunOutcome.Completed : MigrationRunOutcome.Failed);
     }
 
     [Test]
@@ -117,8 +119,8 @@ public class MigrationActionTests
         SeedOldCopy();
         _bed.Processes.Start(OldExe, canClose: false);
         var result = await Run(Body(m => m.StopProcessesInAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed));
-        Assert.That(_bed.Processes.IsRunning(OldExe), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed);
+        await Assert.That(_bed.Processes.IsRunning(OldExe)).IsTrue();
     }
 
     // ---- Run values ------------------------------------------------------------------------
@@ -129,9 +131,9 @@ public class MigrationActionTests
         _bed.SetRunValue("ExampleApp", $"\"{OldExe}\" --tray");
         bool changed = false;
         var result = await Run(Body(async m => changed = await m.RepointRunValueAsync("ExampleApp", m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed), result.Reason);
-        Assert.That(changed, Is.True);
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{NewExe}\" --tray"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed).Because(result.Reason ?? string.Empty);
+        await Assert.That(changed).IsTrue();
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{NewExe}\" --tray");
     }
 
     [Test]
@@ -141,8 +143,8 @@ public class MigrationActionTests
         _bed.SetRunValue("ExampleApp", other);
         bool changed = true;
         await Run(Body(async m => changed = await m.RepointRunValueAsync("ExampleApp", m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(changed, Is.False);
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo(other));
+        await Assert.That(changed).IsFalse();
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo(other);
     }
 
     [Test]
@@ -150,9 +152,9 @@ public class MigrationActionTests
     {
         bool changed = true;
         var result = await Run(Body(async m => changed = await m.RepointRunValueAsync("ExampleApp", m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed));
-        Assert.That(changed, Is.False);
-        Assert.That(_bed.RunValue("ExampleApp"), Is.Null, "nothing was created");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed);
+        await Assert.That(changed).IsFalse();
+        await Assert.That(_bed.RunValue("ExampleApp")).IsNull().Because("nothing was created");
     }
 
     [Test]
@@ -163,8 +165,7 @@ public class MigrationActionTests
         var oldMachineExe = _bed.PathOf(KnownFolder.ProgramFiles, "Vendor/ExampleApp.exe");
         _bed.SetRunValue("ExampleApp", $"\"{oldMachineExe}\"");
         await Run(Body(m => m.RepointRunValueAsync("ExampleApp", m.Folder(KnownFolder.ProgramFiles, "Vendor"), default)));
-        Assert.That(_bed.Platform.Registry.Get(RegistryHive.LocalMachine, RunCommand.RunKey, "ExampleApp"),
-            Is.EqualTo($"\"{Path.Combine(_bed.InstallPath, "ExampleApp.exe")}\""));
+        await Assert.That(_bed.Platform.Registry.Get(RegistryHive.LocalMachine, RunCommand.RunKey, "ExampleApp")).IsEqualTo($"\"{Path.Combine(_bed.InstallPath, "ExampleApp.exe")}\"");
     }
 
     [Test]
@@ -180,9 +181,9 @@ public class MigrationActionTests
             b = await m.DeleteRunValueAsync("Other", folder, default);
             c = await m.DeleteRunValueAsync("Missing", folder, default);
         }));
-        Assert.That((a, b, c), Is.EqualTo((true, false, false)));
-        Assert.That(_bed.RunValue("ExampleApp"), Is.Null);
-        Assert.That(_bed.RunValue("Other"), Is.Not.Null);
+        await Assert.That((a, b, c)).IsEqualTo((true, false, false));
+        await Assert.That(_bed.RunValue("ExampleApp")).IsNull();
+        await Assert.That(_bed.RunValue("Other")).IsNotNull();
     }
 
     [Test]
@@ -196,10 +197,9 @@ public class MigrationActionTests
             missing = await m.AdoptRunValueAsync("Missing", default);
             await m.AdoptRunValueAsync("ExampleApp", default);
         }));
-        Assert.That((adopted, missing), Is.EqualTo((true, false)));
-        Assert.That(_context.Migrations.Adopted, Is.EqualTo(new[] { new ManifestAdoptedItem("run-value", "ExampleApp", true, "test") }),
-            "adopted once");
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{NewExe}\""), "adoption writes nothing");
+        await Assert.That((adopted, missing)).IsEqualTo((true, false));
+        await Assert.That(_context.Migrations.Adopted).IsEquivalentTo(new[] { new ManifestAdoptedItem("run-value", "ExampleApp", true, "test") }, CollectionOrdering.Matching).Because("adopted once");
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{NewExe}\"").Because("adoption writes nothing");
     }
 
     // ---- DeleteFilesAsync ------------------------------------------------------------------
@@ -212,11 +212,11 @@ public class MigrationActionTests
         var count = 0;
         var result = await Run(Body(async m => count = await m.DeleteFilesAsync(
             m.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe", "ExampleApp.pdb", "Missing.dll"], default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed), result.Reason);
-        Assert.That(count, Is.EqualTo(2));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.False);
-        Assert.That(_bed.FileSystem.Exists(OldPdb), Is.False);
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/settings.json")), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed).Because(result.Reason ?? string.Empty);
+        await Assert.That(count).IsEqualTo(2);
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsFalse();
+        await Assert.That(_bed.FileSystem.Exists(OldPdb)).IsFalse();
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/settings.json"))).IsTrue();
     }
 
     [Test]
@@ -224,21 +224,22 @@ public class MigrationActionTests
     {
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/lib/old.dll");
         await Run(Body(m => m.DeleteFilesAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["lib/old.dll"], default)));
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/lib/old.dll")), Is.False);
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/lib/old.dll"))).IsFalse();
     }
 
-    [TestCase("*.exe")]
-    [TestCase("Example?pp.exe")]
-    [TestCase("../Other/Other.exe")]
-    [TestCase(@"C:\Windows\notepad.exe")]
-    [TestCase("")]
+    [Test]
+    [Arguments("*.exe")]
+    [Arguments("Example?pp.exe")]
+    [Arguments("../Other/Other.exe")]
+    [Arguments(@"C:\Windows\notepad.exe")]
+    [Arguments("")]
     public async Task DeleteFiles_RefusesUnsafeNames_BeforeDeletingAnything(string bad)
     {
         SeedOldCopy();
         var result = await Run(Body(m => m.DeleteFilesAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe", bad], default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.StartWith("DeleteFiles:"));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.True, "nothing deleted");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).StartsWith("DeleteFiles:");
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsTrue().Because("nothing deleted");
     }
 
     [Test]
@@ -249,10 +250,10 @@ public class MigrationActionTests
         faulty.Arm(1);
         _bed.FileSystemOverride = faulty;
         var result = await Run(Body(m => m.DeleteFilesAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe", "ExampleApp.pdb"], default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("injected fault"));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.False);
-        Assert.That(_bed.FileSystem.Exists(OldPdb), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("injected fault");
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsFalse();
+        await Assert.That(_bed.FileSystem.Exists(OldPdb)).IsTrue();
     }
 
     // ---- DeleteFolderIfEmptyAsync ----------------------------------------------------------
@@ -270,8 +271,8 @@ public class MigrationActionTests
             second = await m.DeleteFolderIfEmptyAsync(folder, default);
             missing = await m.DeleteFolderIfEmptyAsync(m.Folder(KnownFolder.LocalAppData, "Nothing"), default);
         }));
-        Assert.That((first, second, missing), Is.EqualTo((false, true, false)));
-        Assert.That(_bed.FileSystem.DirectoryExists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp")), Is.False);
+        await Assert.That((first, second, missing)).IsEqualTo((false, true, false));
+        await Assert.That(_bed.FileSystem.DirectoryExists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp"))).IsFalse();
     }
 
     [Test]
@@ -280,8 +281,8 @@ public class MigrationActionTests
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/logs/today.log");
         bool deleted = true;
         await Run(Body(async m => deleted = await m.DeleteFolderIfEmptyAsync(m.Folder(KnownFolder.LocalAppData, "ExampleApp"), default)));
-        Assert.That(deleted, Is.False);
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/logs/today.log")), Is.True);
+        await Assert.That(deleted).IsFalse();
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/logs/today.log"))).IsTrue();
     }
 
     // ---- RunProgramAsync -------------------------------------------------------------------
@@ -294,10 +295,10 @@ public class MigrationActionTests
         _bed.Programs.ExitCode = 3010;
         var code = 0;
         var result = await Run(Body(async m => code = await m.RunProgramAsync(exe, ["/S", "/keepdata"], [0, 3010], default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed), result.Reason);
-        Assert.That(code, Is.EqualTo(3010));
-        Assert.That(_bed.Programs.Runs.Single().Exe, Is.EqualTo(exe));
-        Assert.That(_bed.Programs.Runs.Single().Args, Is.EqualTo(new[] { "/S", "/keepdata" }));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed).Because(result.Reason ?? string.Empty);
+        await Assert.That(code).IsEqualTo(3010);
+        await Assert.That(_bed.Programs.Runs.Single().Exe).IsEquivalentTo(exe, CollectionOrdering.Matching);
+        await Assert.That(_bed.Programs.Runs.Single().Args).IsEquivalentTo(new[] { "/S", "/keepdata" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -306,25 +307,26 @@ public class MigrationActionTests
         _bed.AddFile(KnownFolder.ProgramFiles, "OldVendor/uninstall.exe");
         _bed.Programs.ExitCode = 1;
         var result = await Run(Body(m => m.RunProgramAsync(_bed.PathOf(KnownFolder.ProgramFiles, "OldVendor/uninstall.exe"), [], [], default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(result.Reason, Does.Contain("exited with 1; success is 0"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(result.Reason).Contains("exited with 1; success is 0");
     }
 
-    [TestCase("uninstall.exe")]
-    [TestCase(@"OldVendor\uninstall.exe")]
+    [Test]
+    [Arguments("uninstall.exe")]
+    [Arguments(@"OldVendor\uninstall.exe")]
     public async Task RunProgram_RefusesRelativePaths(string exe)
     {
         var result = await Run(Body(m => m.RunProgramAsync(exe, [], [0], default)));
-        Assert.That(result.Reason, Does.Contain("is not a full path"));
-        Assert.That(_bed.Programs.Runs, Is.Empty);
+        await Assert.That(result.Reason).Contains("is not a full path");
+        await Assert.That(_bed.Programs.Runs).IsEmpty();
     }
 
     [Test]
     public async Task RunProgram_RefusesAMissingProgram()
     {
         var result = await Run(Body(m => m.RunProgramAsync(_bed.PathOf(KnownFolder.ProgramFiles, "Gone/uninstall.exe"), [], [0], default)));
-        Assert.That(result.Reason, Does.Contain("does not exist"));
-        Assert.That(_bed.Programs.Runs, Is.Empty);
+        await Assert.That(result.Reason).Contains("does not exist");
+        await Assert.That(_bed.Programs.Runs).IsEmpty();
     }
 
     // ---- Refusals --------------------------------------------------------------------------
@@ -332,50 +334,51 @@ public class MigrationActionTests
     private async Task<string?> RefusalFor(KnownFolder root, string relative)
     {
         var result = await Run(Body(m => m.DeleteFilesAsync(m.Folder(root, relative), ["x.exe"], default)));
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
         return result.Reason;
     }
 
     [Test]
     public async Task Actions_RefuseTheInstallFolder()
     {
-        Assert.That(await RefusalFor(KnownFolder.InstallFolder, "sub"), Does.Contain("for conditions only"));
+        await Assert.That(await RefusalFor(KnownFolder.InstallFolder, "sub")).Contains("for conditions only");
     }
 
     [Test]
     public async Task Actions_RefuseAFolderInsideTheInstallFolder()
     {
-        Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Programs/ExampleApp/sub"), Does.Contain("folder being installed, or inside it"));
+        await Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Programs/ExampleApp/sub")).Contains("folder being installed, or inside it");
     }
 
     [Test]
     public async Task Actions_RefuseTheInstallFolderThroughAnotherRoot()
     {
-        Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Programs/ExampleApp"), Does.Contain("folder being installed"));
+        await Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Programs/ExampleApp")).Contains("folder being installed");
     }
 
     [Test]
     public async Task Actions_RefuseAnAncestorOfTheInstallFolder()
     {
         _bed.InstallPath = _bed.PathOf(KnownFolder.LocalAppData, "Vendor/Apps/ExampleApp");
-        Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Vendor"), Does.Contain("contains the folder being installed"));
+        await Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Vendor")).Contains("contains the folder being installed");
     }
 
-    [TestCase(KnownFolder.LocalAppData, "Programs")]
-    [TestCase(KnownFolder.LocalAppData, "Microsoft")]
-    [TestCase(KnownFolder.LocalAppData, "Packages")]
-    [TestCase(KnownFolder.LocalAppData, "Temp")]
-    [TestCase(KnownFolder.RoamingAppData, "Microsoft")]
+    [Test]
+    [Arguments(KnownFolder.LocalAppData, "Programs")]
+    [Arguments(KnownFolder.LocalAppData, "Microsoft")]
+    [Arguments(KnownFolder.LocalAppData, "Packages")]
+    [Arguments(KnownFolder.LocalAppData, "Temp")]
+    [Arguments(KnownFolder.RoamingAppData, "Microsoft")]
     public async Task Actions_RefuseSharedSubfolders(KnownFolder root, string relative)
     {
-        Assert.That(await RefusalFor(root, relative), Does.Contain("protected folder"));
+        await Assert.That(await RefusalFor(root, relative)).Contains("protected folder");
     }
 
     [Test]
     public async Task Actions_RefuseAnAncestorOfAnotherKnownFolder()
     {
         // The fake Start menu lives under Roaming/Microsoft/Windows/Start Menu/Programs.
-        Assert.That(await RefusalFor(KnownFolder.RoamingAppData, "Microsoft/Windows"), Does.Contain("protected folder"));
+        await Assert.That(await RefusalFor(KnownFolder.RoamingAppData, "Microsoft/Windows")).Contains("protected folder");
     }
 
     [Test]
@@ -383,8 +386,8 @@ public class MigrationActionTests
     {
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/" + InstellaOwnedPaths.InstalledManifest, "{}");
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/x.exe");
-        Assert.That(await RefusalFor(KnownFolder.LocalAppData, "ExampleApp"), Does.Contain("holds an Instella installation"));
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/x.exe")), Is.True);
+        await Assert.That(await RefusalFor(KnownFolder.LocalAppData, "ExampleApp")).Contains("holds an Instella installation");
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/x.exe"))).IsTrue();
     }
 
     [Test]
@@ -396,12 +399,12 @@ public class MigrationActionTests
         _bed.Processes.Start(appExe);
 
         var delete = await Run(Body(m => m.DeleteFilesAsync(m.Folder(KnownFolder.LocalAppData, "Vendor"), ["App/App.exe"], default)));
-        Assert.That(delete.Reason, Does.Contain("contains the Instella installation"));
-        Assert.That(_bed.FileSystem.Exists(appExe), Is.True);
+        await Assert.That(delete.Reason).Contains("contains the Instella installation");
+        await Assert.That(_bed.FileSystem.Exists(appExe)).IsTrue();
 
         var stop = await Run(Body(m => m.StopProcessesInAsync(m.Folder(KnownFolder.LocalAppData, "Vendor"), default)));
-        Assert.That(stop.Reason, Does.Contain("contains the Instella installation"));
-        Assert.That(_bed.Processes.IsRunning(appExe), Is.True, "its programs are not closed either");
+        await Assert.That(stop.Reason).Contains("contains the Instella installation");
+        await Assert.That(_bed.Processes.IsRunning(appExe)).IsTrue().Because("its programs are not closed either");
     }
 
     [Test]
@@ -409,8 +412,8 @@ public class MigrationActionTests
     {
         _bed.AddFile(KnownFolder.LocalAppData, "Vendor/App/" + InstellaOwnedPaths.InstalledManifest, "{}");
         _bed.AddFile(KnownFolder.LocalAppData, "Vendor/App/cache/x.exe");
-        Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Vendor/App/cache"), Does.Contain("inside the Instella installation"));
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "Vendor/App/cache/x.exe")), Is.True);
+        await Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Vendor/App/cache")).Contains("inside the Instella installation");
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "Vendor/App/cache/x.exe"))).IsTrue();
     }
 
     [Test]
@@ -419,8 +422,8 @@ public class MigrationActionTests
         _bed.AddFile(KnownFolder.LocalAppData, "Vendor/x.exe");
         _bed.AddFile(KnownFolder.LocalAppData, "Vendor/private/y.dat");
         _bed.FileSystem.DenyReads(_bed.PathOf(KnownFolder.LocalAppData, "Vendor/private"));
-        Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Vendor"), Does.Contain("cannot be checked for Instella installations"));
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "Vendor/x.exe")), Is.True);
+        await Assert.That(await RefusalFor(KnownFolder.LocalAppData, "Vendor")).Contains("cannot be checked for Instella installations");
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "Vendor/x.exe"))).IsTrue();
     }
 
     [Test]
@@ -428,7 +431,7 @@ public class MigrationActionTests
     {
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/x.exe");
         _bed.Scope = InstallationScope.SystemWide;
-        Assert.That(await RefusalFor(KnownFolder.LocalAppData, "ExampleApp"), Does.Contain("per-user folder"));
+        await Assert.That(await RefusalFor(KnownFolder.LocalAppData, "ExampleApp")).Contains("per-user folder");
     }
 
     [Test]
@@ -445,7 +448,7 @@ public class MigrationActionTests
                  })
         {
             var result = await Run(Body(action));
-            Assert.That(result.Reason, Does.Contain("refused").And.Contain("for conditions only"));
+            await Assert.That(result.Reason).Contains("refused").And.Contains("for conditions only");
         }
     }
 
@@ -465,27 +468,27 @@ public class MigrationActionTests
         {
             var folder = m.Folder(KnownFolder.LocalAppData, "ExampleApp");
             await m.StopProcessesInAsync(folder, default);
-            Assert.That(await m.RepointRunValueAsync("ExampleApp", folder, default), Is.True);
-            Assert.That(await m.AdoptRunValueAsync("ExampleApp", default), Is.True);
-            Assert.That(await m.DeleteFilesAsync(folder, ["ExampleApp.exe", "ExampleApp.pdb"], default), Is.EqualTo(2));
-            Assert.That(await m.DeleteFolderIfEmptyAsync(folder, default), Is.True, "would be empty after the deletes");
-            Assert.That(await m.RunProgramAsync(_bed.PathOf(KnownFolder.ProgramFiles, "OldVendor/uninstall.exe"), [], [0], default), Is.Zero);
-            Assert.That(await m.DeleteRunValueAsync("ExampleApp", folder, default), Is.True);
+            await Assert.That(await m.RepointRunValueAsync("ExampleApp", folder, default)).IsTrue();
+            await Assert.That(await m.AdoptRunValueAsync("ExampleApp", default)).IsTrue();
+            await Assert.That(await m.DeleteFilesAsync(folder, ["ExampleApp.exe", "ExampleApp.pdb"], default)).IsEqualTo(2);
+            await Assert.That(await m.DeleteFolderIfEmptyAsync(folder, default)).IsTrue().Because("would be empty after the deletes");
+            await Assert.That(await m.RunProgramAsync(_bed.PathOf(KnownFolder.ProgramFiles, "OldVendor/uninstall.exe"), [], [0], default)).IsEqualTo(0);
+            await Assert.That(await m.DeleteRunValueAsync("ExampleApp", folder, default)).IsTrue();
         }));
 
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed), result.Reason);
-        Assert.That(result.Run.Actions.Select(a => a.Kind), Is.EqualTo(new[]
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed).Because(result.Reason ?? string.Empty);
+        await Assert.That(result.Run.Actions.Select(a => a.Kind)).IsEquivalentTo(new[]
         {
             "stop-process", "run-value-repoint", "run-value-adopt", "delete-file", "delete-file", "delete-folder", "run-program", "run-value-delete",
-        }));
-        Assert.That(result.Run.Actions.All(a => a.Preview), Is.True);
-        Assert.That(_bed.FileSystem.Snapshot().Keys, Is.EquivalentTo(before));
-        Assert.That(_bed.Processes.IsRunning(OldExe), Is.True);
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{OldExe}\""));
-        Assert.That(_bed.Programs.Runs, Is.Empty);
-        Assert.That(_context.Migrations.Adopted, Is.Empty);
-        Assert.That(_context.Migrations.Completed, Is.Empty, "a preview never records completion");
-        Assert.That(_bed.Log.Lines, Has.Some.Contains("preview: would delete-file"));
+        }, CollectionOrdering.Matching);
+        await Assert.That(result.Run.Actions.All(a => a.Preview)).IsTrue();
+        await Assert.That(_bed.FileSystem.Snapshot().Keys).IsEquivalentTo(before);
+        await Assert.That(_bed.Processes.IsRunning(OldExe)).IsTrue();
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{OldExe}\"");
+        await Assert.That(_bed.Programs.Runs).IsEmpty();
+        await Assert.That(_context.Migrations.Adopted).IsEmpty();
+        await Assert.That(_context.Migrations.Completed).IsEmpty().Because("a preview never records completion");
+        await Assert.That(_bed.Log.Lines).Contains(x => x.Contains("preview: would delete-file", StringComparison.Ordinal));
     }
 
     // ---- BeforeCommit undo -----------------------------------------------------------------
@@ -509,16 +512,16 @@ public class MigrationActionTests
 
         var result = await Run(m);
 
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(result.Reason, Is.EqualTo("custom code failed"));
-        Assert.That(m.Rollbacks, Is.EqualTo(1));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.True);
-        Assert.That(_bed.FileSystem.Exists(OldPdb), Is.True);
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{OldExe}\" --tray"));
-        Assert.That(_bed.RunValue("Helper"), Is.Not.Null);
-        Assert.That(_context.Migrations.Adopted, Is.Empty);
-        Assert.That(_context.Migrations.Completed, Is.Empty);
-        Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo", "test")), Is.False, "the undo copies are gone");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(result.Reason).IsEqualTo("custom code failed");
+        await Assert.That(m.Rollbacks).IsEqualTo(1);
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsTrue();
+        await Assert.That(_bed.FileSystem.Exists(OldPdb)).IsTrue();
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{OldExe}\" --tray");
+        await Assert.That(_bed.RunValue("Helper")).IsNotNull();
+        await Assert.That(_context.Migrations.Adopted).IsEmpty();
+        await Assert.That(_context.Migrations.Completed).IsEmpty();
+        await Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo", "test"))).IsFalse().Because("the undo copies are gone");
     }
 
     [Test]
@@ -527,13 +530,13 @@ public class MigrationActionTests
         SeedOldCopy();
         var m = Body(t => t.DeleteFilesAsync(t.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe"], default), MigrationTiming.BeforeCommit);
         var result = await Run(m);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed));
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.False);
-        Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo")), Is.True);
-        Assert.That(_context.CompletionActions, Has.Count.EqualTo(1));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed);
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsFalse();
+        await Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo"))).IsTrue();
+        await Assert.That(_context.CompletionActions).Count().IsEqualTo(1);
 
         await _context.CompletionActions.Single()();
-        Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo")), Is.False);
+        await Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo"))).IsFalse();
     }
 
     [Test]
@@ -542,13 +545,13 @@ public class MigrationActionTests
         SeedOldCopy();
         var m = Body(t => t.DeleteFilesAsync(t.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe"], default), MigrationTiming.BeforeCommit);
         var step = new MigrationStep(m);
-        _context = _bed.Context();
-        var executed = await new StepExecutor([step, new FailingStep()]).ExecuteAsync(_context, null, CancellationToken.None);
-        Assert.That(executed.Success, Is.False);
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.True, "restored");
-        Assert.That(m.Rollbacks, Is.EqualTo(1));
-        Assert.That(_context.Migrations.Records.Single().Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(_context.Migrations.Completed, Is.Empty);
+        var context = _bed.Context();
+        var executed = await new StepExecutor([step, new FailingStep()]).ExecuteAsync(context, null, CancellationToken.None);
+        await Assert.That(executed.Success).IsFalse();
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsTrue().Because("restored");
+        await Assert.That(m.Rollbacks).IsEqualTo(1);
+        await Assert.That(context.Migrations.Records.Single().Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(context.Migrations.Completed).IsEmpty();
     }
 
     [Test]
@@ -561,9 +564,9 @@ public class MigrationActionTests
             throw new InvalidOperationException("boom");
         });
         var result = await Run(m);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Failed));
-        Assert.That(m.Rollbacks, Is.Zero, "RollbackAsync is for BeforeCommit only");
-        Assert.That(_bed.FileSystem.Exists(OldExe), Is.False, "best effort: what was done stays done");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Failed);
+        await Assert.That(m.Rollbacks).IsEqualTo(0).Because("RollbackAsync is for BeforeCommit only");
+        await Assert.That(_bed.FileSystem.Exists(OldExe)).IsFalse().Because("best effort: what was done stays done");
     }
 
     // ---- Execution -------------------------------------------------------------------------
@@ -572,18 +575,18 @@ public class MigrationActionTests
     public async Task Execution_RecordsCompletion_OnlyForRunOnceSuccesses()
     {
         var once = await Run(new TestMigration("once"));
-        Assert.That(_context.Migrations.Completed, Is.EqualTo(new[] { "once" }));
-        Assert.That(once.Outcome, Is.EqualTo(MigrationRunOutcome.Completed));
+        await Assert.That(_context.Migrations.Completed).IsEquivalentTo(new[] { "once" }, CollectionOrdering.Matching);
+        await Assert.That(once.Outcome).IsEqualTo(MigrationRunOutcome.Completed);
 
         await Run(new TestMigration("every-time") { RunOnceValue = false });
-        Assert.That(_context.Migrations.Completed, Is.Empty);
+        await Assert.That(_context.Migrations.Completed).IsEmpty();
 
         await Run(new TestMigration("skipped") { WhenFactory = t => t.IsUpgrade() });
-        Assert.That(_context.Migrations.Completed, Is.Empty);
-        Assert.That(_context.Migrations.Records.Single().Outcome, Is.EqualTo(MigrationRunOutcome.Skipped));
+        await Assert.That(_context.Migrations.Completed).IsEmpty();
+        await Assert.That(_context.Migrations.Records.Single().Outcome).IsEqualTo(MigrationRunOutcome.Skipped);
 
         await Run(new TestMigration("failed") { Body = (_, _) => throw new IOException("nope") });
-        Assert.That(_context.Migrations.Completed, Is.Empty);
+        await Assert.That(_context.Migrations.Completed).IsEmpty();
     }
 
     [Test]
@@ -594,12 +597,12 @@ public class MigrationActionTests
         _bed.PreviouslyCompleted = ["done"];
         var m = new TestMigration("done");
         var result = await Run(m);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.AlreadyCompleted));
-        Assert.That(m.Executions, Is.Zero);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.AlreadyCompleted);
+        await Assert.That(m.Executions).IsEqualTo(0);
 
         var notOnce = new TestMigration("done") { RunOnceValue = false };
         await Run(notOnce);
-        Assert.That(notOnce.Executions, Is.EqualTo(1), "RunOnce = false ignores the record");
+        await Assert.That(notOnce.Executions).IsEqualTo(1).Because("RunOnce = false ignores the record");
     }
 
     [Test]
@@ -612,16 +615,16 @@ public class MigrationActionTests
             Body = (t, _) => t.DeleteFilesAsync(t.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe"], default),
         });
         var lines = _bed.Log.Lines.Where(l => l.Contains("migration[")).ToList();
-        Assert.That(lines, Has.All.Contains("migration[replace-old-copy]: "));
-        Assert.That(lines, Has.Some.Contains("start (Removing the old copy)"));
-        Assert.That(lines, Has.Some.Contains("completed: delete-file"));
+        await Assert.That(lines).All(x => x.Contains("migration[replace-old-copy]: ", StringComparison.Ordinal));
+        await Assert.That(lines).Contains(x => x.Contains("start (Removing the old copy)", StringComparison.Ordinal));
+        await Assert.That(lines).Contains(x => x.Contains("completed: delete-file", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task Execution_LogsTheSkipReason()
     {
         await Run(new TestMigration { WhenFactory = t => t.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe") });
-        Assert.That(_bed.Log.Lines, Has.Some.EqualTo("INFO migration[test-migration]: skipped: FileExists(LocalAppData/ExampleApp/ExampleApp.exe) is false"));
+        await Assert.That(_bed.Log.Lines).Contains("INFO migration[test-migration]: skipped: FileExists(LocalAppData/ExampleApp/ExampleApp.exe) is false");
     }
 
     [Test]
@@ -630,9 +633,9 @@ public class MigrationActionTests
         MigrationContext? seen = null;
         var m = new TestMigration { Body = (t, _) => { seen = t.Ctx; return Task.CompletedTask; } };
         await Run(m);
-        Assert.That(seen!.Mode, Is.EqualTo(InstallerMode.FirstInstall));
-        Assert.That(seen.GetFolderPath(KnownFolder.LocalAppData), Is.EqualTo(_bed.Folders[KnownFolder.LocalAppData]));
-        Assert.Throws<InvalidOperationException>(() => _ = m.Ctx);
+        await Assert.That(seen!.Mode).IsEqualTo(InstallerMode.FirstInstall);
+        await Assert.That(seen.GetFolderPath(KnownFolder.LocalAppData)).IsEqualTo(_bed.Folders[KnownFolder.LocalAppData]);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = m.Ctx);
     }
 
     private sealed class FailingStep : IInstallStepExecution

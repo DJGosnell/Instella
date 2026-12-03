@@ -24,6 +24,9 @@
 # nuget.org trusted publishing names this file (release.yml) and the environment `release`: keep both.
 # verify.ps1 runs as ./scripts/verify.ps1 under `shell: pwsh`: `pwsh scripts/verify.ps1 -Stage A,B`
 # would run it as -File and pass "A,B" as one string. -NoSkip turns a SKIP into a failure.
+# Tests run on Microsoft.Testing.Platform (TUnit; global.json): dotnet test takes --project, and
+# MSBUILDDISABLENODEREUSE=1 replaces -nodeReuse:false, which it rejects. Each verify job uploads
+# TestResults/ (TUnit's HTML report per test assembly) as test-results-<job>, also when it fails.
 # Actions are pinned to commit SHAs: a tag can be moved, a SHA cannot.
 name: release
 
@@ -98,6 +101,13 @@ jobs:
           $stages = 'Build', 'Test', 'Audit', 'Pack'
           if ($env:FULL -eq 'true') { $stages += 'Signing', 'Aot', 'E2E' }
           ./scripts/verify.ps1 -Stage $stages -NoSkip
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-packages
+          path: TestResults/
+          if-no-files-found: ignore
       - name: Pack
         if: needs.plan.outputs.release == 'true' && needs.plan.outputs.packages == 'true'
         shell: pwsh
@@ -123,7 +133,16 @@ jobs:
         with:
           global-json-file: global.json
       - name: Test
-        run: dotnet test tests/Instella.CLI.Tests -c Release -nodeReuse:false
+        env:
+          MSBUILDDISABLENODEREUSE: "1"
+        run: dotnet test --project tests/Instella.CLI.Tests -c Release --results-directory TestResults --output Detailed --show-test-results failed,skipped --show-stdout Failed --show-stderr Failed --show-slowest-tests 20
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-cli
+          path: TestResults/
+          if-no-files-found: ignore
       - name: Pack
         shell: pwsh
         run: ./scripts/Invoke-ComponentPack.ps1 -Component cli -OutputDir artifacts/cli
@@ -148,10 +167,19 @@ jobs:
         with:
           global-json-file: global.json
       - name: Test
-        run: dotnet test tests/Instella.Server.Tests -c Release -nodeReuse:false
+        env:
+          MSBUILDDISABLENODEREUSE: "1"
+        run: dotnet test --project tests/Instella.Server.Tests -c Release --results-directory TestResults --output Detailed --show-test-results failed,skipped --show-stdout Failed --show-stderr Failed --show-slowest-tests 20
       - name: Migrations and Docker image
         shell: pwsh
         run: ./scripts/verify.ps1 -Stage Migrations,Docker -NoSkip
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-server
+          path: TestResults/
+          if-no-files-found: ignore
 
   # Real server against the real client libraries.
   contract:
@@ -166,7 +194,16 @@ jobs:
         with:
           global-json-file: global.json
       - name: Test
-        run: dotnet test tests/Instella.Contract.Tests -c Release -nodeReuse:false
+        env:
+          MSBUILDDISABLENODEREUSE: "1"
+        run: dotnet test --project tests/Instella.Contract.Tests -c Release --results-directory TestResults --output Detailed --show-test-results failed,skipped --show-stdout Failed --show-stderr Failed --show-slowest-tests 20
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-contract
+          path: TestResults/
+          if-no-files-found: ignore
 
   # Publish each pending component after one approval; a re-run skips what already went out.
   release:

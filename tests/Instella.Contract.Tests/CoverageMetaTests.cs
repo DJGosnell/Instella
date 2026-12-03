@@ -1,13 +1,11 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using NUnit.Framework;
 
 namespace Instella.Contract.Tests;
 
 /// <summary>
 /// No percentage gate, but each high-risk seam listed here must be referenced by some test. Reads the type references out of every built test assembly.
 /// </summary>
-[TestFixture]
 public sealed class CoverageMetaTests
 {
     private static readonly string[] TestAssemblies =
@@ -17,9 +15,9 @@ public sealed class CoverageMetaTests
     ];
 
     [Test]
-    public void EveryCriticalSeam_IsReferencedByATest()
+    public async Task EveryCriticalSeam_IsReferencedByATest()
     {
-        var referenced = ReferencedTypes();
+        var referenced = await ReferencedTypesAsync();
 
         var required = new List<string>
         {
@@ -43,11 +41,11 @@ public sealed class CoverageMetaTests
                 : !referenced.Contains(r))
             .ToList();
 
-        Assert.That(missing, Is.Empty, "types or namespaces no test references");
+        await Assert.That(missing).IsEmpty().Because("types or namespaces no test references");
     }
 
     /// <summary>Full names of every type the test assemblies reference or define.</summary>
-    private static HashSet<string> ReferencedTypes()
+    private static async Task<HashSet<string>> ReferencedTypesAsync()
     {
         var here = Path.GetDirectoryName(typeof(CoverageMetaTests).Assembly.Location)!;
         var tfm = new DirectoryInfo(here).Name;
@@ -55,14 +53,14 @@ public sealed class CoverageMetaTests
         var repo = new DirectoryInfo(here);
         while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "Instella.sln")))
             repo = repo.Parent;
-        Assert.That(repo, Is.Not.Null, "repository root not found");
+        await Assert.That(repo).IsNotNull().Because("repository root not found");
 
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in TestAssemblies)
         {
             var path = Path.Combine(repo!.FullName, "tests", name, "bin", configuration, tfm, name + ".dll");
             if (!File.Exists(path))
-                Assert.Ignore($"{name} is not built ({path}); build the solution to run this check");
+                Skip.Test($"{name} is not built ({path}); build the solution to run this check");
 
             using var stream = File.OpenRead(path);
             using var pe = new PEReader(stream);

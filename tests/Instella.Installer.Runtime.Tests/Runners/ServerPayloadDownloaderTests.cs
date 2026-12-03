@@ -13,12 +13,10 @@ using Instella.Core.Wire;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
 /// <summary>The lite installer's payload download is bounded by the verified release.</summary>
-[TestFixture]
 public class ServerPayloadDownloaderTests
 {
     [Test]
@@ -46,11 +44,11 @@ public class ServerPayloadDownloaderTests
             ? JsonSerializer.SerializeToUtf8Bytes(signed, WireJsonContext.Default.SignedRelease)
             : new byte[1024 * 1024]);   // far more than 1000 bytes + ZIP overhead
 
-        var ex = Assert.ThrowsAsync<UpdateTrustException>(() => ServerPayloadDownloader.DownloadAsync(
+        var ex = await Assert.ThrowsExactlyAsync<UpdateTrustException>(() => ServerPayloadDownloader.DownloadAsync(
             config, destination, new RecordingLogger(new RecordingSink()), new HttpClient(handler), CancellationToken.None));
 
-        Assert.That(ex!.Message, Does.Contain("larger than"));
-        Assert.That(File.Exists(destination), Is.False, "the partial download is deleted");
+        await Assert.That(ex!.Message).Contains("larger than");
+        await Assert.That(File.Exists(destination)).IsFalse().Because("the partial download is deleted");
         await Task.CompletedTask;
     }
 

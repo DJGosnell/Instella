@@ -19,7 +19,7 @@ using Instella.Installer.Runtime.Tests.Migrations;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Runtime.UI.Windows;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.ExternalFiles;
 
@@ -29,8 +29,7 @@ namespace Instella.Installer.Runtime.Tests.ExternalFiles;
 /// after the app's files with the install-time guard, and the warning for a file that stays behind.
 /// No real window opens: the page runs on a fake host.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel(["Console", "Statics"])]
 public class ExternalFilesUninstallTests
 {
     private const string ModelUrl = "https://downloads.example.test/llm.gguf";
@@ -47,7 +46,7 @@ public class ExternalFilesUninstallTests
     private FakePlatformServices _platform = null!;
     private readonly List<InstellaTestHarness> _harnesses = [];
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -55,7 +54,7 @@ public class ExternalFilesUninstallTests
             : OperatingSystem.IsMacOS() ? Instella.Core.Platform.TargetPlatform.MacOS : Instella.Core.Platform.TargetPlatform.Linux);
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown()
     {
         foreach (var h in _harnesses) await h.DisposeAsync();
@@ -112,8 +111,8 @@ public class ExternalFilesUninstallTests
     private async Task<InstellaTestHarness> InstalledAsync(bool withExternalFiles = true, bool withShared = true)
     {
         var h = Harness(withExternalFiles ? Declaration(withShared) : null);
-        Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", InstallPath]), Is.Zero, Log(h));
-        if (withExternalFiles) Assert.That(_fs.Exists(ModelFile), Is.True, "the install placed the model");
+        await Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", InstallPath])).IsZero().Because(Log(h));
+        if (withExternalFiles) await Assert.That(_fs.Exists(ModelFile)).IsTrue().Because("the install placed the model");
         return h;
     }
 
@@ -133,7 +132,7 @@ public class ExternalFilesUninstallTests
     /// <summary>An interactive uninstall on a fake window host, with the harness's known folders.</summary>
     private Task<int> RunInteractiveAsync(PageHost host, Messages messages, IFileSystem? fs = null, params string[] flags) =>
         RunAsync(["--uninstall", "--path", InstallPath, .. flags], host, messages, fs, Installer(),
-            (_, _, _, _, _, _) => throw new AssertionException("no manager window"));
+            (_, _, _, _, _, _) => throw new InvalidOperationException("no manager window"));
 
     private Task<int> RunAsync(string[] args, PageHost host, Messages messages, IFileSystem? fs, InstellaInstallerImpl installer,
         ManagerUiLauncher managerUi)
@@ -149,7 +148,7 @@ public class ExternalFilesUninstallTests
             Messages: messages,
             HostFactory: host.Create,
             ProcessFinder: new FakeProcesses(),
-            ScopePrompt: (_, _) => throw new AssertionException("no scope page on uninstall"),
+            ScopePrompt: (_, _) => throw new InvalidOperationException("no scope page on uninstall"),
             StubDirectory: () => InstallPath,
             ManagerUi: managerUi,
             KnownFolders: folders,
@@ -175,18 +174,18 @@ public class ExternalFilesUninstallTests
         _fs.AddFile(ExternalFilePaths.PartialOf(ModelFile), Encoding.UTF8.GetBytes("leftover"));
         _fs.AddFile(ExternalFilePaths.OldOf(ModelFile), Encoding.UTF8.GetBytes("previous"));
 
-        Assert.That(await UninstallSilent(h), Is.Zero, Log(h));
+        await Assert.That(await UninstallSilent(h)).IsZero().Because(Log(h));
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(Installed, Is.False, "the app is gone");
-            Assert.That(_fs.Exists(ModelFile), Is.False, "unshared: removed");
-            Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(ModelFile)), Is.False);
-            Assert.That(_fs.Exists(ExternalFilePaths.OldOf(ModelFile)), Is.False);
-            Assert.That(_fs.DirectoryExists(modelFolder), Is.False, "its empty folder went");
-            Assert.That(_fs.Exists(SharedFile), Is.True, "shared: kept");
-            Assert.That(_fs.DirectoryExists(Known(KnownFolder.LocalAppData)), Is.True, "the known folder stays");
-        });
+            await Assert.That(Installed).IsFalse().Because("the app is gone");
+            await Assert.That(_fs.Exists(ModelFile)).IsFalse().Because("unshared: removed");
+            await Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(ModelFile))).IsFalse();
+            await Assert.That(_fs.Exists(ExternalFilePaths.OldOf(ModelFile))).IsFalse();
+            await Assert.That(_fs.DirectoryExists(modelFolder)).IsFalse().Because("its empty folder went");
+            await Assert.That(_fs.Exists(SharedFile)).IsTrue().Because("shared: kept");
+            await Assert.That(_fs.DirectoryExists(Known(KnownFolder.LocalAppData))).IsTrue().Because("the known folder stays");
+        }
     }
 
     [Test]
@@ -194,11 +193,11 @@ public class ExternalFilesUninstallTests
     {
         var h = await InstalledAsync(withShared: false);
 
-        Assert.That(await UninstallSilent(h), Is.Zero, Log(h));
+        await Assert.That(await UninstallSilent(h)).IsZero().Because(Log(h));
 
         var known = Known(KnownFolder.LocalAppData);
-        Assert.That(_fs.DirectoryExists(Path.Combine(known, "ExampleCorp")), Is.False);
-        Assert.That(_fs.DirectoryExists(known), Is.True);
+        await Assert.That(_fs.DirectoryExists(Path.Combine(known, "ExampleCorp"))).IsFalse();
+        await Assert.That(_fs.DirectoryExists(known)).IsTrue();
     }
 
     [Test]
@@ -206,11 +205,11 @@ public class ExternalFilesUninstallTests
     {
         var h = await InstalledAsync();
 
-        Assert.That(await UninstallSilent(h, "--keep-external-files"), Is.Zero, Log(h));
+        await Assert.That(await UninstallSilent(h, "--keep-external-files")).IsZero().Because(Log(h));
 
-        Assert.That(Installed, Is.False);
-        Assert.That(_fs.Exists(ModelFile), Is.True);
-        Assert.That(_fs.Exists(SharedFile), Is.True);
+        await Assert.That(Installed).IsFalse();
+        await Assert.That(_fs.Exists(ModelFile)).IsTrue();
+        await Assert.That(_fs.Exists(SharedFile)).IsTrue();
     }
 
     [Test]
@@ -218,10 +217,10 @@ public class ExternalFilesUninstallTests
     {
         var h = await InstalledAsync();
 
-        Assert.That(await UninstallSilent(h, "--remove-external-files"), Is.Zero, Log(h));
+        await Assert.That(await UninstallSilent(h, "--remove-external-files")).IsZero().Because(Log(h));
 
-        Assert.That(_fs.Exists(ModelFile), Is.False);
-        Assert.That(_fs.Exists(SharedFile), Is.False);
+        await Assert.That(_fs.Exists(ModelFile)).IsFalse();
+        await Assert.That(_fs.Exists(SharedFile)).IsFalse();
     }
 
     [Test]
@@ -232,31 +231,33 @@ public class ExternalFilesUninstallTests
 
         var exit = await UninstallSilent(h, "--keep-external-files", "--remove-external-files");
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
-        Assert.That(_fs.Snapshot().Keys, Is.EquivalentTo(before));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(_fs.Snapshot().Keys).IsEquivalentTo(before);
     }
 
-    [TestCase("--keep-external-files", "--install", "--silent")]
-    [TestCase("--remove-external-files", "--install", "--silent")]
-    [TestCase("--keep-external-files", "--recover")]
-    [TestCase("--remove-external-files", "--manage")]
+    [Test]
+    [Arguments("--keep-external-files", "--install", "--silent")]
+    [Arguments("--remove-external-files", "--install", "--silent")]
+    [Arguments("--keep-external-files", "--recover")]
+    [Arguments("--remove-external-files", "--manage")]
     public async Task AFlag_WithAnyOtherMode_Exits40(string flag, params string[] mode)
     {
         var h = Harness(Declaration());
 
-        Assert.That(await h.RunFullWithArgsAsync([.. mode, flag, "--path", InstallPath]), Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(await h.RunFullWithArgsAsync([.. mode, flag, "--path", InstallPath])).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
-    [TestCase("--keep-external-files")]
-    [TestCase("--remove-external-files")]
+    [Test]
+    [Arguments("--keep-external-files")]
+    [Arguments("--remove-external-files")]
     public async Task WithoutExternalFiles_AFlagIsIgnored_WithALogLine(string flag)
     {
         var h = await InstalledAsync(withExternalFiles: false);
 
-        Assert.That(await UninstallSilent(h, flag), Is.Zero, Log(h));
+        await Assert.That(await UninstallSilent(h, flag)).IsZero().Because(Log(h));
 
-        Assert.That(Installed, Is.False);
-        Assert.That(Log(h), Does.Contain($"{flag} ignored"));
+        await Assert.That(Installed).IsFalse();
+        await Assert.That(Log(h)).Contains($"{flag} ignored");
     }
 
     [Test]
@@ -265,11 +266,11 @@ public class ExternalFilesUninstallTests
         var h = await InstalledAsync(withShared: false);
         await _fs.DeleteFileAsync(ModelFile, CancellationToken.None);
 
-        Assert.That(await UninstallSilent(h), Is.Zero, Log(h));
+        await Assert.That(await UninstallSilent(h)).IsZero().Because(Log(h));
 
         var entry = h.LogSink.Entries.Single(e => e.Message.Contains("is not there", StringComparison.Ordinal));
-        Assert.That(entry.Level, Is.EqualTo(InstellaLogLevel.Info));
-        Assert.That(h.LogSink.Entries.Where(e => e.Level >= InstellaLogLevel.Warn && e.Message.Contains("external", StringComparison.Ordinal)), Is.Empty);
+        await Assert.That(entry.Level).IsEqualTo(InstellaLogLevel.Info);
+        await Assert.That(h.LogSink.Entries.Where(e => e.Level >= InstellaLogLevel.Warn && e.Message.Contains("external", StringComparison.Ordinal))).IsEmpty();
     }
 
     [Test]
@@ -281,11 +282,11 @@ public class ExternalFilesUninstallTests
         var record = manifest.ExternalFiles![0];
         await writer.WriteAsync(InstallPath, manifest with { ExternalFiles = [record with { Folder = "Windows" }] }, CancellationToken.None);
 
-        Assert.That(await UninstallSilent(h), Is.Zero, Log(h));
+        await Assert.That(await UninstallSilent(h)).IsZero().Because(Log(h));
 
-        Assert.That(Installed, Is.False);
-        Assert.That(_fs.Exists(ModelFile), Is.True, "a refused record deletes nothing");
-        Assert.That(h.LogSink.Entries.Any(e => e.Level == InstellaLogLevel.Warn && e.Message.Contains("was not removed", StringComparison.Ordinal)), Is.True);
+        await Assert.That(Installed).IsFalse();
+        await Assert.That(_fs.Exists(ModelFile)).IsTrue().Because("a refused record deletes nothing");
+        await Assert.That(h.LogSink.Entries.Any(e => e.Level == InstellaLogLevel.Warn && e.Message.Contains("was not removed", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]
@@ -298,15 +299,15 @@ public class ExternalFilesUninstallTests
 
         var exit = await RunInteractiveAsync(host, messages, locked);
 
-        Assert.That(exit, Is.Zero, InteractiveLog);
-        Assert.Multiple(() =>
+        await Assert.That(exit).IsZero().Because(InteractiveLog);
+        using (Assert.Multiple())
         {
-            Assert.That(Installed, Is.False, "the app is gone");
-            Assert.That(_fs.Exists(ModelFile), Is.True, "the locked file stays");
-            Assert.That(_sink.Entries.Any(e => e.Level == InstellaLogLevel.Warn && e.Message.Contains(ModelFile, StringComparison.Ordinal)), Is.True);
-            Assert.That(messages.Infos.Single(), Does.Contain(ModelFile).And.Contain("in use"), "the end-of-uninstall notice names it");
-            Assert.That(_fs.Exists(Path.Combine(InstallPath, UninstallTombstone.RelativePath)), Is.False, "nothing for cleanup");
-        });
+            await Assert.That(Installed).IsFalse().Because("the app is gone");
+            await Assert.That(_fs.Exists(ModelFile)).IsTrue().Because("the locked file stays");
+            await Assert.That(_sink.Entries.Any(e => e.Level == InstellaLogLevel.Warn && e.Message.Contains(ModelFile, StringComparison.Ordinal))).IsTrue();
+            await Assert.That(messages.Infos.Single()).Contains(ModelFile).And.Contains("in use").Because("the end-of-uninstall notice names it");
+            await Assert.That(_fs.Exists(Path.Combine(InstallPath, UninstallTombstone.RelativePath))).IsFalse().Because("nothing for cleanup");
+        }
     }
 
     [Test]
@@ -316,11 +317,11 @@ public class ExternalFilesUninstallTests
         var locked = new LockedFileSystem(_fs, ModelFile);
         var messages = new Messages(confirm: true);
 
-        var exit = await RunInteractiveAsync(new PageHost(_ => throw new AssertionException("silent shows no page")), messages, locked, "--silent");
+        var exit = await RunInteractiveAsync(new PageHost(_ => throw new InvalidOperationException("silent shows no page")), messages, locked, "--silent");
 
-        Assert.That(exit, Is.Zero, InteractiveLog);
-        Assert.That(_fs.Exists(ModelFile), Is.True);
-        Assert.That(messages.Infos, Is.Empty);
+        await Assert.That(exit).IsZero().Because(InteractiveLog);
+        await Assert.That(_fs.Exists(ModelFile)).IsTrue();
+        await Assert.That(messages.Infos).IsEmpty();
     }
 
     // ---- interactive: the uninstall page --------------------------------------------------
@@ -331,26 +332,26 @@ public class ExternalFilesUninstallTests
         await InstalledAsync();
         var host = new PageHost(_ => InteractiveHostOutcome.Completed);
 
-        Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false)), Is.Zero, InteractiveLog);
+        await Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false))).IsZero().Because(InteractiveLog);
 
         var page = host.Shown.Single();
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(page.ContinueLabel, Is.EqualTo("&Uninstall"));
-            Assert.That(page.Widgets.OfType<Heading>().Single().Text, Is.EqualTo("Uninstall ExampleApp"));
-            Assert.That(page.Widgets.OfType<Paragraph>().Single().Text, Does.Contain("Are you sure"));
-        });
+            await Assert.That(page.ContinueLabel).IsEqualTo("&Uninstall");
+            await Assert.That(page.Widgets.OfType<Heading>().Single().Text).IsEqualTo("Uninstall ExampleApp");
+            await Assert.That(page.Widgets.OfType<Paragraph>().Single().Text).Contains("Are you sure");
+        }
         var boxes = page.Widgets.OfType<CheckBox>().ToList();
-        Assert.That(boxes, Has.Count.EqualTo(2));
-        Assert.Multiple(() =>
+        await Assert.That(boxes).Count().IsEqualTo(2);
+        using (Assert.Multiple())
         {
-            Assert.That(boxes[0].Label, Does.Contain("Example LLM").And.Contain("KB").And.Contain(ModelFile));
-            Assert.That(boxes[0].Default, Is.True, "not shared: checked");
-            Assert.That(boxes[1].Label, Does.Contain("Shared runtime").And.Contain(SharedFile));
-            Assert.That(boxes[1].Default, Is.False, "shared: unchecked");
-            Assert.That(_fs.Exists(ModelFile), Is.False, "the checked file went");
-            Assert.That(_fs.Exists(SharedFile), Is.True, "the unchecked file stayed");
-        });
+            await Assert.That(boxes[0].Label).Contains("Example LLM").And.Contains("KB").And.Contains(ModelFile);
+            await Assert.That(boxes[0].Default).IsTrue().Because("not shared: checked");
+            await Assert.That(boxes[1].Label).Contains("Shared runtime").And.Contains(SharedFile);
+            await Assert.That(boxes[1].Default).IsFalse().Because("shared: unchecked");
+            await Assert.That(_fs.Exists(ModelFile)).IsFalse().Because("the checked file went");
+            await Assert.That(_fs.Exists(SharedFile)).IsTrue().Because("the unchecked file stayed");
+        }
     }
 
     [Test]
@@ -364,23 +365,24 @@ public class ExternalFilesUninstallTests
             return InteractiveHostOutcome.Completed;
         });
 
-        Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false)), Is.Zero, InteractiveLog);
+        await Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false))).IsZero().Because(InteractiveLog);
 
-        Assert.That(_fs.Exists(ModelFile), Is.True);
-        Assert.That(_fs.Exists(SharedFile), Is.False);
+        await Assert.That(_fs.Exists(ModelFile)).IsTrue();
+        await Assert.That(_fs.Exists(SharedFile)).IsFalse();
     }
 
-    [TestCase("--keep-external-files", false, false)]
-    [TestCase("--remove-external-files", true, true)]
+    [Test]
+    [Arguments("--keep-external-files", false, false)]
+    [Arguments("--remove-external-files", true, true)]
     public async Task Interactive_AFlagSetsTheDefaults(string flag, bool model, bool shared)
     {
         await InstalledAsync();
         var host = new PageHost(_ => InteractiveHostOutcome.Completed);
 
-        Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false), fs: null, flag), Is.Zero, InteractiveLog);
+        await Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false), fs: null, flag)).IsZero().Because(InteractiveLog);
 
-        Assert.That(host.Defaults[UninstallExternalFiles.ChoiceIdPrefix + "0"], Is.EqualTo(model));
-        Assert.That(host.Defaults[UninstallExternalFiles.ChoiceIdPrefix + "1"], Is.EqualTo(shared));
+        await Assert.That(host.Defaults[UninstallExternalFiles.ChoiceIdPrefix + "0"]).IsEqualTo(model);
+        await Assert.That(host.Defaults[UninstallExternalFiles.ChoiceIdPrefix + "1"]).IsEqualTo(shared);
     }
 
     [Test]
@@ -399,10 +401,10 @@ public class ExternalFilesUninstallTests
             return InteractiveHostOutcome.Cancelled;
         });
 
-        Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false)), Is.EqualTo((int)InstellaExitCode.UserCancelled));
+        await Assert.That(await RunInteractiveAsync(host, new Messages(confirm: false))).IsEqualTo((int)InstellaExitCode.UserCancelled);
 
-        Assert.That(onThePage, Is.EqualTo(Model), "the page lists the file that is in place after recovery");
-        Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(InstallPath)), Is.False);
+        await Assert.That(onThePage).IsEquivalentTo(Model, CollectionOrdering.Matching).Because("the page lists the file that is in place after recovery");
+        await Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(InstallPath))).IsFalse();
     }
 
     [Test]
@@ -414,44 +416,44 @@ public class ExternalFilesUninstallTests
 
         var exit = await RunInteractiveAsync(host, new Messages(confirm: true));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UserCancelled));
-        Assert.That(_fs.Snapshot().Keys, Is.EquivalentTo(before));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UserCancelled);
+        await Assert.That(_fs.Snapshot().Keys).IsEquivalentTo(before);
     }
 
     [Test]
     public async Task Interactive_WithoutExternalFiles_KeepsTheYesNoBox()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("the Yes/No box is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("the Yes/No box is Windows-only");
         await InstalledAsync(withExternalFiles: false);
-        var host = new PageHost(_ => throw new AssertionException("no page without external files"));
+        var host = new PageHost(_ => throw new InvalidOperationException("no page without external files"));
         var messages = new Messages(confirm: true);
 
-        Assert.That(await RunInteractiveAsync(host, messages), Is.Zero, InteractiveLog);
+        await Assert.That(await RunInteractiveAsync(host, messages)).IsZero().Because(InteractiveLog);
 
-        Assert.That(host.Shown, Is.Empty);
-        Assert.That(messages.Confirmed, Is.EqualTo(new[] { "Are you sure you want to uninstall ExampleApp?" }));
+        await Assert.That(host.Shown).IsEmpty();
+        await Assert.That(messages.Confirmed).IsEquivalentTo(new[] { "Are you sure you want to uninstall ExampleApp?" }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Interactive_AnEmptyList_KeepsTheYesNoBox()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("the Yes/No box is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("the Yes/No box is Windows-only");
         await InstalledAsync(withExternalFiles: false);
         var writer = new InstallManifestWriter(_fs);
         var manifest = (await writer.ReadAsync(InstallPath, CancellationToken.None))!;
         await writer.WriteAsync(InstallPath, manifest with { ExternalFiles = [] }, CancellationToken.None);
-        var host = new PageHost(_ => throw new AssertionException("no page for an empty list"));
+        var host = new PageHost(_ => throw new InvalidOperationException("no page for an empty list"));
         var messages = new Messages(confirm: true);
 
-        Assert.That(await RunInteractiveAsync(host, messages), Is.Zero, InteractiveLog);
+        await Assert.That(await RunInteractiveAsync(host, messages)).IsZero().Because(InteractiveLog);
 
-        Assert.That(messages.Confirmed, Has.Count.EqualTo(1));
+        await Assert.That(messages.Confirmed).Count().IsEqualTo(1);
     }
 
     [Test]
     public async Task Manage_Uninstall_ShowsTheSamePage_WithTheDataChoiceAndExternalFileRows()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("the manage window is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("the manage window is Windows-only");
         await InstalledAsync();
         var host = new PageHost(_ => InteractiveHostOutcome.Completed);
         var opened = 0;
@@ -459,24 +461,24 @@ public class ExternalFilesUninstallTests
         var exit = await RunAsync(["--manage", "--path", InstallPath], host, new Messages(confirm: false), fs: null,
             Installer(dataChoice: true), (_, _, _, _, _, _) => { opened++; return ManagerAction.Uninstall; });
 
-        Assert.That(exit, Is.Zero, InteractiveLog);
-        Assert.That(opened, Is.EqualTo(1));
+        await Assert.That(exit).IsZero().Because(InteractiveLog);
+        await Assert.That(opened).IsEqualTo(1);
         var boxes = host.Shown.Single().Widgets.OfType<CheckBox>().ToList();
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(boxes.Select(b => b.Id), Is.EqualTo(new[]
+            await Assert.That(boxes.Select(b => b.Id)).IsEquivalentTo(new string?[]
             {
                 UninstallPage.RemoveAppDataId, UninstallExternalFiles.ChoiceIdPrefix + "0", UninstallExternalFiles.ChoiceIdPrefix + "1",
-            }));
-            Assert.That(boxes[0].Label, Is.EqualTo(DataLabel));
-            Assert.That(boxes[0].Default, Is.False);
-            Assert.That(boxes[1].Label, Does.Contain(ModelFile), "resolved with the injected known folders");
-            Assert.That(boxes[1].Default, Is.True);
-            Assert.That(boxes[2].Default, Is.False);
-            Assert.That(Installed, Is.False);
-            Assert.That(_fs.Exists(ModelFile), Is.False);
-            Assert.That(_fs.Exists(SharedFile), Is.True);
-        });
+            }, CollectionOrdering.Matching);
+            await Assert.That(boxes[0].Label).IsEqualTo(DataLabel);
+            await Assert.That(boxes[0].Default).IsFalse();
+            await Assert.That(boxes[1].Label).Contains(ModelFile).Because("resolved with the injected known folders");
+            await Assert.That(boxes[1].Default).IsTrue();
+            await Assert.That(boxes[2].Default).IsFalse();
+            await Assert.That(Installed).IsFalse();
+            await Assert.That(_fs.Exists(ModelFile)).IsFalse();
+            await Assert.That(_fs.Exists(SharedFile)).IsTrue();
+        }
     }
 
     // ---- machine-wide relaunch, reserved flags, help --------------------------------------
@@ -489,47 +491,39 @@ public class ExternalFilesUninstallTests
         var manifest = (await writer.ReadAsync(InstallPath, CancellationToken.None))!;
         await writer.WriteAsync(InstallPath, manifest with { InstalledPerUser = false }, CancellationToken.None);
 
-        Assert.That(await h.RunFullWithArgsAsync(["--uninstall", "--remove-external-files", "--path", InstallPath]), Is.Zero);
+        await Assert.That(await h.RunFullWithArgsAsync(["--uninstall", "--remove-external-files", "--path", InstallPath])).IsZero();
 
-        Assert.That(h.ShownMessages, Is.Empty);
-        Assert.That(h.Elevation.RelaunchRequests.Single().Count(a => a == "--remove-external-files"), Is.EqualTo(1));
-        Assert.That(_fs.Exists(ModelFile), Is.True, "the parent removed nothing");
+        await Assert.That(h.ShownMessages).IsEmpty();
+        await Assert.That(h.Elevation.RelaunchRequests.Single().Count(a => a == "--remove-external-files")).IsEqualTo(1);
+        await Assert.That(_fs.Exists(ModelFile)).IsTrue().Because("the parent removed nothing");
     }
 
-    [TestCase("--keep-external-files")]
-    [TestCase("--remove-external-files")]
-    public void TheFlags_AreReserved_AndInHelp(string flag)
+    [Test]
+    [Arguments("--keep-external-files")]
+    [Arguments("--remove-external-files")]
+    public async Task TheFlags_AreReserved_AndInHelp(string flag)
     {
-        Assert.That(ReservedCliFlags.All, Does.Contain(flag));
+        await Assert.That(ReservedCliFlags.All).Contains(flag);
         var builder = InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0)).AddCliFlag(flag, false);
-        Assert.That(() => builder.Build(), Throws.InvalidOperationException.With.Message.Contains("reserved"));
+        await Assert.That(() => builder.Build()).ThrowsExactly<InvalidOperationException>().WithMessageContaining("reserved");
     }
 
     [Test]
     public async Task Help_ListsBothFlags()
     {
-        var original = Console.Out;
-        using var writer = new StringWriter();
-        Console.SetOut(writer);
-        try
-        {
-            Assert.That(await Installer().RunAsync(["--help"]), Is.Zero);
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
-        Assert.That(writer.ToString(), Does.Contain("--keep-external-files").And.Contain("--remove-external-files"));
+        // TUnit captures each test's console output, so the help text is read from the test context.
+        await Assert.That(await Installer().RunAsync(["--help"])).IsZero();
+        await Assert.That(TestContext.Current!.GetStandardOutput()).Contains("--keep-external-files").And.Contains("--remove-external-files");
     }
 
     [Test]
-    public void TheDispatcher_ParsesTheFlags()
+    public async Task TheDispatcher_ParsesTheFlags()
     {
-        Assert.That(ModeDispatcher.Resolve(["--uninstall", "--keep-external-files"], false).KeepExternalFiles, Is.True);
-        Assert.That(ModeDispatcher.Resolve(["--uninstall", "--remove-external-files"], false).RemoveExternalFiles, Is.True);
+        await Assert.That(ModeDispatcher.Resolve(["--uninstall", "--keep-external-files"], false).KeepExternalFiles).IsTrue();
+        await Assert.That(ModeDispatcher.Resolve(["--uninstall", "--remove-external-files"], false).RemoveExternalFiles).IsTrue();
         var both = ModeDispatcher.Resolve(["--uninstall", "--keep-external-files", "--remove-external-files"], false);
-        Assert.That(both.Kind, Is.EqualTo(DispatchKind.Invalid));
-        Assert.That(both.Problem, Does.Contain("cannot be used together"));
+        await Assert.That(both.Kind).IsEqualTo(DispatchKind.Invalid);
+        await Assert.That(both.Problem).Contains("cannot be used together");
     }
 
     // ---- fakes -----------------------------------------------------------------------------

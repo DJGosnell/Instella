@@ -1,6 +1,5 @@
 using System.Reflection;
 using Instella.CLI.Templates;
-using NUnit.Framework;
 
 namespace Instella.CLI.Tests;
 
@@ -9,7 +8,6 @@ namespace Instella.CLI.Tests;
 /// installer project references the packages version, a generated CI workflow installs the CLI
 /// version. Run with -p:InstellaCliVersion=... to check the two stay apart when they differ.
 /// </summary>
-[TestFixture]
 public class ComponentVersionTests
 {
     private string _dir = null!;
@@ -18,30 +16,30 @@ public class ComponentVersionTests
         typeof(ComponentVersionTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(a => a.Key == key).Value!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dir = Path.Combine(Path.GetTempPath(), "instella-cli-version-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
     }
 
     [Test]
-    public void PackageVersion_IsThePackagesVersionFromVersionProps()
+    public async Task PackageVersion_IsThePackagesVersionFromVersionProps()
     {
-        Assert.That(ProjectTemplate.PackageVersion, Is.EqualTo(Expected("ExpectedPackagesVersion")));
+        await Assert.That(ProjectTemplate.PackageVersion).IsEqualTo(Expected("ExpectedPackagesVersion"));
     }
 
     [Test]
-    public void CliVersion_IsTheCliVersionFromVersionProps_WithoutBuildMetadata()
+    public async Task CliVersion_IsTheCliVersionFromVersionProps_WithoutBuildMetadata()
     {
-        Assert.That(ProjectTemplate.CliVersion, Is.EqualTo(Expected("ExpectedCliVersion")));
-        Assert.That(ProjectTemplate.CliVersion, Does.Not.Contain("+"));
+        await Assert.That(ProjectTemplate.CliVersion).IsEqualTo(Expected("ExpectedCliVersion"));
+        await Assert.That(ProjectTemplate.CliVersion).DoesNotContain("+");
     }
 
     [Test]
@@ -51,12 +49,12 @@ public class ComponentVersionTests
         var csproj = File.ReadAllText(Path.Combine(_dir, "Demo.Installer", "Demo.Installer.csproj"));
         var packages = Expected("ExpectedPackagesVersion");
 
-        Assert.That(csproj, Does.Contain($"<PackageReference Include=\"Instella.Installer.Runtime\" Version=\"{packages}\" />"));
-        Assert.That(csproj, Does.Contain($"<PackageReference Include=\"Instella.Installer.Build\" Version=\"{packages}\" />"));
+        await Assert.That(csproj).Contains($"<PackageReference Include=\"Instella.Installer.Runtime\" Version=\"{packages}\" />");
+        await Assert.That(csproj).Contains($"<PackageReference Include=\"Instella.Installer.Build\" Version=\"{packages}\" />");
     }
 
     [Test]
-    public void CiInit_InstallsTheCliAtTheCliVersion()
+    public async Task CiInit_InstallsTheCliAtTheCliVersion()
     {
         var yaml = CiTemplate.Generate(new CiOptions
         {
@@ -69,6 +67,6 @@ public class ComponentVersionTests
             AppName = "Demo",
         });
 
-        Assert.That(yaml, Does.Contain($"dotnet tool install --global instella-cli --version {Expected("ExpectedCliVersion")}"));
+        await Assert.That(yaml).Contains($"dotnet tool install --global instella-cli --version {Expected("ExpectedCliVersion")}");
     }
 }

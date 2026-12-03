@@ -11,11 +11,10 @@ using Instella.Core.Manifest;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Installation;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
-[TestFixture]
 public class StepExecutorTests
 {
     [Test]
@@ -31,8 +30,8 @@ public class StepExecutorTests
 
         var result = await executor.ExecuteAsync(MakeContext(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.True);
-        Assert.That(log, Is.EqualTo(new[] { "a:exec", "b:exec", "c:exec" }));
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(log).IsEquivalentTo(new[] { "a:exec", "b:exec", "c:exec" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -49,13 +48,13 @@ public class StepExecutorTests
 
         var result = await executor.ExecuteAsync(MakeContext(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Is.EqualTo("boom"));
-        Assert.That(log, Is.EqualTo(new[]
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("boom");
+        await Assert.That(log).IsEquivalentTo(new[]
         {
             "a:exec", "b:exec", "c:exec-fail",
             "b:rollback", "a:rollback",
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -70,9 +69,9 @@ public class StepExecutorTests
 
         var result = await executor.ExecuteAsync(MakeContext(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Is.EqualTo("kaboom"));
-        Assert.That(log, Contains.Item("a:rollback"));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("kaboom");
+        await Assert.That(log).Contains("a:rollback");
     }
 
     [Test]
@@ -87,9 +86,9 @@ public class StepExecutorTests
 
         var result = await executor.ExecuteAsync(MakeContext(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Is.EqualTo("step-b-boom"));
-        Assert.That(result.Warnings, Has.Some.Contains("rollback-a-boom"));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("step-b-boom");
+        await Assert.That(result.Warnings).Contains(x => x.Contains("rollback-a-boom"));
     }
 
     [Test]
@@ -109,14 +108,14 @@ public class StepExecutorTests
         // After step a (weight 1 of 4), fraction should hit ~0.25.
         // After step b mid-progress, fraction includes a's weight (1/4)
         // plus half of b's weight (1.5/4) = ~0.625. After full b = 1.0.
-        Assert.That(fractions, Is.Not.Empty);
+        await Assert.That(fractions).IsNotEmpty();
         double previous = -1;
         foreach (var f in fractions)
         {
-            Assert.That(f, Is.GreaterThanOrEqualTo(previous).Within(1e-9));
+            await Assert.That(f).IsGreaterThanOrEqualTo(previous - 1e-9);
             previous = f;
         }
-        Assert.That(fractions[^1], Is.EqualTo(1.0).Within(1e-9));
+        await Assert.That(fractions[^1]).IsEqualTo(1.0).Within(1e-9);
     }
 
     [Test]
@@ -135,8 +134,8 @@ public class StepExecutorTests
 
         await executor.ExecuteAsync(MakeContext(), progress, CancellationToken.None);
 
-        Assert.That(seenBySlow?.StepName, Is.EqualTo("slow"));
-        Assert.That(seenBySlow!.Value.Fraction, Is.EqualTo(0.5).Within(1e-9), "a is done, slow has not reported yet");
+        await Assert.That(seenBySlow?.StepName).IsEqualTo("slow");
+        await Assert.That(seenBySlow!.Value.Fraction).IsEqualTo(0.5).Within(1e-9).Because("a is done, slow has not reported yet");
     }
 
     [Test]
@@ -155,12 +154,12 @@ public class StepExecutorTests
         var result = await new Instella.Installer.Runtime.Installation.BuiltIn.CommitTransactionStep()
             .ExecuteAsync(context, new RecordingStepProgress(reports), CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(fs.Exists(Path.Combine(root, "f3.dll")), Is.True);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
+        await Assert.That(fs.Exists(Path.Combine(root, "f3.dll"))).IsTrue();
         var statuses = reports.Select(r => r.Status).Distinct().ToList();
-        Assert.That(statuses, Is.EqualTo(new[] { "verifying files", "moving files into place", null }), "in this order");
-        Assert.That(reports.Select(r => r.Fraction), Is.Ordered);
-        Assert.That(reports.Count(r => r.Fraction < 1.0), Is.GreaterThanOrEqualTo(8), "a report per file, not one at the end");
+        await Assert.That(statuses).IsEquivalentTo(new[] { "verifying files", "moving files into place", null }, CollectionOrdering.Matching).Because("in this order");
+        await Assert.That(reports.Select(r => r.Fraction)).IsInOrder();
+        await Assert.That(reports.Count(r => r.Fraction < 1.0)).IsGreaterThanOrEqualTo(8).Because("a report per file, not one at the end");
     }
 
     [Test]
@@ -176,15 +175,15 @@ public class StepExecutorTests
 
         var result = await executor.ExecuteAsync(MakeContext(), progress: null, cts.Token);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Is.EqualTo("Installation cancelled"));
-        Assert.That(log, Is.Empty);
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("Installation cancelled");
+        await Assert.That(log).IsEmpty();
     }
 
     [Test]
     public void Constructor_Rejects_Null_Steps()
     {
-        Assert.Throws<ArgumentNullException>(() => new StepExecutor(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new StepExecutor(null!));
     }
 
     private static InstallContext MakeContext() => new TestContextBuilder().Build();

@@ -1,7 +1,7 @@
 using System.Text;
 using Instella.Core.FileSystem;
 using Instella.Core.Installation;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Core.Tests.ExternalFiles;
 
@@ -9,7 +9,6 @@ namespace Instella.Core.Tests.ExternalFiles;
 /// <c>instella-external.json</c>: what a valid declaration reads as, and every declaration a reader
 /// must refuse (the install then fails rather than starting the app without its files).
 /// </summary>
-[TestFixture]
 public class ExternalFilesDeclarationTests
 {
     private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -33,17 +32,17 @@ public class ExternalFilesDeclarationTests
     private static string Declaration(params string[] entries) =>
         $"{{\"contractVersion\": 1, \"files\": [{string.Join(", ", entries)}]}}";
 
-    private static string Refusal(string json)
+    private static async Task<string> Refusal(string json)
     {
         var read = Parse(json);
-        Assert.That(read, Is.InstanceOf<ExternalFilesDeclarationRead.Refused>(), $"expected a refusal of {json}");
+        await Assert.That(read).IsAssignableTo<ExternalFilesDeclarationRead.Refused>().Because($"expected a refusal of {json}");
         var reason = ((ExternalFilesDeclarationRead.Refused)read).Reason;
-        Assert.That(reason, Does.StartWith("instella-external.json "), "the message names the file");
+        await Assert.That(reason).StartsWith("instella-external.json ").Because("the message names the file");
         return reason;
     }
 
     [Test]
-    public void AFullDeclaration_ReadsEveryField()
+    public async Task AFullDeclaration_ReadsEveryField()
     {
         var read = Parse("""
             {
@@ -63,47 +62,46 @@ public class ExternalFilesDeclarationTests
             """);
 
         var file = ((ExternalFilesDeclarationRead.Valid)read).Declaration.Files.Single();
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(((ExternalFilesDeclarationRead.Valid)read).Declaration.ContractVersion, Is.EqualTo(1));
-            Assert.That(file.Name, Is.EqualTo("Example LLM"));
-            Assert.That(file.Url, Is.EqualTo(new Uri("https://downloads.example.com/llm.gguf?v=2")));
-            Assert.That(file.Sha256, Is.EqualTo(Hash), "the hash is stored in lower case");
-            Assert.That(file.Size, Is.EqualTo(5_000_000_000L));
-            Assert.That(file.Folder, Is.EqualTo("ProgramData"));
-            Assert.That(file.Path, Is.EqualTo("ExampleCorp/models/llm.gguf"), "the path is canonical");
-            Assert.That(file.Shared, Is.True);
-        });
-        Assert.That(file.ToManifest(), Is.EqualTo(new ManifestExternalFile(
-            "Example LLM", "ProgramData", "ExampleCorp/models/llm.gguf", Hash, 5_000_000_000L, true)));
+            await Assert.That(((ExternalFilesDeclarationRead.Valid)read).Declaration.ContractVersion).IsEqualTo(1);
+            await Assert.That(file.Name).IsEqualTo("Example LLM");
+            await Assert.That(file.Url).IsEqualTo(new Uri("https://downloads.example.com/llm.gguf?v=2"));
+            await Assert.That(file.Sha256).IsEqualTo(Hash).Because("the hash is stored in lower case");
+            await Assert.That(file.Size).IsEqualTo(5_000_000_000L);
+            await Assert.That(file.Folder).IsEqualTo("ProgramData");
+            await Assert.That(file.Path).IsEqualTo("ExampleCorp/models/llm.gguf").Because("the path is canonical");
+            await Assert.That(file.Shared).IsTrue();
+        }
+        await Assert.That(file.ToManifest()).IsEqualTo(new ManifestExternalFile(
+            "Example LLM", "ProgramData", "ExampleCorp/models/llm.gguf", Hash, 5_000_000_000L, true));
     }
 
     [Test]
-    public void OptionalFields_TakeTheirDefaults()
+    public async Task OptionalFields_TakeTheirDefaults()
     {
         var file = ((ExternalFilesDeclarationRead.Valid)Parse(Declaration(Entry()))).Declaration.Files.Single();
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(file.Name, Is.EqualTo("llm.gguf"), "name defaults to the path's file name");
-            Assert.That(file.Shared, Is.False);
-        });
+            await Assert.That(file.Name).IsEqualTo("llm.gguf").Because("name defaults to the path's file name");
+            await Assert.That(file.Shared).IsFalse();
+        }
     }
 
     [Test]
-    public void AnEmptyList_IsValid() =>
-        Assert.That(((ExternalFilesDeclarationRead.Valid)Parse("""{"contractVersion":1,"files":[]}""")).Declaration.Files, Is.Empty);
+    public async Task AnEmptyList_IsValid() =>
+        await Assert.That(((ExternalFilesDeclarationRead.Valid)Parse("""{"contractVersion":1,"files":[]}""")).Declaration.Files).IsEmpty();
 
     [Test]
-    public void SeveralFiles_KeepTheirOrder()
+    public async Task SeveralFiles_KeepTheirOrder()
     {
         var files = ((ExternalFilesDeclarationRead.Valid)Parse(Declaration(
             Entry(path: "A/b.bin"), Entry(folder: "RoamingAppData", path: "A/b.bin"), Entry(path: "A/c.bin")))).Declaration.Files;
-        Assert.That(files.Select(f => f.Folder + ":" + f.Path),
-            Is.EqualTo(new[] { "LocalAppData:A/b.bin", "RoamingAppData:A/b.bin", "LocalAppData:A/c.bin" }));
+        await Assert.That(files.Select(f => f.Folder + ":" + f.Path)).IsEquivalentTo(new[] { "LocalAppData:A/b.bin", "RoamingAppData:A/b.bin", "LocalAppData:A/c.bin" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void UnknownFields_CommentsAndTrailingCommas_AreAccepted()
+    public async Task UnknownFields_CommentsAndTrailingCommas_AreAccepted()
     {
         var read = Parse($$"""
             {
@@ -113,107 +111,113 @@ public class ExternalFilesDeclarationTests
               "files": [ {{Entry(extra: "\"mirror\": \"https://m.example.com\"")}}, ],
             }
             """);
-        Assert.That(read, Is.InstanceOf<ExternalFilesDeclarationRead.Valid>());
-    }
-
-    [TestCase("http://localhost:8080/llm.gguf")]
-    [TestCase("http://127.0.0.1/llm.gguf")]
-    [TestCase("http://[::1]/llm.gguf")]
-    [TestCase("HTTPS://Example.com/llm.gguf")]
-    public void HttpsAndLoopbackHttp_AreAccepted(string url) =>
-        Assert.That(Parse(Declaration(Entry(url: url))), Is.InstanceOf<ExternalFilesDeclarationRead.Valid>());
-
-    [Test]
-    public void NotJson_IsRefused() => Assert.That(Refusal("not json"), Does.Contain("is not valid"));
-
-    [Test]
-    public void Null_IsRefused() => Assert.That(Refusal("null"), Does.Contain("is not a JSON object"));
-
-    [Test]
-    public void AFieldOfTheWrongType_IsRefused() =>
-        Assert.That(Refusal(Declaration(Entry(size: "\"big\""))), Does.Contain("is not valid"));
-
-    [Test]
-    public void AMissingContractVersion_IsRefused() =>
-        Assert.That(Refusal("""{"files":[]}"""), Does.Contain("has no contractVersion"));
-
-    [TestCase(0)]
-    [TestCase(-1)]
-    public void AContractVersionBelowOne_IsRefused(int version) =>
-        Assert.That(Refusal($$"""{"contractVersion":{{version}},"files":[]}"""), Does.Contain("does not exist"));
-
-    [Test]
-    public void ANewerContractVersion_IsRefused_AndPointsAtTheLatestInstaller()
-    {
-        var reason = Refusal("""{"contractVersion":2,"files":[]}""");
-        Assert.That(reason, Does.Contain("contractVersion 2").And.Contain("supports up to 1")
-            .And.EndWith("Install the latest installer of the app"));
+        await Assert.That(read).IsAssignableTo<ExternalFilesDeclarationRead.Valid>();
     }
 
     [Test]
-    public void AMissingFilesList_IsRefused() =>
-        Assert.That(Refusal("""{"contractVersion":1}"""), Does.Contain("has no files list"));
+    [Arguments("http://localhost:8080/llm.gguf")]
+    [Arguments("http://127.0.0.1/llm.gguf")]
+    [Arguments("http://[::1]/llm.gguf")]
+    [Arguments("HTTPS://Example.com/llm.gguf")]
+    public async Task HttpsAndLoopbackHttp_AreAccepted(string url) =>
+        await Assert.That(Parse(Declaration(Entry(url: url)))).IsAssignableTo<ExternalFilesDeclarationRead.Valid>();
 
     [Test]
-    public void ANullEntry_IsRefused() =>
-        Assert.That(Refusal("""{"contractVersion":1,"files":[null]}"""), Does.Contain("null entry at files[0]"));
+    public async Task NotJson_IsRefused() => await Assert.That(await Refusal("not json")).Contains("is not valid");
 
-    [TestCase(null, "has no url")]
-    [TestCase("", "has no url")]
-    [TestCase("llm.gguf", "url 'llm.gguf' is not an absolute URL")]
-    [TestCase("http://example.com/llm.gguf", "is not https (http is allowed only to a loopback host)")]
-    [TestCase("ftp://example.com/llm.gguf", "is not https")]
-    [TestCase("file:///C:/llm.gguf", "url 'file:///C:/llm.gguf'")]
-    [TestCase("https://user:secret@example.com/llm.gguf", "carries credentials")]
-    public void ABadUrl_IsRefused(string? url, string expected)
+    [Test]
+    public async Task Null_IsRefused() => await Assert.That(await Refusal("null")).Contains("is not a JSON object");
+
+    [Test]
+    public async Task AFieldOfTheWrongType_IsRefused() =>
+        await Assert.That(await Refusal(Declaration(Entry(size: "\"big\"")))).Contains("is not valid");
+
+    [Test]
+    public async Task AMissingContractVersion_IsRefused() =>
+        await Assert.That(await Refusal("""{"files":[]}""")).Contains("has no contractVersion");
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task AContractVersionBelowOne_IsRefused(int version) =>
+        await Assert.That(await Refusal($$"""{"contractVersion":{{version}},"files":[]}""")).Contains("does not exist");
+
+    [Test]
+    public async Task ANewerContractVersion_IsRefused_AndPointsAtTheLatestInstaller()
     {
-        var reason = Refusal(Declaration(Entry(url: url)));
-        Assert.That(reason, Does.Contain(expected));
-        Assert.That(reason, Does.Contain("files[0] ('ExampleCorp/models/llm.gguf')"), "the message names the entry");
+        var reason = await Refusal("""{"contractVersion":2,"files":[]}""");
+        await Assert.That(reason).Contains("contractVersion 2").And.Contains("supports up to 1").And.EndsWith("Install the latest installer of the app");
     }
 
-    [TestCase(null, "has no sha256")]
-    [TestCase("", "sha256 '' is not 64 hex characters")]
-    [TestCase("abc", "is not 64 hex characters")]
-    [TestCase("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg", "is not 64 hex characters")]
-    [TestCase("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0", "is not 64 hex characters")]
-    public void ABadSha256_IsRefused(string? sha256, string expected) =>
-        Assert.That(Refusal(Declaration(Entry(sha256: sha256))), Does.Contain(expected));
-
-    [TestCase(null, "has no size")]
-    [TestCase("0", "size 0 is not greater than zero")]
-    [TestCase("-5", "size -5 is not greater than zero")]
-    public void ABadSize_IsRefused(string? size, string expected) =>
-        Assert.That(Refusal(Declaration(Entry(size: size))), Does.Contain(expected));
-
-    [TestCase(null, "has no folder")]
-    [TestCase("", "has no folder")]
-    [TestCase("Desktop", "folder 'Desktop' is not a known folder")]
-    [TestCase("localappdata", "folder 'localappdata' is not a known folder")]
-    [TestCase("InstallFolder", "is not a known folder")]
-    [TestCase("ProgramFiles", "is not a known folder")]
-    public void ABadFolder_IsRefused(string? folder, string expected) =>
-        Assert.That(Refusal(Declaration(Entry(folder: folder))), Does.Contain(expected).And.Contain("LocalAppData, RoamingAppData, ProgramData"));
-
-    [TestCase(null, "has no path")]
-    [TestCase("", "has no path")]
-    [TestCase("llm.gguf", "needs at least one folder")]
-    [TestCase("C:\\models\\llm.gguf", "is absolute")]
-    [TestCase("/models/llm.gguf", "is absolute")]
-    [TestCase("../models/llm.gguf", "illegal segment")]
-    [TestCase("models/../../llm.gguf", "illegal segment")]
-    [TestCase("models//llm.gguf", "illegal segment")]
-    [TestCase("models/llm.gguf:stream", "contains ':'")]
-    [TestCase("models/CON", "reserved device name")]
-    [TestCase("models./llm.gguf", "ends in '.' or ' '")]
-    public void AnUnsafePath_IsRefused(string? path, string expected) =>
-        Assert.That(Refusal(Declaration(Entry(path: path))), Does.Contain(expected).And.Contain("files[0]"));
+    [Test]
+    public async Task AMissingFilesList_IsRefused() =>
+        await Assert.That(await Refusal("""{"contractVersion":1}""")).Contains("has no files list");
 
     [Test]
-    public void ADuplicateFolderAndPath_IsRefused_WithoutRegardToCaseOrSlashes()
+    public async Task ANullEntry_IsRefused() =>
+        await Assert.That(await Refusal("""{"contractVersion":1,"files":[null]}""")).Contains("null entry at files[0]");
+
+    [Test]
+    [Arguments(null, "has no url")]
+    [Arguments("", "has no url")]
+    [Arguments("llm.gguf", "url 'llm.gguf' is not an absolute URL")]
+    [Arguments("http://example.com/llm.gguf", "is not https (http is allowed only to a loopback host)")]
+    [Arguments("ftp://example.com/llm.gguf", "is not https")]
+    [Arguments("file:///C:/llm.gguf", "url 'file:///C:/llm.gguf'")]
+    [Arguments("https://user:secret@example.com/llm.gguf", "carries credentials")]
+    public async Task ABadUrl_IsRefused(string? url, string expected)
     {
-        var reason = Refusal(Declaration(Entry(path: "Example/llm.gguf"), Entry(path: "example\\LLM.gguf")));
-        Assert.That(reason, Does.Contain("files[1] ('example/LLM.gguf') repeats folder LocalAppData"));
+        var reason = await Refusal(Declaration(Entry(url: url)));
+        await Assert.That(reason).Contains(expected);
+        await Assert.That(reason).Contains("files[0] ('ExampleCorp/models/llm.gguf')").Because("the message names the entry");
+    }
+
+    [Test]
+    [Arguments(null, "has no sha256")]
+    [Arguments("", "sha256 '' is not 64 hex characters")]
+    [Arguments("abc", "is not 64 hex characters")]
+    [Arguments("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg", "is not 64 hex characters")]
+    [Arguments("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0", "is not 64 hex characters")]
+    public async Task ABadSha256_IsRefused(string? sha256, string expected) =>
+        await Assert.That(await Refusal(Declaration(Entry(sha256: sha256)))).Contains(expected);
+
+    [Test]
+    [Arguments(null, "has no size")]
+    [Arguments("0", "size 0 is not greater than zero")]
+    [Arguments("-5", "size -5 is not greater than zero")]
+    public async Task ABadSize_IsRefused(string? size, string expected) =>
+        await Assert.That(await Refusal(Declaration(Entry(size: size)))).Contains(expected);
+
+    [Test]
+    [Arguments(null, "has no folder")]
+    [Arguments("", "has no folder")]
+    [Arguments("Desktop", "folder 'Desktop' is not a known folder")]
+    [Arguments("localappdata", "folder 'localappdata' is not a known folder")]
+    [Arguments("InstallFolder", "is not a known folder")]
+    [Arguments("ProgramFiles", "is not a known folder")]
+    public async Task ABadFolder_IsRefused(string? folder, string expected) =>
+        await Assert.That(await Refusal(Declaration(Entry(folder: folder)))).Contains(expected).And.Contains("LocalAppData, RoamingAppData, ProgramData");
+
+    [Test]
+    [Arguments(null, "has no path")]
+    [Arguments("", "has no path")]
+    [Arguments("llm.gguf", "needs at least one folder")]
+    [Arguments("C:\\models\\llm.gguf", "is absolute")]
+    [Arguments("/models/llm.gguf", "is absolute")]
+    [Arguments("../models/llm.gguf", "illegal segment")]
+    [Arguments("models/../../llm.gguf", "illegal segment")]
+    [Arguments("models//llm.gguf", "illegal segment")]
+    [Arguments("models/llm.gguf:stream", "contains ':'")]
+    [Arguments("models/CON", "reserved device name")]
+    [Arguments("models./llm.gguf", "ends in '.' or ' '")]
+    public async Task AnUnsafePath_IsRefused(string? path, string expected) =>
+        await Assert.That(await Refusal(Declaration(Entry(path: path)))).Contains(expected).And.Contains("files[0]");
+
+    [Test]
+    public async Task ADuplicateFolderAndPath_IsRefused_WithoutRegardToCaseOrSlashes()
+    {
+        var reason = await Refusal(Declaration(Entry(path: "Example/llm.gguf"), Entry(path: "example\\LLM.gguf")));
+        await Assert.That(reason).Contains("files[1] ('example/LLM.gguf') repeats folder LocalAppData");
     }
 
     [Test]
@@ -223,11 +227,11 @@ public class ExternalFilesDeclarationTests
         try
         {
             var read = await ExternalFilesDeclarations.ReadAsync(RealFileSystem.Instance, root, CancellationToken.None);
-            Assert.That(read, Is.InstanceOf<ExternalFilesDeclarationRead.Absent>());
+            await Assert.That(read).IsAssignableTo<ExternalFilesDeclarationRead.Absent>();
 
             await File.WriteAllTextAsync(Path.Combine(root, "instella-external.json"), Declaration(Entry()));
             read = await ExternalFilesDeclarations.ReadAsync(RealFileSystem.Instance, root, CancellationToken.None);
-            Assert.That(((ExternalFilesDeclarationRead.Valid)read).Declaration.Files.Single().Path, Is.EqualTo("ExampleCorp/models/llm.gguf"));
+            await Assert.That(((ExternalFilesDeclarationRead.Valid)read).Declaration.Files.Single().Path).IsEqualTo("ExampleCorp/models/llm.gguf");
         }
         finally
         {

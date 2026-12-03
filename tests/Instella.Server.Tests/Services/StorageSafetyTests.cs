@@ -1,20 +1,18 @@
 using Instella.Server.Services;
 using Instella.Server.Tests.Integration;
 using Microsoft.Extensions.Logging.Abstractions;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
 /// <summary>The sweeper deletes only Instella's own objects; the local folder is Instella's alone.</summary>
-[TestFixture]
 public sealed class StorageSafetyTests
 {
     private ServerTestFixture _fixture = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _fixture = new ServerTestFixture();
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => _fixture.Dispose();
 
     [Test]
@@ -31,28 +29,29 @@ public sealed class StorageSafetyTests
 
         var removed = await OrphanSweeper.SweepOnceAsync(_fixture.Db, _fixture.Storage, DateTime.UtcNow, NullLogger.Instance, CancellationToken.None);
 
-        Assert.That(removed, Is.EqualTo(2));
-        Assert.That(_fixture.Storage.Files.Keys, Is.EquivalentTo(new[] { "notes.txt", "keys/key-1.xml", "AB/CD/" + new string('E', 64) }));
+        await Assert.That(removed).IsEqualTo(2);
+        await Assert.That(_fixture.Storage.Files.Keys).IsEquivalentTo(new[] { "notes.txt", "keys/key-1.xml", "AB/CD/" + new string('E', 64) });
     }
 
-    [TestCase("ab/cd/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true)]
-    [TestCase("patches/com.app/1.0.0-to-1.1.0/windows-x64/patch.zip", true)]
-    [TestCase("ab/cd/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.0123456789abcdef0123456789abcdef.tmp", true)]
-    [TestCase("__instella_connection_test__/0123", false)]
-    [TestCase("backup.tar", false)]
-    [TestCase("patches/readme.txt", false)]
-    public void InstellasLayout(string key, bool ours) => Assert.That(OrphanSweeper.IsInstellaKey(key), Is.EqualTo(ours));
+    [Test]
+    [Arguments("ab/cd/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", true)]
+    [Arguments("patches/com.app/1.0.0-to-1.1.0/windows-x64/patch.zip", true)]
+    [Arguments("ab/cd/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.0123456789abcdef0123456789abcdef.tmp", true)]
+    [Arguments("__instella_connection_test__/0123", false)]
+    [Arguments("backup.tar", false)]
+    [Arguments("patches/readme.txt", false)]
+    public async Task InstellasLayout(string key, bool ours) => await Assert.That(OrphanSweeper.IsInstellaKey(key)).IsEqualTo(ours);
 
     [Test]
-    public void TheLocalFolder_MustBeAbsolute_NotARoot_AndNotHoldTheConfig()
+    public async Task TheLocalFolder_MustBeAbsolute_NotARoot_AndNotHoldTheConfig()
     {
         var root = Path.GetPathRoot(Path.GetTempPath())!;
         var config = Path.Combine(Path.GetTempPath(), "instella-config");
 
-        Assert.That(StorageSettingsService.ValidateLocalBasePath("packages", config), Does.Contain("absolute"));
-        Assert.That(StorageSettingsService.ValidateLocalBasePath(root, config), Does.Contain("root"));
-        Assert.That(StorageSettingsService.ValidateLocalBasePath(config, config), Does.Contain("config"));
-        Assert.That(StorageSettingsService.ValidateLocalBasePath(Path.GetTempPath(), config), Does.Contain("config"), "contains it");
-        Assert.That(StorageSettingsService.ValidateLocalBasePath(Path.Combine(Path.GetTempPath(), "instella-packages"), config), Is.Null);
+        await Assert.That(StorageSettingsService.ValidateLocalBasePath("packages", config)).Contains("absolute");
+        await Assert.That(StorageSettingsService.ValidateLocalBasePath(root, config)).Contains("root");
+        await Assert.That(StorageSettingsService.ValidateLocalBasePath(config, config)).Contains("config");
+        await Assert.That(StorageSettingsService.ValidateLocalBasePath(Path.GetTempPath(), config)).Contains("config").Because("contains it");
+        await Assert.That(StorageSettingsService.ValidateLocalBasePath(Path.Combine(Path.GetTempPath(), "instella-packages"), config)).IsNull();
     }
 }

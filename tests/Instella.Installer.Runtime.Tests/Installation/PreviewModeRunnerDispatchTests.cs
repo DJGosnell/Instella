@@ -11,7 +11,6 @@ using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Widgets;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -22,7 +21,7 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// <see cref="PreviewHostLauncher"/> so these tests run cross-platform without
 /// spinning up a native window.
 /// </summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public sealed class PreviewModeRunnerDispatchTests
 {
     private static FrozenConfig MinimalConfig(bool previewEnabled = true)
@@ -60,7 +59,7 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await installer.RunAsync(new[] { "--preview" }, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -81,8 +80,8 @@ public sealed class PreviewModeRunnerDispatchTests
                 new[] { "--emit-manifest", tempManifest, "--preview" },
                 CancellationToken.None);
 
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-            Assert.That(File.Exists(tempManifest), Is.True, "--emit-manifest should still write the JSON file");
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+            await Assert.That(File.Exists(tempManifest)).IsTrue().Because("--emit-manifest should still write the JSON file");
         }
         finally
         {
@@ -106,9 +105,9 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(stdout.ToString(), Does.Contain("preview[manage]"));
-        Assert.That(stdout.ToString(), Does.Contain("Preview Test"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(stdout.ToString()).Contains("preview[manage]");
+        await Assert.That(stdout.ToString()).Contains("Preview Test");
     }
 
     [Test]
@@ -123,8 +122,8 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(stdout.ToString(), Does.Contain("preview[cleanup]"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(stdout.ToString()).Contains("preview[cleanup]");
     }
 
     [Test]
@@ -139,7 +138,7 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UserCancelled));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UserCancelled);
     }
 
     [Test]
@@ -161,14 +160,14 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(isPreviewSeen, Is.True);
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(isPreviewSeen).IsTrue();
         // PreviewModeRunner passes the raw app name; each widget host decorates
         // the title with PreviewMarker.DecorateTitle(title, IsPreview). If the runner
         // decorated it too, the window title would carry the preview suffix twice.
-        Assert.That(titleSeen, Is.EqualTo("Preview Test"));
-        Assert.That(titleSeen, Does.Not.Contain("PREVIEW"));
-        Assert.That(stdout.ToString(), Does.Contain("simulating"));
+        await Assert.That(titleSeen).IsEqualTo("Preview Test");
+        await Assert.That(titleSeen).DoesNotContain("PREVIEW");
+        await Assert.That(stdout.ToString()).Contains("simulating");
     }
 
     [Test]
@@ -184,7 +183,7 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.InstallGeneralFailure));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.InstallGeneralFailure);
     }
 
     [Test]
@@ -199,12 +198,12 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UsageInvalidArgs));
-        Assert.That(stdout.ToString(), Does.Contain("does-not-exist"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(stdout.ToString()).Contains("does-not-exist");
     }
 
     [Test]
-    public void BuildPageSpecs_includes_welcomeAndCompleteSynthetic()
+    public async Task BuildPageSpecs_includes_welcomeAndCompleteSynthetic()
     {
         var config = MinimalConfig();
         var runner = new PreviewModeRunner(config, new NullLogger(), TextWriter.Null,
@@ -212,18 +211,19 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var pages = runner.BuildPageSpecs(InstallerMode.FirstInstall);
 
-        Assert.That(pages, Has.Count.GreaterThanOrEqualTo(2));
-        Assert.That(pages[0].Id, Is.EqualTo("preview-welcome"));
-        Assert.That(pages[^1].Id, Is.EqualTo("preview-complete"));
+        await Assert.That(pages).Count().IsGreaterThanOrEqualTo(2);
+        await Assert.That(pages[0].Id).IsEqualTo("preview-welcome");
+        await Assert.That(pages[^1].Id).IsEqualTo("preview-complete");
     }
 
     // Every wizard mode (Install / Upgrade / Repair / Update / Uninstall) routes
     // through the same preview dispatch, so one mode cannot drift from the others.
-    [TestCase(InstallerMode.FirstInstall)]
-    [TestCase(InstallerMode.Upgrade)]
-    [TestCase(InstallerMode.Repair)]
-    [TestCase(InstallerMode.Update)]
-    [TestCase(InstallerMode.Uninstall)]
+    [Test]
+    [Arguments(InstallerMode.FirstInstall)]
+    [Arguments(InstallerMode.Upgrade)]
+    [Arguments(InstallerMode.Repair)]
+    [Arguments(InstallerMode.Update)]
+    [Arguments(InstallerMode.Uninstall)]
     public async Task PreviewWizard_allModes_succeed_whenHostCompletes(InstallerMode mode)
     {
         var config = MinimalConfig();
@@ -235,16 +235,16 @@ public sealed class PreviewModeRunnerDispatchTests
 
         var exit = await runner.RunAsync(args, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
     }
 
     // `.EnablePreview()` on the builder InstellaInstaller.Create() returns must not throw.
     [Test]
-    public void EnablePreview_defaultBuilder_doesNotThrow()
+    public async Task EnablePreview_defaultBuilder_doesNotThrow()
     {
         InstallerBuilder builder = InstellaInstaller.Create();
         builder.WithApp("Preview", "com.example.preview", new Version(1, 0, 0));
-        Assert.DoesNotThrow(() => builder.EnablePreview());
+        await Assert.That(() => builder.EnablePreview()).ThrowsNothing();
     }
 
     // BuildPageSpecs must pre-seed PageState from widget
@@ -252,7 +252,7 @@ public sealed class PreviewModeRunnerDispatchTests
     // than authoring a PageBuilder through its public API (Build() is
     // internal), construct the PageSpec directly.
     [Test]
-    public void SeedWidgetDefaults_seedsTextInputAndCheckBox()
+    public async Task SeedWidgetDefaults_seedsTextInputAndCheckBox()
     {
         var page = PageSpecFromWidgets("p",
             new TextInput("Your name", "Alice") { Id = "name" },
@@ -261,25 +261,25 @@ public sealed class PreviewModeRunnerDispatchTests
         var state = new PageState();
         PreviewModeRunner.SeedWidgetDefaults(page, state);
 
-        Assert.That(state.Text("name"), Is.EqualTo("Alice"));
-        Assert.That(state.Bool("optin"), Is.True);
+        await Assert.That(state.Text("name")).IsEqualTo("Alice");
+        await Assert.That(state.Bool("optin")).IsTrue();
     }
 
     [Test]
-    public void SeedWidgetDefaults_skipsReadOnlyWidgets()
+    public async Task SeedWidgetDefaults_skipsReadOnlyWidgets()
     {
         var page = PageSpecFromWidgets("p",
             new Heading("Hi"),
             new Paragraph("Welcome"));
 
         var state = new PageState();
-        Assert.DoesNotThrow(() => PreviewModeRunner.SeedWidgetDefaults(page, state));
+        await Assert.That(() => PreviewModeRunner.SeedWidgetDefaults(page, state)).ThrowsNothing();
         // Heading / Paragraph have no Id — state remains empty.
-        Assert.That(state.Text("headingText", "empty"), Is.EqualTo("empty"));
+        await Assert.That(state.Text("headingText", "empty")).IsEqualTo("empty");
     }
 
     [Test]
-    public void SeedWidgetDefaults_seedsFolderPickerAndDropdown()
+    public async Task SeedWidgetDefaults_seedsFolderPickerAndDropdown()
     {
         var page = PageSpecFromWidgets("p",
             new FolderPicker("Install path", "C:\\Default") { Id = "installpath" },
@@ -288,8 +288,8 @@ public sealed class PreviewModeRunnerDispatchTests
         var state = new PageState();
         PreviewModeRunner.SeedWidgetDefaults(page, state);
 
-        Assert.That(state.Text("installpath"), Is.EqualTo("C:\\Default"));
-        Assert.That(state.Text("channel"), Is.EqualTo("stable"));
+        await Assert.That(state.Text("installpath")).IsEqualTo("C:\\Default");
+        await Assert.That(state.Text("channel")).IsEqualTo("stable");
     }
 
     private static PageSpec PageSpecFromWidgets(string id, params Widget[] widgets)

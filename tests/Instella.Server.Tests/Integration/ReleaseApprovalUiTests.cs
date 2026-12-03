@@ -7,7 +7,6 @@ using Instella.Server.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -15,29 +14,26 @@ namespace Instella.Server.Tests.Integration;
 /// The admin UI's release approval: a pending build shows Approve and Reject behind a confirmation,
 /// the decision is recorded with the signed-in admin, and the package pane sets the release approval.
 /// </summary>
-[TestFixture]
 public sealed class ReleaseApprovalUiTests
 {
-    private ReleaseTestBed _bed = null!;
     private BunitContext _ctx = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _ctx = new BunitContext();
         _ctx.AddAuthorization().SetAuthorized("alice");
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _ctx.Dispose();
-        _bed.Dispose();
     }
 
-    private void AddServices()
+    private void AddServices(ReleaseTestBed bed)
     {
-        var fixture = _bed.Fixture;
+        var fixture = bed.Fixture;
         _ctx.Services.AddSingleton(fixture.PackageService);
         _ctx.Services.AddSingleton(fixture.ReleaseApprovals);
         _ctx.Services.AddSingleton<AppDbContext>(fixture.Db);
@@ -45,9 +41,9 @@ public sealed class ReleaseApprovalUiTests
         _ctx.Services.AddSingleton(new PackageTagService(fixture.Db));
     }
 
-    private async Task<IRenderedComponent<BuildProperties>> RenderBuildAsync(VersionBuild uploaded, Action? onChanged = null, Action? onDelete = null)
+    private async Task<IRenderedComponent<BuildProperties>> RenderBuildAsync(ReleaseTestBed bed, VersionBuild uploaded, Action? onChanged = null, Action? onDelete = null)
     {
-        var build = (await _bed.Fixture.PackageService.GetBuildByIdAsync(uploaded.Id))!;
+        var build = (await bed.Fixture.PackageService.GetBuildByIdAsync(uploaded.Id))!;
         return _ctx.Render<BuildProperties>(p => p
             .Add(x => x.Build, build)
             .Add(x => x.Version, build.Version)
@@ -59,74 +55,74 @@ public sealed class ReleaseApprovalUiTests
     [Test]
     public async Task PendingBuild_ApproveAfterConfirmation_PublishesIt_AsTheSignedInAdmin()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        AddServices();
-        var uploaded = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        AddServices(bed);
+        var uploaded = await bed.UploadSignedAsync("1.0.0");
         var changed = false;
 
-        var cut = await RenderBuildAsync(uploaded, onChanged: () => changed = true);
-        Assert.That(cut.Markup, Does.Contain("Pending approval").And.Contain(ReleaseTestBed.Hash(uploaded)));
+        var cut = await RenderBuildAsync(bed, uploaded, onChanged: () => changed = true);
+        await Assert.That(cut.Markup).Contains("Pending approval").And.Contains(ReleaseTestBed.Hash(uploaded));
 
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Approve…").Click();
-        Assert.That(cut.Markup, Does.Contain("Installations can update to it"));
-        Assert.That((await _bed.BuildAsync("1.0.0")).State, Is.EqualTo(BuildState.Pending), "nothing happens before the confirmation");
+        await Assert.That(cut.Markup).Contains("Installations can update to it");
+        await Assert.That((await bed.BuildAsync("1.0.0")).State).IsEqualTo(BuildState.Pending).Because("nothing happens before the confirmation");
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Approve").ClickAsync(new());
 
-        Assert.That(changed, Is.True);
-        Assert.That((await _bed.BuildAsync("1.0.0")).State, Is.EqualTo(BuildState.Published));
-        Assert.That((await _bed.EventsAsync(SecurityEventType.ReleaseApproved)).Single().Username, Is.EqualTo("alice"));
+        await Assert.That(changed).IsTrue();
+        await Assert.That((await bed.BuildAsync("1.0.0")).State).IsEqualTo(BuildState.Published);
+        await Assert.That((await bed.EventsAsync(SecurityEventType.ReleaseApproved)).Single().Username).IsEqualTo("alice");
     }
 
     [Test]
     public async Task PendingBuild_RejectWithAReason_DeletesIt()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        AddServices();
-        var uploaded = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        AddServices(bed);
+        var uploaded = await bed.UploadSignedAsync("1.0.0");
         var deleted = false;
 
-        var cut = await RenderBuildAsync(uploaded, onDelete: () => deleted = true);
+        var cut = await RenderBuildAsync(bed, uploaded, onDelete: () => deleted = true);
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reject…").Click();
         cut.Find("input.form-control").Change("wrong tag");
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reject and delete").ClickAsync(new());
 
-        Assert.That(deleted, Is.True);
-        Assert.That(await _bed.Fixture.Db.VersionBuilds.CountAsync(), Is.Zero);
-        var entry = (await _bed.EventsAsync(SecurityEventType.ReleaseRejected)).Single();
-        Assert.That(entry.Username, Is.EqualTo("alice"));
-        Assert.That(entry.Details, Does.Contain("reason: wrong tag"));
+        await Assert.That(deleted).IsTrue();
+        await Assert.That(await bed.Fixture.Db.VersionBuilds.CountAsync()).IsZero();
+        var entry = (await bed.EventsAsync(SecurityEventType.ReleaseRejected)).Single();
+        await Assert.That(entry.Username).IsEqualTo("alice");
+        await Assert.That(entry.Details).Contains("reason: wrong tag");
     }
 
     [Test]
     public async Task PublishedBuild_HasNoApprovalButtons()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
-        AddServices();
-        var uploaded = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync();
+        AddServices(bed);
+        var uploaded = await bed.UploadSignedAsync("1.0.0");
 
-        var cut = await RenderBuildAsync(uploaded);
+        var cut = await RenderBuildAsync(bed, uploaded);
 
-        Assert.That(cut.FindAll("button").Select(b => b.TextContent.Trim()), Has.None.StartsWith("Approve").And.None.StartsWith("Reject"));
+        await Assert.That(cut.FindAll("button").Select(b => b.TextContent.Trim())).All(text => !text.StartsWith("Approve", StringComparison.Ordinal) && !text.StartsWith("Reject", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task PackagePane_SetsReleaseApproval_AndListsWhatAwaitsADecision()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
-        AddServices();
-        var package = (await _bed.Fixture.PackageService.GetPackageByIdAsync(_bed.Package.Id))!;
+        using var bed = await ReleaseTestBed.CreateAsync();
+        AddServices(bed);
+        var package = (await bed.Fixture.PackageService.GetPackageByIdAsync(bed.Package.Id))!;
 
         var cut = _ctx.Render<PackageProperties>(p => p.Add(x => x.Package, package));
         cut.Find("#release-approval").Change(ReleaseApproval.Required.ToString());
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save release approval").ClickAsync(new());
 
-        _bed.Fixture.Db.ChangeTracker.Clear();
-        Assert.That((await _bed.Fixture.Db.Packages.SingleAsync()).ReleaseApproval, Is.EqualTo(ReleaseApproval.Required));
-        Assert.That((await _bed.EventsAsync(SecurityEventType.ReleaseApprovalChanged)).Single().Username, Is.EqualTo("alice"));
+        bed.Fixture.Db.ChangeTracker.Clear();
+        await Assert.That((await bed.Fixture.Db.Packages.SingleAsync()).ReleaseApproval).IsEqualTo(ReleaseApproval.Required);
+        await Assert.That((await bed.EventsAsync(SecurityEventType.ReleaseApprovalChanged)).Single().Username).IsEqualTo("alice");
 
-        await _bed.UploadSignedAsync("1.0.0");
-        var reloaded = (await _bed.Fixture.PackageService.GetPackageByIdAsync(_bed.Package.Id))!;
+        await bed.UploadSignedAsync("1.0.0");
+        var reloaded = (await bed.Fixture.PackageService.GetPackageByIdAsync(bed.Package.Id))!;
         cut.Render(p => p.Add(x => x.Package, reloaded));
-        Assert.That(cut.Markup, Does.Contain("Awaiting a decision").And.Contain("pending approval"));
+        await Assert.That(cut.Markup).Contains("Awaiting a decision").And.Contains("pending approval");
     }
 }

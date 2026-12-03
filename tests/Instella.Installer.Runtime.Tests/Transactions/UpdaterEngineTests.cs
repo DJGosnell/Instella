@@ -21,11 +21,11 @@ using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Core.Processes;
 using Instella.Installer.Runtime.Core.Update;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
-[TestFixture]
 public partial class UpdaterEngineTests
 {
     private static readonly TimeSpan[] NoDelays = [TimeSpan.Zero];
@@ -38,7 +38,7 @@ public partial class UpdaterEngineTests
     private string _root = null!;
     private InMemoryFileSystem _fs = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _keyA = ReleaseKeys.Generate();
@@ -47,7 +47,7 @@ public partial class UpdaterEngineTests
         _fs = new InMemoryFileSystem();
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _keyA.Dispose();
@@ -62,17 +62,16 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Tree().Keys, Is.EquivalentTo(new[] { "App.exe", "same.dll", "lib/new.dll", "instella.exe", InstellaOwnedPaths.InstalledManifest }));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v2"));
-        Assert.That(server.Downloaded, Is.EquivalentTo(new[] { "App.exe", "lib/new.dll" }), "unchanged files are not downloaded");
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Tree().Keys).IsEquivalentTo(new[] { "App.exe", "same.dll", "lib/new.dll", "instella.exe", InstellaOwnedPaths.InstalledManifest });
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v2");
+        await Assert.That(server.Downloaded).IsEquivalentTo(new[] { "App.exe", "lib/new.dll" }).Because("unchanged files are not downloaded");
 
         var manifest = await ReadManifest();
-        Assert.That(manifest.Version, Is.EqualTo(V2));
-        Assert.That(manifest.Files.Select(f => f.RelativePath), Is.EquivalentTo(new[] { "App.exe", "same.dll", "lib/new.dll" }));
-        Assert.That(_fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", true)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}post-update{Path.DirectorySeparatorChar}")), Is.Empty,
-            "no transaction leftovers; only the post-update marker");
+        await Assert.That(manifest.Version).IsEqualTo(V2);
+        await Assert.That(manifest.Files.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "App.exe", "same.dll", "lib/new.dll" });
+        await Assert.That(_fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", true)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}post-update{Path.DirectorySeparatorChar}"))).IsEmpty().Because("no transaction leftovers; only the post-update marker");
     }
 
     [Test]
@@ -85,8 +84,8 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That((await ReadManifest()).DownloadToken, Is.EqualTo(token));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That((await ReadManifest()).DownloadToken).IsEqualTo(token);
     }
 
     [Test]
@@ -103,10 +102,10 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server);
 
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
         var after = System.Text.Json.Nodes.JsonNode.Parse(_fs.Snapshot()[Path.GetFullPath(path)])!.AsObject();
-        Assert.That(after["version"]!.GetValue<string>(), Is.EqualTo("2.0.0"));
-        Assert.That(after["futureField"]?.ToJsonString(), Is.EqualTo("""{"a":1}"""));
+        await Assert.That(after["version"]!.GetValue<string>()).IsEqualTo("2.0.0");
+        await Assert.That(after["futureField"]?.ToJsonString()).IsEqualTo("""{"a":1}""");
     }
 
     // ---- a bad patch manifest falls back to a full download ----
@@ -123,9 +122,9 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, usePatch: true);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v2"));
-        Assert.That(server.Downloaded, Is.EqualTo(new[] { "App.exe" }));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEquivalentTo("app-v2", CollectionOrdering.Matching);
+        await Assert.That(server.Downloaded).IsEquivalentTo(new[] { "App.exe" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -138,9 +137,9 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, usePatch: true);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v2"));
-        Assert.That(server.Downloaded, Is.EqualTo(new[] { "App.exe" }), "downloaded in full");
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEquivalentTo("app-v2", CollectionOrdering.Matching);
+        await Assert.That(server.Downloaded).IsEquivalentTo(new[] { "App.exe" }, CollectionOrdering.Matching).Because("downloaded in full");
     }
 
     [Test]
@@ -152,8 +151,8 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, usePatch: true);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(server.Downloaded, Is.Empty, "patched, not downloaded");
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(server.Downloaded).IsEmpty().Because("patched, not downloaded");
     }
 
     // ---- post-update marker ----
@@ -167,28 +166,28 @@ public partial class UpdaterEngineTests
         var result = await new UpdaterEngine(Args(V1, V2, false, false) with { ExtraArgs = ["--open-last"] }, server,
             new FakePlatformServices(), _fs, BsDiffEngine.Instance, NoDelays).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
         var marker = Markers().Single();
-        Assert.That(marker.AppId, Is.EqualTo(AppId));
-        Assert.That(marker.FromVersion, Is.EqualTo(V1));
-        Assert.That(marker.ToVersion, Is.EqualTo(V2));
-        Assert.That(marker.Channel, Is.EqualTo("stable"));
-        Assert.That(marker.Arguments, Is.EqualTo(new[] { "--open-last" }));
-        Assert.That(marker.UpdateId, Has.Length.EqualTo(32));
-        Assert.That(marker.CompletedAt, Is.EqualTo(DateTimeOffset.UtcNow).Within(TimeSpan.FromMinutes(1)));
+        await Assert.That(marker.AppId).IsEqualTo(AppId);
+        await Assert.That(marker.FromVersion).IsEqualTo(V1);
+        await Assert.That(marker.ToVersion).IsEqualTo(V2);
+        await Assert.That(marker.Channel).IsEquivalentTo("stable", CollectionOrdering.Matching);
+        await Assert.That(marker.Arguments).IsEquivalentTo(new[] { "--open-last" }, CollectionOrdering.Matching);
+        await Assert.That(marker.UpdateId).Length().IsEqualTo(32);
+        await Assert.That(marker.CompletedAt).IsEqualTo(DateTimeOffset.UtcNow).Within(TimeSpan.FromMinutes(1));
     }
 
     [Test]
     public async Task SecondUpdate_ReplacesTheMarker()
     {
         Install(new() { ["App.exe"] = B("app-v1") });
-        Assert.That((await Run(new FakeDownloader(Release(V2, new() { ["App.exe"] = B("app-v2") })))).Success, Is.True);
+        await Assert.That((await Run(new FakeDownloader(Release(V2, new() { ["App.exe"] = B("app-v2") })))).Success).IsTrue();
         var v3 = new Version(3, 0, 0);
 
         var result = await Run(new FakeDownloader(Release(v3, new() { ["App.exe"] = B("app-v3") })), from: V2, to: v3);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Markers().Single().ToVersion, Is.EqualTo(v3));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Markers().Single().ToVersion).IsEqualTo(v3);
     }
 
     [Test]
@@ -198,9 +197,9 @@ public partial class UpdaterEngineTests
         var repair = await Run(new FakeDownloader(Release(V1, new() { ["App.exe"] = B("app-v1") })), to: V1, repair: true);
         var failed = await Run(new FakeDownloader(Release(V2, new() { ["App.exe"] = B("app-v2") })) { Override = { ["App.exe"] = B("evil") } });
 
-        Assert.That(repair.Success, Is.True, repair.Error);
-        Assert.That(failed.Success, Is.False);
-        Assert.That(Markers(), Is.Empty);
+        await Assert.That(repair.Success).IsTrue().Because(repair.Error ?? string.Empty);
+        await Assert.That(failed.Success).IsFalse();
+        await Assert.That(Markers()).IsEmpty();
     }
 
     [Test]
@@ -215,9 +214,9 @@ public partial class UpdaterEngineTests
 
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v2"));
-        Assert.That(log, Has.Some.Contains("could not write the post-update marker"));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v2");
+        await Assert.That(log).Contains(x => x.Contains("could not write the post-update marker", StringComparison.Ordinal));
     }
 
     [Test]
@@ -229,9 +228,9 @@ public partial class UpdaterEngineTests
         var result = await new UpdaterEngine(Args(V1, V2, false, false) with { Channel = "beta" }, server,
             new FakePlatformServices(), _fs, BsDiffEngine.Instance, NoDelays).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That((await ReadManifest()).Channel, Is.EqualTo("beta"));
-        Assert.That(Markers().Single().Channel, Is.EqualTo("beta"));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That((await ReadManifest()).Channel).IsEqualTo("beta");
+        await Assert.That(Markers().Single().Channel).IsEqualTo("beta");
     }
 
     [Test]
@@ -243,7 +242,7 @@ public partial class UpdaterEngineTests
             new FakePlatformServices(), _fs, BsDiffEngine.Instance, NoDelays).RunAsync(CancellationToken.None);
 
         // The caller restarts it through IAppLauncher (never elevated); the engine has no process code for it.
-        Assert.That(result.ExecutablePath, Is.EqualTo(SafePath.Combine(_root, "App.exe")));
+        await Assert.That(result.ExecutablePath).IsEqualTo(SafePath.Combine(_root, "App.exe"));
     }
 
     private List<PostUpdateMarker> Markers()
@@ -265,9 +264,9 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server);
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateGeneralFailure));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That((await ReadManifest()).Version, Is.EqualTo(V1));
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateGeneralFailure);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
+        await Assert.That((await ReadManifest()).Version).IsEqualTo(V1);
     }
 
     [Test]
@@ -278,9 +277,9 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, to: V1);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Does.Contain("not newer"));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).Contains("not newer");
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
     }
 
     [Test]
@@ -291,8 +290,8 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server);
 
-        Assert.That(result.Error, Does.Contain("unknown key"));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
+        await Assert.That(result.Error).Contains("unknown key");
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
     }
 
     [Test]
@@ -303,8 +302,8 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server); // UpdaterArgs.Channel defaults to stable
 
-        Assert.That(result.Error, Does.Contain("channel mismatch"));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
+        await Assert.That(result.Error).Contains("channel mismatch");
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
     }
 
     [Test]
@@ -315,9 +314,9 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, from: new Version(0, 9));
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateGeneralFailure));
-        Assert.That(result.Error, Does.Contain("installation changed"));
-        Assert.That(server.ReleaseRequests, Is.Zero);
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateGeneralFailure);
+        await Assert.That(result.Error).Contains("installation changed");
+        await Assert.That(server.ReleaseRequests).IsEqualTo(0);
     }
 
     [Test]
@@ -328,10 +327,10 @@ public partial class UpdaterEngineTests
         var pubB = ReleaseKeys.PublicKeyOf(_keyB);
         var server = new FakeDownloader(Release(V2, new() { ["App.exe"] = B("app-v2") }, rotateTo: [pubA, pubB]));
 
-        Assert.That((await Run(server)).Success, Is.True);
+        await Assert.That((await Run(server)).Success).IsTrue();
 
         var manifest = await ReadManifest();
-        Assert.That(manifest.TrustedKeys!.Select(k => k.KeyId), Is.EquivalentTo(new[] { pubA.KeyId, pubB.KeyId }));
+        await Assert.That(manifest.TrustedKeys!.Select(k => k.KeyId)).IsEquivalentTo(new[] { pubA.KeyId, pubB.KeyId });
     }
 
     [Test]
@@ -346,10 +345,10 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, usePatch: true);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Tree()["App.exe"], Is.EqualTo(v2));
-        Assert.That(Tree().ContainsKey("keep.dll"), Is.True);
-        Assert.That(server.Downloaded, Is.Empty, "the patch replaced the full download");
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Tree()["App.exe"]).IsEquivalentTo(v2, CollectionOrdering.Matching);
+        await Assert.That(Tree().ContainsKey("keep.dll")).IsTrue();
+        await Assert.That(server.Downloaded).IsEmpty().Because("the patch replaced the full download");
     }
 
     [Test]
@@ -362,9 +361,9 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, usePatch: true);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("two"));
-        Assert.That(server.Downloaded, Is.EquivalentTo(new[] { "App.exe" }));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEqualTo("two");
+        await Assert.That(server.Downloaded).IsEquivalentTo(new[] { "App.exe" });
     }
 
     [Test]
@@ -377,9 +376,9 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server, to: V1, repair: true);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That(Text("lib.dll"), Is.EqualTo("lib"));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
+        await Assert.That(Text("lib.dll")).IsEqualTo("lib");
     }
 
     [Test]
@@ -393,10 +392,10 @@ public partial class UpdaterEngineTests
             failing, BsDiffEngine.Instance, NoDelays);
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateRolledBack));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That(Text("b.dll"), Is.EqualTo("b1"));
-        Assert.That((await ReadManifest()).Version, Is.EqualTo(V1));
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateRolledBack);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
+        await Assert.That(Text("b.dll")).IsEqualTo("b1");
+        await Assert.That((await ReadManifest()).Version).IsEqualTo(V1);
     }
 
     [Test]
@@ -407,7 +406,7 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server);
 
-        Assert.That(result.Error, Does.Contain("trusts no publisher keys"));
+        await Assert.That(result.Error).Contains("trusts no publisher keys");
     }
 
     [Test]
@@ -418,13 +417,14 @@ public partial class UpdaterEngineTests
 
         var result = await Run(server);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v2"));
-        Assert.That(Tree().ContainsKey("gone.dll"), Is.False);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v2");
+        await Assert.That(Tree().ContainsKey("gone.dll")).IsFalse();
     }
 
-    [TestCase(true, RegistryHive.CurrentUser)]
-    [TestCase(false, RegistryHive.LocalMachine)]
+    [Test]
+    [Arguments(true, RegistryHive.CurrentUser)]
+    [Arguments(false, RegistryHive.LocalMachine)]
     public async Task Update_SetsTheInstalledAppsEntryToTheNewVersion(bool perUser, RegistryHive hive)
     {
         // Hand test: after an in-app update to 1.4.0, Settings > Apps still listed 1.2.0.
@@ -437,9 +437,9 @@ public partial class UpdaterEngineTests
         var result = await new UpdaterEngine(Args(V1, V2, false, false), server, platform, _fs, BsDiffEngine.Instance, NoDelays)
             .RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(platform.Registry.Get(hive, key, "DisplayVersion"), Is.EqualTo("2.0.0"));
-        Assert.That(platform.Registry.Get(hive, key, "EstimatedSize"), Is.EqualTo(4));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(platform.Registry.Get(hive, key, "DisplayVersion")).IsEqualTo("2.0.0");
+        await Assert.That(platform.Registry.Get(hive, key, "EstimatedSize")).IsEqualTo(4);
     }
 
     [Test]
@@ -452,8 +452,8 @@ public partial class UpdaterEngineTests
         var result = await new UpdaterEngine(Args(V1, V2, false, false), server, platform, _fs, BsDiffEngine.Instance, NoDelays)
             .RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(platform.Registry.Snapshot(), Is.Empty);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(platform.Registry.Snapshot()).IsEmpty();
     }
 
     // ---- Interactive update window ----
@@ -470,12 +470,12 @@ public partial class UpdaterEngineTests
             Engine(server), "App", V2, repair: false, (t, pages, states) => host = new WindowHost(states[0], pages[0]) { Action = HostAction.Wait },
             CancellationToken.None, restart: true, countdown: TimeSpan.FromMilliseconds(200), onRestart: restarts.Add);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(host!.Closed, Is.True, "the countdown closes the window");
-        Assert.That(host.Locked, Is.True, "Cancel is disabled once the commit starts");
-        Assert.That(host.Statuses, Has.Some.StartsWith("Restarting in"));
-        Assert.That(host.Label, Is.EqualTo("&Restart now"));
-        Assert.That(restarts.Single().ExecutablePath, Is.EqualTo(SafePath.Combine(_root, "App.exe")));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(host!.Closed).IsTrue().Because("the countdown closes the window");
+        await Assert.That(host.Locked).IsTrue().Because("Cancel is disabled once the commit starts");
+        await Assert.That(host.Statuses).Contains(x => x.StartsWith("Restarting in", StringComparison.Ordinal));
+        await Assert.That(host.Label).IsEqualTo("&Restart now");
+        await Assert.That(restarts.Single().ExecutablePath).IsEqualTo(SafePath.Combine(_root, "App.exe"));
     }
 
     [Test]
@@ -490,9 +490,9 @@ public partial class UpdaterEngineTests
             Engine(server), "App", V2, repair: false, (t, pages, states) => new WindowHost(states[0], pages[0]) { Action = HostAction.PressContinue },
             CancellationToken.None, restart: true, countdown: TimeSpan.FromSeconds(30), onRestart: _ => restarts++);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(restarts, Is.EqualTo(1));
-        Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(20)), "no waiting for the countdown");
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(restarts).IsEqualTo(1);
+        await Assert.That(clock.Elapsed).IsLessThan(TimeSpan.FromSeconds(20)).Because("no waiting for the countdown");
     }
 
     [Test]
@@ -507,11 +507,11 @@ public partial class UpdaterEngineTests
             Engine(server), "App", V2, repair: false, (t, pages, states) => host = new WindowHost(states[0], pages[0]),
             CancellationToken.None, restart: false, countdown: TimeSpan.FromSeconds(5), onRestart: _ => restarts++);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(host!.Closed, Is.False, "the result stays on screen");
-        Assert.That(host.State.Bool(Instella.Installer.Runtime.Runners.UpdateWindow.Succeeded), Is.True);
-        Assert.That(host.Label, Is.EqualTo("&Close"));
-        Assert.That(restarts, Is.Zero);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(host!.Closed).IsFalse().Because("the result stays on screen");
+        await Assert.That(host.State.Bool(Instella.Installer.Runtime.Runners.UpdateWindow.Succeeded)).IsTrue();
+        await Assert.That(host.Label).IsEqualTo("&Close");
+        await Assert.That(restarts).IsEqualTo(0);
     }
 
     [Test]
@@ -526,10 +526,10 @@ public partial class UpdaterEngineTests
             Engine(server), "App", V2, repair: false, (t, pages, states) => host = new WindowHost(states[0], pages[0]) { Action = HostAction.Wait },
             CancellationToken.None, restart: true, countdown: TimeSpan.Zero, onRestart: _ => restarts++);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(host!.Closed, Is.True);
-        Assert.That(host.State.Bool(Instella.Installer.Runtime.Runners.UpdateWindow.Succeeded), Is.False, "no success page is shown");
-        Assert.That(restarts, Is.EqualTo(1));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(host!.Closed).IsTrue();
+        await Assert.That(host.State.Bool(Instella.Installer.Runtime.Runners.UpdateWindow.Succeeded)).IsFalse().Because("no success page is shown");
+        await Assert.That(restarts).IsEqualTo(1);
     }
 
     [Test]
@@ -544,9 +544,9 @@ public partial class UpdaterEngineTests
             Engine(server), "App", V2, repair: false, (t, pages, states) => host = new WindowHost(states[0], pages[0]) { Action = HostAction.PressClose },
             CancellationToken.None, restart: true, countdown: TimeSpan.FromSeconds(30), onRestart: _ => restarts++);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(host!.Closed, Is.True, "closing is not intercepted once the result is shown");
-        Assert.That(restarts, Is.EqualTo(1));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(host!.Closed).IsTrue().Because("closing is not intercepted once the result is shown");
+        await Assert.That(restarts).IsEqualTo(1);
     }
 
     [Test]
@@ -561,11 +561,11 @@ public partial class UpdaterEngineTests
             Engine(server), "App", V2, repair: false, (t, pages, states) => host = new WindowHost(states[0], pages[0]), CancellationToken.None,
             restart: true, countdown: TimeSpan.FromSeconds(5), onRestart: _ => restarts++);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(host!.Closed, Is.False);
-        Assert.That(host.State.Bool(Instella.Installer.Runtime.Runners.InteractivePageStateKeys.CanFinish), Is.True);
-        Assert.That(host.State.Text(Instella.Installer.Runtime.Runners.InteractivePageStateKeys.Status), Does.StartWith("Update failed"));
-        Assert.That(restarts, Is.Zero);
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(host!.Closed).IsFalse();
+        await Assert.That(host.State.Bool(Instella.Installer.Runtime.Runners.InteractivePageStateKeys.CanFinish)).IsTrue();
+        await Assert.That(host.State.Text(Instella.Installer.Runtime.Runners.InteractivePageStateKeys.Status)).StartsWith("Update failed");
+        await Assert.That(restarts).IsEqualTo(0);
     }
 
     private UpdaterEngine Engine(FakeDownloader server) =>
@@ -626,7 +626,7 @@ public partial class UpdaterEngineTests
         public void Dispose() { }
     }
 
-    [Test, Platform("Win"), SupportedOSPlatform("windows")]
+    [Test, RunOn(OS.Windows), SupportedOSPlatform("windows")]
     public async Task Update_ClosesAnyProgramUsingTheAppsFiles_NotOnlyTheAppExe()
     {
         Install(new() { ["App.exe"] = B("app-v1") });
@@ -640,11 +640,11 @@ public partial class UpdaterEngineTests
         };
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(helper.WaitForExit(5000), Is.True, "a program not named like the app, but using its files, was closed");
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(helper.WaitForExit(5000)).IsTrue().Because("a program not named like the app, but using its files, was closed");
     }
 
-    [Test, Platform("Win"), SupportedOSPlatform("windows")]
+    [Test, RunOn(OS.Windows), SupportedOSPlatform("windows")]
     public async Task Update_Silent_ProgramThatWillNotClose_FailsWithoutForceClose()
     {
         Install(new() { ["App.exe"] = B("app-v1") });
@@ -660,9 +660,9 @@ public partial class UpdaterEngineTests
         var stillRunning = !helper.HasExited;
         helper.Kill();
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateAppCouldNotClose));
-        Assert.That(stillRunning, Is.True, "without --allow-force-close nothing is ended");
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateAppCouldNotClose);
+        await Assert.That(stillRunning).IsTrue().Because("without --allow-force-close nothing is ended");
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
     }
 
     /// <summary>A windowless process that runs until it is ended (<c>cmd /c pause</c> on a redirected stdin).</summary>

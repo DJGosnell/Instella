@@ -3,7 +3,7 @@ using Instella.Server.Data.Entities;
 using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Services;
 
@@ -11,127 +11,120 @@ namespace Instella.Server.Tests.Services;
 /// Changing a package's release approval and its publisher keys: logged, never publishes anything,
 /// tightening applies at once, and held releases always keep a key to verify against.
 /// </summary>
-[TestFixture]
 public sealed class ReleaseApprovalSettingTests
 {
-    private ReleaseTestBed _bed = null!;
-
-    private ReleaseApprovalService Approvals => _bed.Fixture.ReleaseApprovals;
-
-    [TearDown]
-    public void TearDown() => _bed.Dispose();
-
-    [TestCase(ReleaseApproval.Delayed)]
-    [TestCase(ReleaseApproval.Required)]
+    [Test]
+    [Arguments(ReleaseApproval.Delayed)]
+    [Arguments(ReleaseApproval.Required)]
     public async Task HoldingReleases_NeedsARegisteredPublisherKey(ReleaseApproval approval)
     {
-        _bed = await ReleaseTestBed.CreateAsync(registerKey: false);
+        using var bed = await ReleaseTestBed.CreateAsync(registerKey: false);
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => Approvals.SetReleaseApprovalAsync(_bed.Package.Id, approval, 1440, "admin"));
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, approval, 1440, "admin"));
 
-        Assert.That(ex!.Message, Does.Contain("publisher key"));
+        await Assert.That(ex!.Message).Contains("publisher key");
     }
 
-    [TestCase(9)]
-    [TestCase(43201)]
+    [Test]
+    [Arguments(9)]
+    [Arguments(43201)]
     public async Task TheDelay_MustBeInRange(int minutes)
     {
-        _bed = await ReleaseTestBed.CreateAsync();
+        using var bed = await ReleaseTestBed.CreateAsync();
 
-        Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Approvals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Delayed, minutes, "admin"));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+            bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Delayed, minutes, "admin"));
     }
 
     [Test]
     public async Task EveryChange_IsLogged_WithTheAdmin()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
+        using var bed = await ReleaseTestBed.CreateAsync();
 
-        await Approvals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Delayed, 60, "alice");
-        await Approvals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Delayed, 60, "alice");   // no change, no entry
+        await bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Delayed, 60, "alice");
+        await bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Delayed, 60, "alice");   // no change, no entry
 
-        var entries = await _bed.EventsAsync(SecurityEventType.ReleaseApprovalChanged);
-        Assert.That(entries.Select(e => (e.Username, e.Details)), Is.EqualTo(new[] { ((string?)"alice", (string?)"Automatic → Delayed (1 h)") }));
+        var entries = await bed.EventsAsync(SecurityEventType.ReleaseApprovalChanged);
+        await Assert.That(entries.Select(e => (e.Username, e.Details))).IsEquivalentTo(new[] { ((string?)"alice", (string?)"Automatic → Delayed (1 h)") }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task SwitchingToRequired_CancelsRunningDelayTimers()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Delayed);
-        await _bed.UploadSignedAsync("1.0.0");
-        await _bed.UploadSignedAsync("1.0.0", Models.TargetOS.Linux);
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Delayed);
+        await bed.UploadSignedAsync("1.0.0");
+        await bed.UploadSignedAsync("1.0.0", Models.TargetOS.Linux);
 
-        await Approvals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Required, 1440, "alice");
+        await bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Required, 1440, "alice");
 
-        Assert.That(await _bed.Fixture.Db.VersionBuilds.AllAsync(b => b.State == BuildState.Pending && b.PublishAfter == null), Is.True);
-        Assert.That((await _bed.EventsAsync(SecurityEventType.ReleaseApprovalChanged)).Last().Details,
-            Is.EqualTo("Delayed (24 h) → Required; 2 pending timer(s) cancelled"));
+        await Assert.That(await bed.Fixture.Db.VersionBuilds.AllAsync(b => b.State == BuildState.Pending && b.PublishAfter == null)).IsTrue();
+        await Assert.That((await bed.EventsAsync(SecurityEventType.ReleaseApprovalChanged)).Last().Details).IsEqualTo("Delayed (24 h) → Required; 2 pending timer(s) cancelled");
     }
 
     [Test]
     public async Task Loosening_PublishesNothing()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        await bed.UploadSignedAsync("1.0.0");
 
-        await Approvals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Automatic, 1440, "alice");
+        await bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Automatic, 1440, "alice");
 
-        Assert.That((await _bed.BuildAsync("1.0.0")).State, Is.EqualTo(BuildState.Pending), "only a decision publishes a held release");
-        Assert.That(await _bed.LatestAsync(), Is.Null);
-        Assert.That((await _bed.UploadSignedAsync("2.0.0")).State, Is.EqualTo(BuildState.Published), "later uploads follow the new setting");
+        await Assert.That((await bed.BuildAsync("1.0.0")).State).IsEqualTo(BuildState.Pending).Because("only a decision publishes a held release");
+        await Assert.That(await bed.LatestAsync()).IsNull();
+        await Assert.That((await bed.UploadSignedAsync("2.0.0")).State).IsEqualTo(BuildState.Published).Because("later uploads follow the new setting");
     }
 
     [Test]
     public async Task ShorteningTheDelay_KeepsExistingTimers()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Delayed);
-        var before = (await _bed.UploadSignedAsync("1.0.0")).PublishAfter;
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Delayed);
+        var before = (await bed.UploadSignedAsync("1.0.0")).PublishAfter;
 
-        await Approvals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Delayed, 10, "alice");
+        await bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Delayed, 10, "alice");
 
-        Assert.That((await _bed.BuildAsync("1.0.0")).PublishAfter, Is.EqualTo(before));
+        await Assert.That((await bed.BuildAsync("1.0.0")).PublishAfter).IsEqualTo(before);
     }
 
     [Test]
     public async Task TheLastKey_CannotBeRemoved_WhileReleasesAreHeld()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var key = await _bed.Fixture.Db.PackagePublisherKeys.SingleAsync();
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var key = await bed.Fixture.Db.PackagePublisherKeys.SingleAsync();
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => _bed.Fixture.PackageService.RemovePublisherKeyAsync(key.Id, "alice"));
-        Assert.That(ex!.Message, Does.Contain("last publisher key"));
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => bed.Fixture.PackageService.RemovePublisherKeyAsync(key.Id, "alice"));
+        await Assert.That(ex!.Message).Contains("last publisher key");
 
-        await _bed.UploadSignedAsync("1.0.0");
-        await Approvals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Automatic, 1440, "alice");
-        ex = Assert.ThrowsAsync<InvalidOperationException>(() => _bed.Fixture.PackageService.RemovePublisherKeyAsync(key.Id, "alice"));
-        Assert.That(ex!.Message, Does.Contain("pending approval"));
+        await bed.UploadSignedAsync("1.0.0");
+        await bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Automatic, 1440, "alice");
+        ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => bed.Fixture.PackageService.RemovePublisherKeyAsync(key.Id, "alice"));
+        await Assert.That(ex!.Message).Contains("pending approval");
 
-        var build = await _bed.BuildAsync("1.0.0");
-        await Approvals.RejectAsync(build.Id, null, null, ReleaseActor.Admin("alice"));
-        Assert.That(await _bed.Fixture.PackageService.RemovePublisherKeyAsync(key.Id, "alice"), Is.True);
+        var build = await bed.BuildAsync("1.0.0");
+        await bed.Fixture.ReleaseApprovals.RejectAsync(build.Id, null, null, ReleaseActor.Admin("alice"));
+        await Assert.That(await bed.Fixture.PackageService.RemovePublisherKeyAsync(key.Id, "alice")).IsTrue();
     }
 
     [Test]
     public async Task KeyChanges_AreLogged()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
+        using var bed = await ReleaseTestBed.CreateAsync();
         using var backup = ReleaseKeys.Generate();
-        var added = await _bed.Fixture.PackageService.AddPublisherKeyAsync(_bed.Package.Id, ReleaseKeys.PublicKeyOf(backup).PublicKey,
+        var added = await bed.Fixture.PackageService.AddPublisherKeyAsync(bed.Package.Id, ReleaseKeys.PublicKeyOf(backup).PublicKey,
             "backup", "alice");
-        await _bed.Fixture.PackageService.RemovePublisherKeyAsync(added.Id, "bob");
+        await bed.Fixture.PackageService.RemovePublisherKeyAsync(added.Id, "bob");
 
-        var addedEntry = (await _bed.EventsAsync(SecurityEventType.PublisherKeyAdded)).Last();
-        var removedEntry = (await _bed.EventsAsync(SecurityEventType.PublisherKeyRemoved)).Single();
-        Assert.That((addedEntry.Username, addedEntry.Details), Is.EqualTo(("alice", $"{added.KeyId} (backup)")));
-        Assert.That((removedEntry.Username, removedEntry.PackageId), Is.EqualTo(("bob", ReleaseTestBed.PackageId)));
+        var addedEntry = (await bed.EventsAsync(SecurityEventType.PublisherKeyAdded)).Last();
+        var removedEntry = (await bed.EventsAsync(SecurityEventType.PublisherKeyRemoved)).Single();
+        await Assert.That((addedEntry.Username, addedEntry.Details)).IsEqualTo(("alice", $"{added.KeyId} (backup)"));
+        await Assert.That((removedEntry.Username, removedEntry.PackageId)).IsEqualTo(("bob", ReleaseTestBed.PackageId));
     }
 
     [Test]
     public async Task AKey_CannotBothUploadAndApprove()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
+        using var bed = await ReleaseTestBed.CreateAsync();
 
-        Assert.ThrowsAsync<ArgumentException>(() => _bed.Fixture.AuthService.CreateApiKeyAsync("both", ApiKeyScope.Admin,
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => bed.Fixture.AuthService.CreateApiKeyAsync("both", ApiKeyScope.Admin,
             canUpload: true, canApproveReleases: true));
     }
 }

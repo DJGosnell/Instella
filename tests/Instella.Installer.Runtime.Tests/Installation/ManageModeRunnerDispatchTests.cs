@@ -12,7 +12,6 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Windows;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -25,12 +24,11 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// any host without popping a native window, a confirmation MessageBox, or the
 /// detached cmd.exe self-delete trampoline the real uninstaller schedules.
 /// </summary>
-[TestFixture]
 public sealed class ManageModeRunnerDispatchTests
 {
     private readonly List<string> _tempDirs = new();
 
-    [TearDown]
+    [After(Test)]
     public void Cleanup()
     {
         foreach (var dir in _tempDirs)
@@ -97,8 +95,8 @@ public sealed class ManageModeRunnerDispatchTests
     {
         var (exit, messages) = await CheckForUpdatesAsync(new ThrowingHandler(new TaskCanceledException("timed out")));
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UpdateServerUnreachable));
-        Assert.That(messages.Errors.Single().Text, Does.StartWith("Could not check for updates: the server did not answer in time."));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UpdateServerUnreachable);
+        await Assert.That(messages.Errors.Single().Text).StartsWith("Could not check for updates: the server did not answer in time.");
     }
 
     [Test]
@@ -107,8 +105,8 @@ public sealed class ManageModeRunnerDispatchTests
         // A captive portal answers 200 with an HTML page.
         var (exit, messages) = await CheckForUpdatesAsync(new HtmlHandler());
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UpdateServerUnreachable));
-        Assert.That(messages.Errors.Single().Text, Does.StartWith("Could not check for updates: the server's reply was not an update check."));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UpdateServerUnreachable);
+        await Assert.That(messages.Errors.Single().Text).StartsWith("Could not check for updates: the server's reply was not an update check.");
     }
 
     private async Task<(InstellaExitCode Exit, Tests.Runners.RecordingMessages Messages)> CheckForUpdatesAsync(System.Net.Http.HttpMessageHandler handler)
@@ -151,8 +149,8 @@ public sealed class ManageModeRunnerDispatchTests
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.Manage, dir, IsSilent: true);
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(calls, Is.EqualTo(0), "silent manage must stay headless and never launch the UI");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(calls).IsEqualTo(0).Because("silent manage must stay headless and never launch the UI");
     }
 
     [Test]
@@ -169,8 +167,8 @@ public sealed class ManageModeRunnerDispatchTests
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.Manage, dir, IsSilent: false);
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(calls, Is.EqualTo(0), "no manifest means no manager UI");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(calls).IsEqualTo(0).Because("no manifest means no manager UI");
     }
 
     [Test]
@@ -182,11 +180,12 @@ public sealed class ManageModeRunnerDispatchTests
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.Manage, dir, IsSilent: false);
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
     }
 
-    [TestCase(2, false)] // ManagerAction.Update (internal, so passed as its value)
-    [TestCase(3, true)]  // ManagerAction.Repair
+    [Test]
+    [Arguments(2, false)] // ManagerAction.Update (internal, so passed as its value)
+    [Arguments(3, true)]  // ManagerAction.Repair
     public async Task ManagerUpdateAndRepair_delegateToUpdateHandoff(int actionValue, bool expectRepair)
     {
         var action = (ManagerAction)actionValue;
@@ -202,8 +201,8 @@ public sealed class ManageModeRunnerDispatchTests
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.Manage, dir, IsSilent: false);
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UpdateRolledBack), "the engine's exit code is propagated");
-        Assert.That(seen, Is.EqualTo((dir, expectRepair, new Version(2, 0, 0))));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UpdateRolledBack).Because("the engine's exit code is propagated");
+        await Assert.That(seen).IsEqualTo((dir, expectRepair, new Version(2, 0, 0)));
     }
 
     [Test]
@@ -216,8 +215,8 @@ public sealed class ManageModeRunnerDispatchTests
 
         await runner.RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Manage, dir), CancellationToken.None);
 
-        Assert.That(seenUpdate, Is.False);
-        Assert.That(seenRepair, Is.False);
+        await Assert.That(seenUpdate).IsFalse();
+        await Assert.That(seenRepair).IsFalse();
     }
 
     [Test]
@@ -239,12 +238,12 @@ public sealed class ManageModeRunnerDispatchTests
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.Manage, dir, IsSilent: false);
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(handoffCalls, Is.EqualTo(1));
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UninstallFilesLocked), "manager returns the uninstall pipeline's exit code");
-        Assert.That(seen, Is.Not.Null);
-        Assert.That(seen!.Value.Mode, Is.EqualTo(InstallerMode.Uninstall));
-        Assert.That(seen.Value.InstallPath, Is.EqualTo(dir));
-        Assert.That(seen.Value.IsSilent, Is.False, "interactive uninstall keeps the confirmation dialog");
+        await Assert.That(handoffCalls).IsEqualTo(1);
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UninstallFilesLocked).Because("manager returns the uninstall pipeline's exit code");
+        await Assert.That(seen).IsNotNull();
+        await Assert.That(seen!.Value.Mode).IsEqualTo(InstallerMode.Uninstall);
+        await Assert.That(seen.Value.InstallPath).IsEqualTo(dir);
+        await Assert.That(seen.Value.IsSilent).IsFalse().Because("interactive uninstall keeps the confirmation dialog");
     }
 
     [Test]
@@ -264,25 +263,25 @@ public sealed class ManageModeRunnerDispatchTests
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.Manage, dir, IsSilent: false);
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(seenApp, Is.EqualTo("Acme Suite"), "app name comes from the on-disk manifest");
-        Assert.That(seenVer, Is.EqualTo("4.5.6"));
-        Assert.That(seenPath, Is.EqualTo(dir));
-        Assert.That(seenServer, Is.EqualTo("https://updates.example.com"), "server url comes from the installed manifest");
-        Assert.That(seenUpdate, Is.True, "Check for Updates is offered when the installation has a server");
-        Assert.That(seenRepair, Is.True, "repair is offered");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(seenApp).IsEqualTo("Acme Suite").Because("app name comes from the on-disk manifest");
+        await Assert.That(seenVer).IsEqualTo("4.5.6");
+        await Assert.That(seenPath).IsEqualTo(dir);
+        await Assert.That(seenServer).IsEqualTo("https://updates.example.com").Because("server url comes from the installed manifest");
+        await Assert.That(seenUpdate).IsTrue().Because("Check for Updates is offered when the installation has a server");
+        await Assert.That(seenRepair).IsTrue().Because("repair is offered");
     }
 
     [Test]
-    public void DefaultManagerUiLauncher_onNonWindows_returnsNone()
+    public async Task DefaultManagerUiLauncher_onNonWindows_returnsNone()
     {
         if (OperatingSystem.IsWindows())
-            Assert.Ignore("On Windows the default launcher shows a real window; the non-Windows headless contract is asserted on other hosts.");
+            Skip.Test("On Windows the default launcher shows a real window; the non-Windows headless contract is asserted on other hosts.");
 
         var action = ManageModeRunner.DefaultManagerUiLauncher(
             "App", "1.0.0", "/opt/app", serverUrl: null, updateAvailable: false, repairAvailable: true);
 
-        Assert.That(action, Is.EqualTo(ManagerAction.None));
+        await Assert.That(action).IsEqualTo(ManagerAction.None);
     }
 
     private sealed class NullLogger : IInstellaLogger

@@ -8,7 +8,6 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Core.Transactions;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
@@ -16,34 +15,33 @@ namespace Instella.Installer.Runtime.Tests.Transactions;
 /// One Instella process per install folder. Without the lock, opening Uninstall while the
 /// updater commits would run recovery, which rolls the live commit back halfway through its renames.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel]
 public class InstallRootLockTests
 {
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _root = Path.Combine(Path.GetTempPath(), "instella-lock-tests", Guid.NewGuid().ToString("N"));
         InstallRootLock.ForceSeparateOwner = true;
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => InstallRootLock.ForceSeparateOwner = false;
 
     [Test]
     public async Task SecondOwner_TimesOutWhileHeld_AndSucceedsAfterRelease()
     {
         var first = await InstallRootLock.TryAcquireAsync(_root, TimeSpan.FromSeconds(1), CancellationToken.None);
-        Assert.That(first, Is.Not.Null);
+        await Assert.That(first).IsNotNull();
 
         var second = await InstallRootLock.TryAcquireAsync(_root, TimeSpan.FromMilliseconds(100), CancellationToken.None);
-        Assert.That(second, Is.Null, "busy while the first owner holds it");
+        await Assert.That(second).IsNull().Because("busy while the first owner holds it");
 
         await first!.DisposeAsync();
         var third = await InstallRootLock.TryAcquireAsync(_root, TimeSpan.FromSeconds(5), CancellationToken.None);
-        Assert.That(third, Is.Not.Null);
+        await Assert.That(third).IsNotNull();
         await third!.DisposeAsync();
     }
 
@@ -58,7 +56,7 @@ public class InstallRootLockTests
         await Task.Run(async () => await held!.DisposeAsync());
 
         var again = await InstallRootLock.TryAcquireAsync(_root, TimeSpan.FromSeconds(5), CancellationToken.None);
-        Assert.That(again, Is.Not.Null);
+        await Assert.That(again).IsNotNull();
         await again!.DisposeAsync();
     }
 
@@ -68,23 +66,25 @@ public class InstallRootLockTests
         InstallRootLock.ForceSeparateOwner = false;
         var outer = await InstallRootLock.TryAcquireAsync(_root, TimeSpan.FromSeconds(1), CancellationToken.None);
         var inner = await InstallRootLock.TryAcquireAsync(_root, TimeSpan.FromMilliseconds(100), CancellationToken.None);
-        Assert.That(inner, Is.Not.Null, "Manage and the updater it drives share one hold");
+        await Assert.That(inner).IsNotNull().Because("Manage and the updater it drives share one hold");
 
         await inner!.DisposeAsync();
         InstallRootLock.ForceSeparateOwner = true;
         var other = await InstallRootLock.TryAcquireAsync(_root, TimeSpan.FromMilliseconds(100), CancellationToken.None);
-        Assert.That(other, Is.Null, "the outer hold is still there");
+        await Assert.That(other).IsNull().Because("the outer hold is still there");
 
         await outer!.DisposeAsync();
     }
 
     [Test]
-    public void TheName_IsTheSameForEverySpellingOfTheFolder()
+    public async Task TheName_IsTheSameForEverySpellingOfTheFolder()
     {
-        Assert.That(InstallRootLock.MutexName(_root + Path.DirectorySeparatorChar), Is.EqualTo(InstallRootLock.MutexName(_root)));
+        await Assert.That(InstallRootLock.MutexName(_root + Path.DirectorySeparatorChar)).IsEqualTo(InstallRootLock.MutexName(_root));
         if (OperatingSystem.IsWindows())
-            Assert.That(InstallRootLock.MutexName(_root.ToUpperInvariant()), Is.EqualTo(InstallRootLock.MutexName(_root)));
-        Assert.That(InstallRootLock.MutexName(_root), Does.StartWith(@"Global\Instella-").And.Length.EqualTo(@"Global\Instella-".Length + 32));
+            await Assert.That(InstallRootLock.MutexName(_root.ToUpperInvariant())).IsEqualTo(InstallRootLock.MutexName(_root));
+        var name = InstallRootLock.MutexName(_root);
+        await Assert.That(name).StartsWith(@"Global\Instella-");
+        await Assert.That(name.Length).IsEqualTo(@"Global\Instella-".Length + 32);
     }
 
     [Test]
@@ -105,8 +105,8 @@ public class InstallRootLockTests
             LockTimeout = TimeSpan.FromMilliseconds(100),
         }.RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Uninstall, _root, IsSilent: true), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.InstallationBusy));
-        Assert.That(fs.Exists(Path.Combine(_root, InstellaOwnedPaths.InstalledManifest)), Is.True, "nothing was touched");
-        Assert.That(sink.Entries, Has.Some.Matches<InstellaLogEntry>(e => e.Message.Contains("Another setup, update or uninstall of App is running")));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.InstallationBusy);
+        await Assert.That(fs.Exists(Path.Combine(_root, InstellaOwnedPaths.InstalledManifest))).IsTrue().Because("nothing was touched");
+        await Assert.That(sink.Entries).Contains(e => e.Message.Contains("Another setup, update or uninstall of App is running", StringComparison.Ordinal));
     }
 }

@@ -13,75 +13,75 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
 /// <summary>Cleanup is tombstone-authorised and refuses anything else.</summary>
-[TestFixture]
 public class CleanupGuardTests
 {
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _root = Path.Combine(Path.GetTempPath(), "instella-cleanup-tests", Guid.NewGuid().ToString("N"), "QuickNotes");
         Directory.CreateDirectory(_root);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         try { Directory.Delete(Path.GetDirectoryName(_root)!, recursive: true); } catch { /* best effort */ }
     }
 
     [Test]
-    public void RefusesVolumeRoot() =>
-        Assert.That(CleanupModeRunner.ValidateCleanupTarget(Path.GetPathRoot(Path.GetTempPath())!, "t"), Does.Contain("volume root"));
+    public async Task RefusesVolumeRoot() =>
+        await Assert.That(CleanupModeRunner.ValidateCleanupTarget(Path.GetPathRoot(Path.GetTempPath())!, "t")).Contains("volume root");
 
-    [TestCase(Environment.SpecialFolder.UserProfile)]
-    [TestCase(Environment.SpecialFolder.ProgramFiles)]
-    [TestCase(Environment.SpecialFolder.LocalApplicationData)]
-    public void RefusesProtectedFolders(Environment.SpecialFolder folder)
+    [Test]
+    [Arguments(Environment.SpecialFolder.UserProfile)]
+    [Arguments(Environment.SpecialFolder.ProgramFiles)]
+    [Arguments(Environment.SpecialFolder.LocalApplicationData)]
+    public async Task RefusesProtectedFolders(Environment.SpecialFolder folder)
     {
         var path = Environment.GetFolderPath(folder);
-        if (string.IsNullOrEmpty(path)) Assert.Ignore($"{folder} is not defined on this host");
-        Assert.That(CleanupModeRunner.ValidateCleanupTarget(path, "t"), Does.Contain("protected folder"));
+        if (string.IsNullOrEmpty(path)) Skip.Test($"{folder} is not defined on this host");
+        await Assert.That(CleanupModeRunner.ValidateCleanupTarget(path, "t")).Contains("protected folder");
     }
 
     [Test]
-    public void RefusesAnAncestorOfAProtectedFolder()
+    public async Task RefusesAnAncestorOfAProtectedFolder()
     {
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var parent = Path.GetDirectoryName(profile.TrimEnd('\\', '/'));
-        if (string.IsNullOrEmpty(parent) || Path.GetPathRoot(parent) == parent) Assert.Ignore("no ancestor below the volume root");
-        Assert.That(CleanupModeRunner.ValidateCleanupTarget(parent, "t"), Does.Contain("protected folder"));
+        if (string.IsNullOrEmpty(parent) || Path.GetPathRoot(parent) == parent) Skip.Test("no ancestor below the volume root");
+        await Assert.That(CleanupModeRunner.ValidateCleanupTarget(parent, "t")).Contains("protected folder");
     }
 
     [Test]
-    public void RefusesAFolderWithoutATombstone() =>
-        Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "t"), Is.EqualTo("no uninstall tombstone"));
+    public async Task RefusesAFolderWithoutATombstone() =>
+        await Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "t")).IsEqualTo("no uninstall tombstone");
 
     [Test]
-    public void RefusesAWrongToken()
+    public async Task RefusesAWrongToken()
     {
         WriteTombstone(_root, "right-token", _root, ["instella.exe"]);
-        Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "wrong-token"), Is.EqualTo("tombstone token mismatch"));
+        await Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "wrong-token")).IsEqualTo("tombstone token mismatch");
     }
 
     [Test]
-    public void RefusesATombstoneForAnotherRoot()
+    public async Task RefusesATombstoneForAnotherRoot()
     {
         WriteTombstone(_root, "tok", Path.Combine(Path.GetTempPath(), "elsewhere"), ["instella.exe"]);
-        Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "tok"), Is.EqualTo("tombstone root mismatch"));
+        await Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "tok")).IsEqualTo("tombstone root mismatch");
     }
 
     [Test]
-    public void AcceptsAMatchingTombstone()
+    public async Task AcceptsAMatchingTombstone()
     {
         WriteTombstone(_root, "tok", _root, ["instella.exe"]);
-        Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "tok"), Is.Null);
+        await Assert.That(CleanupModeRunner.ValidateCleanupTarget(_root, "tok")).IsNull();
     }
 
     [Test]
@@ -95,11 +95,11 @@ public class CleanupGuardTests
 
         var exit = await Cleanup("tok");
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(File.Exists(Path.Combine(_root, "instella.exe")), Is.False);
-        Assert.That(File.Exists(Path.Combine(_root, "data", "notes.txt")), Is.True, "files Instella did not install stay");
-        Assert.That(Directory.Exists(Path.Combine(_root, ".instella")), Is.False);
-        Assert.That(Directory.Exists(Path.Combine(_root, "empty")), Is.False, "empty directories go");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(File.Exists(Path.Combine(_root, "instella.exe"))).IsFalse();
+        await Assert.That(File.Exists(Path.Combine(_root, "data", "notes.txt"))).IsTrue().Because("files Instella did not install stay");
+        await Assert.That(Directory.Exists(Path.Combine(_root, ".instella"))).IsFalse();
+        await Assert.That(Directory.Exists(Path.Combine(_root, "empty"))).IsFalse().Because("empty directories go");
     }
 
     [Test]
@@ -110,8 +110,8 @@ public class CleanupGuardTests
 
         var exit = await Cleanup("nope");
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UsageInvalidArgs));
-        Assert.That(File.Exists(Path.Combine(_root, "instella.exe")), Is.True);
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(File.Exists(Path.Combine(_root, "instella.exe"))).IsTrue();
     }
 
     [Test]
@@ -139,13 +139,13 @@ public class CleanupGuardTests
         using (new FileStream(stub, FileMode.Open, FileAccess.Read, FileShare.None))
             exit = await uninstall.RunAsync(new DispatchResult(DispatchKind.Mode, InstallerMode.Uninstall, _root, IsSilent: true), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(launched, Is.Not.Null, "cleanup was scheduled for the locked stub");
-        Assert.That(CleanupModeRunner.ReadTombstone(_root)!.Remaining, Is.EqualTo(new[] { InstellaOwnedPaths.StubFileName }));
-        Assert.That(File.Exists(Path.Combine(_root, "App.exe")), Is.False);
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(launched).IsNotNull().Because("cleanup was scheduled for the locked stub");
+        await Assert.That(CleanupModeRunner.ReadTombstone(_root)!.Remaining).IsEquivalentTo(new[] { InstellaOwnedPaths.StubFileName }, CollectionOrdering.Matching);
+        await Assert.That(File.Exists(Path.Combine(_root, "App.exe"))).IsFalse();
 
-        Assert.That(await Cleanup(launched!.Value.Token), Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(Directory.Exists(_root), Is.False, "nothing is left of the install directory");
+        await Assert.That(await Cleanup(launched!.Value.Token)).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(Directory.Exists(_root)).IsFalse().Because("nothing is left of the install directory");
     }
 
     private Task<InstellaExitCode> Cleanup(string token) =>

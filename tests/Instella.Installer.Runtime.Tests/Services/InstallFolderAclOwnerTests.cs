@@ -2,7 +2,6 @@ using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Instella.Installer.Runtime.Core.Security;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -10,7 +9,7 @@ namespace Instella.Installer.Runtime.Tests.Services;
 public partial class InstallFolderAclTests
 {
     [Test]
-    public void AnInstallFolderOwnedByTheInstallingUser_InAParentTheUserCanWrite_IsReported()
+    public async Task AnInstallFolderOwnedByTheInstallingUser_InAParentTheUserCanWrite_IsReported()
     {
         var app = Path.Combine(_temp, "App");
         Directory.CreateDirectory(app);
@@ -21,8 +20,7 @@ public partial class InstallFolderAclTests
             Allow(Me, FileSystemRights.ReadAndExecute, inherit));
         try
         {
-            Assert.That(InstallFolderAcl.FindNonAdminWriter(app), Is.Not.Null,
-                "the installing user owns the folder and can delete/rename it through its parent, so it can swap the service exe");
+            await Assert.That(InstallFolderAcl.FindNonAdminWriter(app)).IsNotNull().Because("the installing user owns the folder and can delete/rename it through its parent, so it can swap the service exe");
         }
         finally
         {

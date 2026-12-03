@@ -4,7 +4,7 @@ using Instella.Server.Models;
 using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Services;
 
@@ -12,292 +12,279 @@ namespace Instella.Server.Tests.Services;
 /// Release approval: which state an upload gets, and the approve and reject rules. Pending builds are
 /// invisible to clients until a decision publishes them; nothing but a decision or the delay publishes.
 /// </summary>
-[TestFixture]
 public sealed class ReleaseApprovalServiceTests
 {
-    private ReleaseTestBed _bed = null!;
-
-    private ReleaseApprovalService Approvals => _bed.Fixture.ReleaseApprovals;
-
-    [TearDown]
-    public void TearDown() => _bed.Dispose();
-
-    [TestCase(ReleaseApproval.Automatic, false, BuildState.Published, false)]
-    [TestCase(ReleaseApproval.Delayed, false, BuildState.Pending, true)]
-    [TestCase(ReleaseApproval.Required, false, BuildState.Pending, false)]
-    [TestCase(ReleaseApproval.Required, true, BuildState.Draft, false)]
-    [TestCase(ReleaseApproval.Delayed, true, BuildState.Draft, false)]
-    public void InitialState_FollowsTheReleaseApproval(ReleaseApproval approval, bool draft, BuildState expected, bool timer)
+    [Test]
+    [Arguments(ReleaseApproval.Automatic, false, BuildState.Published, false)]
+    [Arguments(ReleaseApproval.Delayed, false, BuildState.Pending, true)]
+    [Arguments(ReleaseApproval.Required, false, BuildState.Pending, false)]
+    [Arguments(ReleaseApproval.Required, true, BuildState.Draft, false)]
+    [Arguments(ReleaseApproval.Delayed, true, BuildState.Draft, false)]
+    public async Task InitialState_FollowsTheReleaseApproval(ReleaseApproval approval, bool draft, BuildState expected, bool timer)
     {
-        _bed = new ReleaseTestBed();
         var now = new DateTime(2026, 9, 28, 12, 0, 0, DateTimeKind.Utc);
         var package = new Package { PackageId = "p", DisplayName = "p", ReleaseApproval = approval, ReleaseDelayMinutes = 60 };
 
         var (state, publishAfter) = ReleaseApprovalService.InitialState(package, draft, now);
 
-        Assert.That(state, Is.EqualTo(expected));
-        Assert.That(publishAfter, Is.EqualTo(timer ? now.AddHours(1) : (DateTime?)null));
+        await Assert.That(state).IsEqualTo(expected);
+        await Assert.That(publishAfter).IsEqualTo(timer ? now.AddHours(1) : (DateTime?)null);
     }
 
     [Test]
     public async Task Automatic_PublishesAtOnce()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
-        var build = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync();
+        var build = await bed.UploadSignedAsync("1.0.0");
 
-        Assert.That(build.State, Is.EqualTo(BuildState.Published));
-        Assert.That(await _bed.LatestAsync(), Is.EqualTo("1.0.0"));
+        await Assert.That(build.State).IsEqualTo(BuildState.Published);
+        await Assert.That(await bed.LatestAsync()).IsEqualTo("1.0.0");
     }
 
     [Test]
     public async Task Required_HoldsTheUpload_InvisibleToClients_UntilApproved()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        await _bed.UploadSignedAsync("1.0.0");
-        _bed.Fixture.Db.ChangeTracker.Clear();
-        await _bed.Fixture.ReleaseApprovals.ApproveAsync((await _bed.BuildAsync("1.0.0")).Id,
-            ReleaseTestBed.Hash(await _bed.BuildAsync("1.0.0")), ReleaseActor.Admin("admin"));
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        await bed.UploadSignedAsync("1.0.0");
+        bed.Fixture.Db.ChangeTracker.Clear();
+        await bed.Fixture.ReleaseApprovals.ApproveAsync((await bed.BuildAsync("1.0.0")).Id,
+            ReleaseTestBed.Hash(await bed.BuildAsync("1.0.0")), ReleaseActor.Admin("admin"));
 
-        var build = await _bed.UploadSignedAsync("2.0.0");
-        Assert.That(build.State, Is.EqualTo(BuildState.Pending));
-        Assert.That(build.PublishAfter, Is.Null, "Required has no timer");
-        Assert.That(build.UploadedByApiKeyId, Is.EqualTo(_bed.Uploader.Id));
-        Assert.That(build.UploadedByKeyName, Is.EqualTo("ci-upload"));
+        var build = await bed.UploadSignedAsync("2.0.0");
+        await Assert.That(build.State).IsEqualTo(BuildState.Pending);
+        await Assert.That(build.PublishAfter).IsNull().Because("Required has no timer");
+        await Assert.That(build.UploadedByApiKeyId).IsEqualTo(bed.Uploader.Id);
+        await Assert.That(build.UploadedByKeyName).IsEqualTo("ci-upload");
 
-        Assert.That(await _bed.LatestAsync(), Is.EqualTo("1.0.0"), "latest ignores the pending release");
-        Assert.That(await _bed.Fixture.PackageService.GetBuildAsync(ReleaseTestBed.PackageId, "2.0.0", TargetOS.Windows, Architecture.X64), Is.Null);
-        Assert.That(await _bed.Fixture.PackageService.GetBuildAsync(ReleaseTestBed.PackageId, "2.0.0", TargetOS.Windows, Architecture.X64,
-            includeUnpublished: true), Is.Not.Null);
-        Assert.That(await Approvals.CountPendingAsync(_bed.Package.Id), Is.EqualTo(1));
+        await Assert.That(await bed.LatestAsync()).IsEqualTo("1.0.0").Because("latest ignores the pending release");
+        await Assert.That(await bed.Fixture.PackageService.GetBuildAsync(ReleaseTestBed.PackageId, "2.0.0", TargetOS.Windows, Architecture.X64)).IsNull();
+        await Assert.That(await bed.Fixture.PackageService.GetBuildAsync(ReleaseTestBed.PackageId, "2.0.0", TargetOS.Windows, Architecture.X64,
+            includeUnpublished: true)).IsNotNull();
+        await Assert.That(await bed.Fixture.ReleaseApprovals.CountPendingAsync(bed.Package.Id)).IsEqualTo(1);
 
-        var decision = await Approvals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
+        var decision = await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.Done), decision.Message);
-        Assert.That((await _bed.BuildAsync("2.0.0")).State, Is.EqualTo(BuildState.Published));
-        Assert.That(await _bed.LatestAsync(), Is.EqualTo("2.0.0"));
-        var approved = (await _bed.EventsAsync(SecurityEventType.ReleaseApproved)).Last();
-        Assert.That(approved.Username, Is.EqualTo("alice"));
-        Assert.That(approved.Details, Does.Contain("2.0.0 windows/x64"));
-        Assert.That(await _bed.EventsAsync(SecurityEventType.ReleasePending), Is.Empty,
-            "the upload's pending entry is written by the API controller, not the service");
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.Done).Because(decision.Message);
+        await Assert.That((await bed.BuildAsync("2.0.0")).State).IsEqualTo(BuildState.Published);
+        await Assert.That(await bed.LatestAsync()).IsEqualTo("2.0.0");
+        var approved = (await bed.EventsAsync(SecurityEventType.ReleaseApproved)).Last();
+        await Assert.That(approved.Username).IsEqualTo("alice");
+        await Assert.That(approved.Details).Contains("2.0.0 windows/x64");
+        await Assert.That(await bed.EventsAsync(SecurityEventType.ReleasePending)).IsEmpty().Because("the upload's pending entry is written by the API controller, not the service");
     }
 
     [Test]
     public async Task Approve_SetsTheReleaseDate_WhenThePendingBuildGoesLive()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var build = await _bed.UploadSignedAsync("1.0.0");
-        await _bed.Fixture.Db.PackageVersions.ExecuteUpdateAsync(u => u.SetProperty(v => v.ReleasedAt, new DateTime(2020, 1, 1)));
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var build = await bed.UploadSignedAsync("1.0.0");
+        await bed.Fixture.Db.PackageVersions.ExecuteUpdateAsync(u => u.SetProperty(v => v.ReleasedAt, new DateTime(2020, 1, 1)));
 
-        await Approvals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
+        await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
 
-        Assert.That((await _bed.BuildAsync("1.0.0")).Version.ReleasedAt, Is.GreaterThan(DateTime.UtcNow.AddMinutes(-1)));
+        await Assert.That((await bed.BuildAsync("1.0.0")).Version.ReleasedAt).IsGreaterThan(DateTime.UtcNow.AddMinutes(-1));
     }
 
     [Test]
     public async Task Approve_RefusesAManifestThatWasNotReviewed()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var build = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var build = await bed.UploadSignedAsync("1.0.0");
 
-        var decision = await Approvals.ApproveAsync(build.Id, new string('0', 64), ReleaseActor.Admin("alice"));
+        var decision = await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, new string('0', 64), ReleaseActor.Admin("alice"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.ManifestChanged));
-        Assert.That((await _bed.BuildAsync("1.0.0")).State, Is.EqualTo(BuildState.Pending));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.ManifestChanged);
+        await Assert.That((await bed.BuildAsync("1.0.0")).State).IsEqualTo(BuildState.Pending);
     }
 
     [Test]
     public async Task Approve_ByTheUploadingKey_IsRefused()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var build = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var build = await bed.UploadSignedAsync("1.0.0");
 
-        var decision = await Approvals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Key(_bed.Uploader, "10.0.0.1"));
+        var decision = await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Key(bed.Uploader, "10.0.0.1"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.SelfApproval));
-        Assert.That((await _bed.BuildAsync("1.0.0")).State, Is.EqualTo(BuildState.Pending));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.SelfApproval);
+        await Assert.That((await bed.BuildAsync("1.0.0")).State).IsEqualTo(BuildState.Pending);
     }
 
     [Test]
     public async Task Approve_ByAnotherKey_IsRecordedWithTheKeyName()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var build = await _bed.UploadSignedAsync("1.0.0");
-        var (approver, _) = await _bed.Fixture.AuthService.CreateApiKeyAsync("laptop", ApiKeyScope.Package, canUpload: false,
-            packageId: _bed.Package.Id, canApproveReleases: true);
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var build = await bed.UploadSignedAsync("1.0.0");
+        var (approver, _) = await bed.Fixture.AuthService.CreateApiKeyAsync("laptop", ApiKeyScope.Package, canUpload: false,
+            packageId: bed.Package.Id, canApproveReleases: true);
 
-        var decision = await Approvals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Key(approver, "10.0.0.2"));
+        var decision = await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Key(approver, "10.0.0.2"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.Done), decision.Message);
-        var entry = (await _bed.EventsAsync(SecurityEventType.ReleaseApproved)).Single();
-        Assert.That((entry.ApiKeyName, entry.IpAddress, entry.Username), Is.EqualTo(("laptop", "10.0.0.2", (string?)null)));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.Done).Because(decision.Message);
+        var entry = (await bed.EventsAsync(SecurityEventType.ReleaseApproved)).Single();
+        await Assert.That((entry.ApiKeyName, entry.IpAddress, entry.Username)).IsEqualTo(("laptop", "10.0.0.2", (string?)null));
     }
 
     [Test]
     public async Task Approve_ABuildSignedByARemovedKey_IsRefused()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var build = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var build = await bed.UploadSignedAsync("1.0.0");
         using var other = ReleaseKeys.Generate();
-        await _bed.Fixture.PackageService.AddPublisherKeyAsync(_bed.Package.Id, ReleaseKeys.PublicKeyOf(other).PublicKey, "backup");
-        var ci = await _bed.Fixture.Db.PackagePublisherKeys.SingleAsync(k => k.Label == "ci");
-        await _bed.Fixture.PackageService.RemovePublisherKeyAsync(ci.Id, "admin");
+        await bed.Fixture.PackageService.AddPublisherKeyAsync(bed.Package.Id, ReleaseKeys.PublicKeyOf(other).PublicKey, "backup");
+        var ci = await bed.Fixture.Db.PackagePublisherKeys.SingleAsync(k => k.Label == "ci");
+        await bed.Fixture.PackageService.RemovePublisherKeyAsync(ci.Id, "admin");
 
-        var decision = await Approvals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
+        var decision = await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.SignatureRejected));
-        Assert.That(decision.Message, Does.Contain("no longer registered"));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.SignatureRejected);
+        await Assert.That(decision.Message).Contains("no longer registered");
     }
 
     [Test]
     public async Task Approve_ADraft_IsRefused()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var draft = await _bed.UploadDraftAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var draft = await bed.UploadDraftAsync("1.0.0");
 
-        var decision = await Approvals.ApproveAsync(draft.Id, ReleaseTestBed.Hash(draft), ReleaseActor.Admin("alice"));
+        var decision = await bed.Fixture.ReleaseApprovals.ApproveAsync(draft.Id, ReleaseTestBed.Hash(draft), ReleaseActor.Admin("alice"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.NotAwaiting));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.NotAwaiting);
     }
 
     [Test]
     public async Task Reject_DeletesThePendingBuild_AndItsEmptyVersion_AndTheNumberCanBeUploadedAgain()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var build = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var build = await bed.UploadSignedAsync("1.0.0");
 
-        var decision = await Approvals.RejectAsync(build.Id, ReleaseTestBed.Hash(build), "not ours", ReleaseActor.Admin("alice"));
+        var decision = await bed.Fixture.ReleaseApprovals.RejectAsync(build.Id, ReleaseTestBed.Hash(build), "not ours", ReleaseActor.Admin("alice"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.Done), decision.Message);
-        _bed.Fixture.Db.ChangeTracker.Clear();
-        Assert.That(await _bed.Fixture.Db.VersionBuilds.CountAsync(), Is.Zero);
-        Assert.That(await _bed.Fixture.Db.PackageVersions.CountAsync(), Is.Zero, "the version had no other build");
-        Assert.That(await _bed.Fixture.Db.StoredFiles.SumAsync(f => f.ReferenceCount), Is.Zero, "references released");
-        var entry = (await _bed.EventsAsync(SecurityEventType.ReleaseRejected)).Single();
-        Assert.That(entry.Details, Does.Contain("reason: not ours").And.Contain("(pending)"));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.Done).Because(decision.Message);
+        bed.Fixture.Db.ChangeTracker.Clear();
+        await Assert.That(await bed.Fixture.Db.VersionBuilds.CountAsync()).IsZero();
+        await Assert.That(await bed.Fixture.Db.PackageVersions.CountAsync()).IsZero().Because("the version had no other build");
+        await Assert.That(await bed.Fixture.Db.StoredFiles.SumAsync(f => f.ReferenceCount)).IsZero().Because("references released");
+        var entry = (await bed.EventsAsync(SecurityEventType.ReleaseRejected)).Single();
+        await Assert.That(entry.Details).Contains("reason: not ours").And.Contains("(pending)");
 
-        var again = await _bed.UploadSignedAsync("1.0.0");
-        Assert.That(again.State, Is.EqualTo(BuildState.Pending), "a re-upload needs approval again");
+        var again = await bed.UploadSignedAsync("1.0.0");
+        await Assert.That(again.State).IsEqualTo(BuildState.Pending).Because("a re-upload needs approval again");
     }
 
     [Test]
     public async Task Reject_KeepsTheVersion_WhenAnotherPlatformIsPublished()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
-        await _bed.UploadSignedAsync("1.0.0", TargetOS.Linux);
-        await _bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Required, 1440, "admin");
-        var build = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync();
+        await bed.UploadSignedAsync("1.0.0", TargetOS.Linux);
+        await bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(bed.Package.Id, ReleaseApproval.Required, 1440, "admin");
+        var build = await bed.UploadSignedAsync("1.0.0");
 
-        await Approvals.RejectAsync(build.Id, null, null, ReleaseActor.Admin("alice"));
+        await bed.Fixture.ReleaseApprovals.RejectAsync(build.Id, null, null, ReleaseActor.Admin("alice"));
 
-        Assert.That(await _bed.Fixture.Db.PackageVersions.CountAsync(), Is.EqualTo(1));
-        Assert.That(await _bed.LatestAsync(TargetOS.Linux), Is.EqualTo("1.0.0"));
+        await Assert.That(await bed.Fixture.Db.PackageVersions.CountAsync()).IsEqualTo(1);
+        await Assert.That(await bed.LatestAsync(TargetOS.Linux)).IsEqualTo("1.0.0");
     }
 
     [Test]
     public async Task Reject_ADraft_DeletesIt()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
-        var draft = await _bed.UploadDraftAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync();
+        var draft = await bed.UploadDraftAsync("1.0.0");
 
-        var decision = await Approvals.RejectAsync(draft.Id, null, null, ReleaseActor.Admin("alice"));
+        var decision = await bed.Fixture.ReleaseApprovals.RejectAsync(draft.Id, null, null, ReleaseActor.Admin("alice"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.Done), decision.Message);
-        Assert.That((await _bed.EventsAsync(SecurityEventType.ReleaseRejected)).Single().Details, Does.Contain("(a draft)"));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.Done).Because(decision.Message);
+        await Assert.That((await bed.EventsAsync(SecurityEventType.ReleaseRejected)).Single().Details).Contains("(a draft)");
     }
 
     [Test]
     public async Task Reject_APublishedBuild_IsRefused()
     {
-        _bed = await ReleaseTestBed.CreateAsync();
-        var build = await _bed.UploadSignedAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync();
+        var build = await bed.UploadSignedAsync("1.0.0");
 
-        var decision = await Approvals.RejectAsync(build.Id, null, null, ReleaseActor.Admin("alice"));
+        var decision = await bed.Fixture.ReleaseApprovals.RejectAsync(build.Id, null, null, ReleaseActor.Admin("alice"));
 
-        Assert.That(decision.Status, Is.EqualTo(ReleaseDecisionStatus.NotAwaiting));
-        Assert.That(decision.Message, Does.Contain("deprecate or delete"));
-        Assert.That(await _bed.LatestAsync(), Is.EqualTo("1.0.0"));
+        await Assert.That(decision.Status).IsEqualTo(ReleaseDecisionStatus.NotAwaiting);
+        await Assert.That(decision.Message).Contains("deprecate or delete");
+        await Assert.That(await bed.LatestAsync()).IsEqualTo("1.0.0");
     }
 
     [Test]
     public async Task ApproveThenReject_OnlyTheFirstDecisionWins()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var build = await _bed.UploadSignedAsync("1.0.0");
-        using var other = _bed.Fixture.ScopeFactory.CreateScope();
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var build = await bed.UploadSignedAsync("1.0.0");
+        using var other = bed.Fixture.ScopeFactory.CreateScope();
         var second = (ReleaseApprovalService)other.ServiceProvider.GetService(typeof(ReleaseApprovalService))!;
 
-        var approve = await Approvals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
+        var approve = await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
         var reject = await second.RejectAsync(build.Id, ReleaseTestBed.Hash(build), null, ReleaseActor.Admin("bob"));
         var approveAgain = await second.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("bob"));
 
-        Assert.That((approve.Status, reject.Status, approveAgain.Status),
-            Is.EqualTo((ReleaseDecisionStatus.Done, ReleaseDecisionStatus.NotAwaiting, ReleaseDecisionStatus.NotAwaiting)));
-        Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseApproved), Has.Count.EqualTo(1));
+        await Assert.That((approve.Status, reject.Status, approveAgain.Status)).IsEqualTo((ReleaseDecisionStatus.Done, ReleaseDecisionStatus.NotAwaiting, ReleaseDecisionStatus.NotAwaiting));
+        await Assert.That(await bed.EventsAsync(SecurityEventType.ReleaseApproved)).Count().IsEqualTo(1);
     }
 
     [Test]
     public async Task ThreeApprovalsWithinAMinute_LeaveThreeEntries()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
         var builds = new[]
         {
-            await _bed.UploadSignedAsync("1.0.0", TargetOS.Windows),
-            await _bed.UploadSignedAsync("1.0.0", TargetOS.Linux),
-            await _bed.UploadSignedAsync("1.0.0", TargetOS.MacOS),
+            await bed.UploadSignedAsync("1.0.0", TargetOS.Windows),
+            await bed.UploadSignedAsync("1.0.0", TargetOS.Linux),
+            await bed.UploadSignedAsync("1.0.0", TargetOS.MacOS),
         };
 
         foreach (var build in builds)
-            await Approvals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
+            await bed.Fixture.ReleaseApprovals.ApproveAsync(build.Id, ReleaseTestBed.Hash(build), ReleaseActor.Admin("alice"));
 
-        Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseApproved), Has.Count.EqualTo(3));
+        await Assert.That(await bed.EventsAsync(SecurityEventType.ReleaseApproved)).Count().IsEqualTo(3);
         var throttle = new SecurityEventThrottle();
-        Assert.That(throttle.ShouldWrite(SecurityEventType.ReleaseApproved, "1.2.3.4", "p", out _)
-                    && throttle.ShouldWrite(SecurityEventType.ReleaseApproved, "1.2.3.4", "p", out _), Is.True,
-            "the security log never collapses release decisions");
+        await Assert.That(throttle.ShouldWrite(SecurityEventType.ReleaseApproved, "1.2.3.4", "p", out _)
+                    && throttle.ShouldWrite(SecurityEventType.ReleaseApproved, "1.2.3.4", "p", out _)).IsTrue().Because("the security log never collapses release decisions");
     }
 
     [Test]
     public async Task SignedDraft_TakesThePackagesReleaseApproval()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        var draft = await _bed.UploadDraftAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        var draft = await bed.UploadDraftAsync("1.0.0");
 
-        var result = await _bed.SignDraftAsync(draft);
+        var result = await bed.SignDraftAsync(draft);
 
-        Assert.That(result, Is.EqualTo(new DraftPublishResult(BuildState.Pending, null)));
-        Assert.That(await _bed.LatestAsync(), Is.Null, "signed, but still waiting for approval");
-        var signed = await _bed.BuildAsync("1.0.0");
-        Assert.That(signed.ReleaseKeyId, Is.EqualTo(ReleaseKeys.PublicKeyOf(_bed.Key).KeyId));
-        Assert.That((await Approvals.ApproveAsync(signed.Id, ReleaseTestBed.Hash(signed), ReleaseActor.Admin("alice"))).Status,
-            Is.EqualTo(ReleaseDecisionStatus.Done));
+        await Assert.That(result).IsEqualTo(new DraftPublishResult(BuildState.Pending, null));
+        await Assert.That(await bed.LatestAsync()).IsNull().Because("signed, but still waiting for approval");
+        var signed = await bed.BuildAsync("1.0.0");
+        await Assert.That(signed.ReleaseKeyId).IsEqualTo(ReleaseKeys.PublicKeyOf(bed.Key).KeyId);
+        await Assert.That((await bed.Fixture.ReleaseApprovals.ApproveAsync(signed.Id, ReleaseTestBed.Hash(signed), ReleaseActor.Admin("alice"))).Status).IsEqualTo(ReleaseDecisionStatus.Done);
     }
 
     [Test]
     public async Task SignedDraft_UnderDelayed_StartsTheTimerAtSigning()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Delayed);
-        var draft = await _bed.UploadDraftAsync("1.0.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Delayed);
+        var draft = await bed.UploadDraftAsync("1.0.0");
 
-        var result = await _bed.SignDraftAsync(draft);
+        var result = await bed.SignDraftAsync(draft);
 
-        Assert.That(result!.State, Is.EqualTo(BuildState.Pending));
-        Assert.That(result.PublishAfter, Is.EqualTo(DateTime.UtcNow.AddMinutes(1440)).Within(TimeSpan.FromMinutes(1)));
+        await Assert.That(result!.State).IsEqualTo(BuildState.Pending);
+        await Assert.That(result.PublishAfter.GetValueOrDefault()).IsEqualTo(DateTime.UtcNow.AddMinutes(1440)).Within(TimeSpan.FromMinutes(1));
     }
 
     [Test]
     public async Task ListUnpublished_ShowsDraftsAndPending_WithKeyLabels()
     {
-        _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
-        await _bed.UploadDraftAsync("1.0.0");
-        var pending = await _bed.UploadSignedAsync("1.1.0");
+        using var bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Required);
+        await bed.UploadDraftAsync("1.0.0");
+        var pending = await bed.UploadSignedAsync("1.1.0");
 
-        var list = await Approvals.ListUnpublishedAsync(_bed.Package.Id);
+        var list = await bed.Fixture.ReleaseApprovals.ListUnpublishedAsync(bed.Package.Id);
 
-        Assert.That(list.Select(u => (u.Version, u.State)),
-            Is.EqualTo(new[] { ("1.0.0", BuildState.Draft), ("1.1.0", BuildState.Pending) }));
+        await Assert.That(list.Select(u => (u.Version, u.State))).IsEquivalentTo(new[] { ("1.0.0", BuildState.Draft), ("1.1.0", BuildState.Pending) }, CollectionOrdering.Matching);
         var item = list[1];
-        Assert.That((item.KeyLabel, item.UploadedByKeyName, item.ManifestSha256), Is.EqualTo(("ci", "ci-upload", ReleaseTestBed.Hash(pending))));
-        Assert.That(await Approvals.GetUnpublishedAsync(ReleaseTestBed.PackageId, "1.1", TargetOS.Windows, Architecture.X64), Is.Not.Null);
+        await Assert.That((item.KeyLabel, item.UploadedByKeyName, item.ManifestSha256)).IsEqualTo(("ci", "ci-upload", ReleaseTestBed.Hash(pending)));
+        await Assert.That(await bed.Fixture.ReleaseApprovals.GetUnpublishedAsync(ReleaseTestBed.PackageId, "1.1", TargetOS.Windows, Architecture.X64)).IsNotNull();
     }
 }

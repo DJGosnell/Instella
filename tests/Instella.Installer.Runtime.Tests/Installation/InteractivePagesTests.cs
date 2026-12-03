@@ -5,7 +5,8 @@ using Instella.Core.Manifest;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Widgets;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -15,7 +16,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// path page order + synthetic page shape + user-page filtering + Error /
 /// Complete page on-demand construction.
 /// </summary>
-[TestFixture]
 public sealed class InteractivePagesTests
 {
     private static FrozenConfig MinimalConfig(Action<InstallerBuilder>? configure = null)
@@ -30,20 +30,20 @@ public sealed class InteractivePagesTests
     }
 
     [Test]
-    public void BuildHappyPathPages_minimalConfig_producesWelcomeOptionsProgress()
+    public async Task BuildHappyPathPages_minimalConfig_producesWelcomeOptionsProgress()
     {
         var pages = InteractivePages.BuildHappyPathPages(MinimalConfig(), InstallerMode.FirstInstall, "C:\\Install");
 
-        Assert.That(pages.Select(p => p.Id), Is.EqualTo(new[]
+        await Assert.That(pages.Select(p => p.Id)).IsEquivalentTo(new[]
         {
             InteractivePageIds.Welcome,
             InteractivePageIds.Options,
             InteractivePageIds.Progress,
-        }));
+        }, CollectionOrdering.Matching);
     }
 
-    [Test, Platform("Win")]
-    public void BuildHappyPathPages_fromInstallerService_insertsServiceAccountPageBetweenOptionsAndProgress()
+    [Test, RunOn(OS.Windows)]
+    public async Task BuildHappyPathPages_fromInstallerService_insertsServiceAccountPageBetweenOptionsAndProgress()
     {
         var config = MinimalConfig(b => b
             .WithExecutableName("App.exe")
@@ -52,21 +52,20 @@ public sealed class InteractivePagesTests
 
         var pages = InteractivePages.BuildHappyPathPages(config, InstallerMode.FirstInstall, "C:\\Install");
 
-        Assert.That(pages.Select(p => p.Id), Is.EqualTo(new[]
+        await Assert.That(pages.Select(p => p.Id)).IsEquivalentTo(new[]
         {
             InteractivePageIds.Welcome,
             InteractivePageIds.Options,
             ServiceAccountPage.Id,
             InteractivePageIds.Progress,
-        }));
+        }, CollectionOrdering.Matching);
         var page = pages.Single(p => p.Id == ServiceAccountPage.Id);
-        Assert.That(page.Widgets.OfType<TextInput>().Single().Default, Is.EqualTo(@"CORP\svc"));
-        Assert.That(page.Widgets.OfType<PasswordInput>().Select(w => w.Id),
-            Is.EqualTo(new[] { ServiceAccountPage.PasswordId, ServiceAccountPage.ConfirmId }));
+        await Assert.That(page.Widgets.OfType<TextInput>().Single().Default).IsEqualTo(@"CORP\svc");
+        await Assert.That(page.Widgets.OfType<PasswordInput>().Select(w => w.Id)).IsEquivalentTo(new string?[] { ServiceAccountPage.PasswordId, ServiceAccountPage.ConfirmId }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void BuildHappyPathPages_withUserPages_insertsBetweenWelcomeAndOptions()
+    public async Task BuildHappyPathPages_withUserPages_insertsBetweenWelcomeAndOptions()
     {
         var config = MinimalConfig(b => b.AddPage("license", p => p
             .Heading("License")
@@ -76,17 +75,17 @@ public sealed class InteractivePagesTests
 
         var pages = InteractivePages.BuildHappyPathPages(config, InstallerMode.FirstInstall, "C:\\Install");
 
-        Assert.That(pages.Select(p => p.Id), Is.EqualTo(new[]
+        await Assert.That(pages.Select(p => p.Id)).IsEquivalentTo(new[]
         {
             InteractivePageIds.Welcome,
             "license",
             InteractivePageIds.Options,
             InteractivePageIds.Progress,
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void BuildHappyPathPages_userPageWithWrongMode_isFilteredOut()
+    public async Task BuildHappyPathPages_userPageWithWrongMode_isFilteredOut()
     {
         // User page is only allowed in Upgrade; we're running FirstInstall.
         var config = MinimalConfig(b => b.AddPage("upgrade-only", p => p
@@ -95,11 +94,11 @@ public sealed class InteractivePagesTests
 
         var pages = InteractivePages.BuildHappyPathPages(config, InstallerMode.FirstInstall, "C:\\Install");
 
-        Assert.That(pages.Select(p => p.Id), Does.Not.Contain("upgrade-only"));
+        await Assert.That(pages.Select(p => p.Id)).DoesNotContain("upgrade-only");
     }
 
     [Test]
-    public void BuildHappyPathPages_userPageWithMatchingMode_isIncluded()
+    public async Task BuildHappyPathPages_userPageWithMatchingMode_isIncluded()
     {
         var config = MinimalConfig(b => b.AddPage("upgrade-only", p => p
             .Heading("Upgrade")
@@ -107,154 +106,155 @@ public sealed class InteractivePagesTests
 
         var pages = InteractivePages.BuildHappyPathPages(config, InstallerMode.Upgrade, "C:\\Install");
 
-        Assert.That(pages.Select(p => p.Id), Contains.Item("upgrade-only"));
+        await Assert.That(pages.Select(p => p.Id)).Contains("upgrade-only");
     }
 
     [Test]
-    public void BuildWelcomePage_includesAppNameVersionPublisher()
+    public async Task BuildWelcomePage_includesAppNameVersionPublisher()
     {
         var page = InteractivePages.BuildWelcomePage(MinimalConfig());
         var texts = page.Widgets.OfType<Heading>().Select(h => h.Text).Concat(
             page.Widgets.OfType<Paragraph>().Select(p => p.Text)).ToArray();
 
-        Assert.That(texts.Any(t => t.Contains("QuickNotes")), Is.True);
-        Assert.That(texts.Any(t => t.Contains("1.2.0")), Is.True);
-        Assert.That(texts.Any(t => t.Contains("Example Corp")), Is.True);
-        Assert.That(texts.Any(t => t.Contains("A note-taking demonstration")), Is.True);
+        await Assert.That(texts.Any(t => t.Contains("QuickNotes"))).IsTrue();
+        await Assert.That(texts.Any(t => t.Contains("1.2.0"))).IsTrue();
+        await Assert.That(texts.Any(t => t.Contains("Example Corp"))).IsTrue();
+        await Assert.That(texts.Any(t => t.Contains("A note-taking demonstration"))).IsTrue();
     }
 
     [Test]
-    public void BuildOptionsPage_always_hasFolderPickerBoundToInstallPath()
+    public async Task BuildOptionsPage_always_hasFolderPickerBoundToInstallPath()
     {
         var page = InteractivePages.BuildOptionsPage(MinimalConfig(), "C:\\Default");
         var folderPicker = page.Widgets.OfType<FolderPicker>().Single();
 
-        Assert.That(folderPicker.Id, Is.EqualTo(InteractivePageStateKeys.InstallPath));
-        Assert.That(folderPicker.Default, Is.EqualTo("C:\\Default"));
+        await Assert.That(folderPicker.Id).IsEqualTo(InteractivePageStateKeys.InstallPath);
+        await Assert.That(folderPicker.Default).IsEqualTo("C:\\Default");
     }
 
     [Test]
-    public void BuildOptionsPage_noShortcutsConfigured_producesNoCheckboxes()
+    public async Task BuildOptionsPage_noShortcutsConfigured_producesNoCheckboxes()
     {
         var page = InteractivePages.BuildOptionsPage(MinimalConfig(), "C:\\Default");
-        Assert.That(page.Widgets.OfType<CheckBox>(), Is.Empty);
+        await Assert.That(page.Widgets.OfType<CheckBox>()).IsEmpty();
     }
 
     [Test]
-    public void BuildProgressPage_withoutWithLaunchAfterInstall_hasNoLaunchCheckbox()
+    public async Task BuildProgressPage_withoutWithLaunchAfterInstall_hasNoLaunchCheckbox()
     {
         var page = InteractivePages.BuildProgressPage(MinimalConfig());
-        Assert.That(page.Widgets.OfType<CheckBox>(), Is.Empty);
+        await Assert.That(page.Widgets.OfType<CheckBox>()).IsEmpty();
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
-    public void BuildProgressPage_WithLaunchAfterInstall_addsTheLaunchCheckbox(bool checkedByDefault)
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task BuildProgressPage_WithLaunchAfterInstall_addsTheLaunchCheckbox(bool checkedByDefault)
     {
         var page = InteractivePages.BuildProgressPage(MinimalConfig(b => b.WithLaunchAfterInstall(checkedByDefault)));
 
         var launch = page.Widgets.OfType<CheckBox>().Single();
-        Assert.That(launch.Id, Is.EqualTo(InteractivePageStateKeys.LaunchApp));
-        Assert.That(launch.Label, Is.EqualTo("Launch QuickNotes when I click Finish"));
-        Assert.That(launch.Default, Is.EqualTo(checkedByDefault));
+        await Assert.That(launch.Id).IsEqualTo(InteractivePageStateKeys.LaunchApp);
+        await Assert.That(launch.Label).IsEqualTo("Launch QuickNotes when I click Finish");
+        await Assert.That(launch.Default).IsEqualTo(checkedByDefault);
     }
 
     [Test]
-    public void BuildOptionsPage_desktopShortcut_addsDesktopCheckbox()
+    public async Task BuildOptionsPage_desktopShortcut_addsDesktopCheckbox()
     {
         var page = InteractivePages.BuildOptionsPage(
             MinimalConfig(b => b.WithShortcuts(s => s.Desktop())),
             "C:\\Default");
 
         var checkboxes = page.Widgets.OfType<CheckBox>().ToArray();
-        Assert.That(checkboxes.Select(c => c.Id), Is.EqualTo(new[] { InteractivePageStateKeys.ShortcutDesktop }));
-        Assert.That(checkboxes[0].Default, Is.True);
+        await Assert.That(checkboxes.Select(c => c.Id)).IsEquivalentTo(new string?[] { InteractivePageStateKeys.ShortcutDesktop }, CollectionOrdering.Matching);
+        await Assert.That(checkboxes[0].Default).IsTrue();
     }
 
     [Test]
-    public void BuildOptionsPage_bothShortcuts_addsBothCheckboxes()
+    public async Task BuildOptionsPage_bothShortcuts_addsBothCheckboxes()
     {
         var page = InteractivePages.BuildOptionsPage(
             MinimalConfig(b => b.WithShortcuts(s => s.Desktop().StartMenu())),
             "C:\\Default");
 
         var checkboxIds = page.Widgets.OfType<CheckBox>().Select(c => c.Id).ToArray();
-        Assert.That(checkboxIds, Is.EquivalentTo(new[]
+        await Assert.That(checkboxIds).IsEquivalentTo(new string?[]
         {
             InteractivePageStateKeys.ShortcutDesktop,
             InteractivePageStateKeys.ShortcutStartMenu,
-        }));
+        });
     }
 
     [Test]
-    public void BuildOptionsPage_continueWhen_rejectsEmptyInstallPath()
+    public async Task BuildOptionsPage_continueWhen_rejectsEmptyInstallPath()
     {
         var page = InteractivePages.BuildOptionsPage(MinimalConfig(), "C:\\Default");
         var state = new PageState();
 
         // No install path yet.
-        Assert.That(page.ContinueWhen!(state), Is.False);
+        await Assert.That(page.ContinueWhen!(state)).IsFalse();
 
         state.Set(InteractivePageStateKeys.InstallPath, "C:\\Somewhere");
-        Assert.That(page.ContinueWhen!(state), Is.True);
+        await Assert.That(page.ContinueWhen!(state)).IsTrue();
     }
 
     [Test]
-    public void BuildProgressPage_hasProgressAndStatusLine()
+    public async Task BuildProgressPage_hasProgressAndStatusLine()
     {
         var page = InteractivePages.BuildProgressPage(MinimalConfig());
 
-        Assert.That(page.Widgets.OfType<Progress>().Single().Id, Is.EqualTo(InteractivePageStateKeys.Progress));
-        Assert.That(page.Widgets.OfType<StatusLine>().Single().Id, Is.EqualTo(InteractivePageStateKeys.Status));
+        await Assert.That(page.Widgets.OfType<Progress>().Single().Id).IsEqualTo(InteractivePageStateKeys.Progress);
+        await Assert.That(page.Widgets.OfType<StatusLine>().Single().Id).IsEqualTo(InteractivePageStateKeys.Status);
     }
 
     [Test]
-    public void BuildCompletePage_bakesInstallPathIntoParagraph()
+    public async Task BuildCompletePage_bakesInstallPathIntoParagraph()
     {
         var page = InteractivePages.BuildCompletePage(MinimalConfig(), "D:\\Apps\\QuickNotes");
         var paragraphTexts = page.Widgets.OfType<Paragraph>().Select(p => p.Text).ToArray();
 
-        Assert.That(paragraphTexts.Any(t => t.Contains("D:\\Apps\\QuickNotes")), Is.True);
+        await Assert.That(paragraphTexts.Any(t => t.Contains("D:\\Apps\\QuickNotes"))).IsTrue();
     }
 
     [Test]
-    public void BuildErrorPage_withMessage_bakesMessageIntoScrollableText()
+    public async Task BuildErrorPage_withMessage_bakesMessageIntoScrollableText()
     {
         var page = InteractivePages.BuildErrorPage(MinimalConfig(), "Extraction failed: disk full", logFilePath: null);
         var scrollable = page.Widgets.OfType<ScrollableText>().Single();
 
-        Assert.That(scrollable.Text, Does.Contain("Extraction failed"));
+        await Assert.That(scrollable.Text).Contains("Extraction failed");
     }
 
     [Test]
-    public void BuildErrorPage_withLogPath_addsLogLineParagraph()
+    public async Task BuildErrorPage_withLogPath_addsLogLineParagraph()
     {
         var page = InteractivePages.BuildErrorPage(MinimalConfig(), "failure", "C:\\Temp\\log.log");
         var paragraphs = page.Widgets.OfType<Paragraph>().Select(p => p.Text).ToArray();
 
-        Assert.That(paragraphs.Any(t => t.Contains("C:\\Temp\\log.log")), Is.True);
+        await Assert.That(paragraphs.Any(t => t.Contains("C:\\Temp\\log.log"))).IsTrue();
     }
 
     [Test]
-    public void BuildErrorPage_noLogPath_omitsLogLine()
+    public async Task BuildErrorPage_noLogPath_omitsLogLine()
     {
         var page = InteractivePages.BuildErrorPage(MinimalConfig(), "failure", logFilePath: null);
         var paragraphs = page.Widgets.OfType<Paragraph>().Select(p => p.Text).ToArray();
 
-        Assert.That(paragraphs.Any(t => t.Contains("Log file:")), Is.False);
+        await Assert.That(paragraphs.Any(t => t.Contains("Log file:"))).IsFalse();
     }
 
     [Test]
-    public void BuildErrorPage_emptyMessage_fallsBackToGenericText()
+    public async Task BuildErrorPage_emptyMessage_fallsBackToGenericText()
     {
         var page = InteractivePages.BuildErrorPage(MinimalConfig(), errorMessage: "", logFilePath: null);
         var scrollable = page.Widgets.OfType<ScrollableText>().Single();
 
-        Assert.That(scrollable.Text, Does.Contain("unable to complete"));
+        await Assert.That(scrollable.Text).Contains("unable to complete");
     }
 
     [Test]
-    public void AllSyntheticPages_haveAllowedModesCoveringEveryMode()
+    public async Task AllSyntheticPages_haveAllowedModesCoveringEveryMode()
     {
         var config = MinimalConfig();
         var pages = InteractivePages.BuildHappyPathPages(config, InstallerMode.FirstInstall, "C:\\Default")
@@ -265,14 +265,14 @@ public sealed class InteractivePagesTests
         foreach (var page in pages)
         {
             foreach (var mode in Enum.GetValues<InstallerMode>())
-                Assert.That(page.AllowedModes, Does.Contain(mode), $"page '{page.Id}' missing mode {mode}");
+                await Assert.That(page.AllowedModes).Contains(mode).Because($"page '{page.Id}' missing mode {mode}");
         }
     }
 
     // ---- readable failure text and step names ----------------------------------
 
     [Test]
-    public void AFailedUserStep_ShowsItsDisplayName_InTheErrorDetails_AndHidesTheLaunchBox()
+    public async Task AFailedUserStep_ShowsItsDisplayName_InTheErrorDetails_AndHidesTheLaunchBox()
     {
         var config = MinimalConfig(b => b.WithLaunchAfterInstall().AddStep("drivers", s => s
             .WithDisplayName("Installing drivers")
@@ -286,19 +286,19 @@ public sealed class InteractivePagesTests
 
         InteractiveInstallRunner.ApplyPipelineCompletion(state, result, cancelled: false, _ => { }, _ => { }, names, @"C:\logs\setup.log");
 
-        Assert.That(state.Bool(InteractivePageStateKeys.Failed), Is.True);
-        Assert.That(state.Text(InteractivePageStateKeys.Status), Is.EqualTo("Installation failed."));
-        Assert.That(state.Text(InteractivePageStateKeys.ErrorDetails), Is.EqualTo(
-            "Installing drivers failed: the driver package is missing\n\nChanges were rolled back.\n\nLog: C:\\logs\\setup.log"));
+        await Assert.That(state.Bool(InteractivePageStateKeys.Failed)).IsTrue();
+        await Assert.That(state.Text(InteractivePageStateKeys.Status)).IsEqualTo("Installation failed.");
+        await Assert.That(state.Text(InteractivePageStateKeys.ErrorDetails)).IsEqualTo(
+            "Installing drivers failed: the driver package is missing\n\nChanges were rolled back.\n\nLog: C:\\logs\\setup.log");
         var details = page.Widgets.OfType<ScrollableText>().Single(w => w.Id == InteractivePageStateKeys.ErrorDetails);
         var launch = page.Widgets.OfType<CheckBox>().Single(w => w.Id == InteractivePageStateKeys.LaunchApp);
-        Assert.That(details.Visible!(state), Is.True, "the details show");
-        Assert.That(launch.Visible!(state), Is.False, "the launch box hides");
-        Assert.That(details.Visible!(new PageState()), Is.False, "no details while installing");
+        await Assert.That(details.Visible!(state)).IsTrue().Because("the details show");
+        await Assert.That(launch.Visible!(state)).IsFalse().Because("the launch box hides");
+        await Assert.That(details.Visible!(new PageState())).IsFalse().Because("no details while installing");
     }
 
     [Test]
-    public void RollbackProblems_AreListed()
+    public async Task RollbackProblems_AreListed()
     {
         var result = new Instella.Installer.Runtime.Installation.ExecutionResult(false, "disk full",
             [new("extract-payload", InstallStage.Extract, Instella.Installer.Runtime.Installation.StepOutcome.Failed, "disk full")],
@@ -308,14 +308,15 @@ public sealed class InteractivePagesTests
 
         var text = InteractiveInstallRunner.ErrorDetails(result, "disk full", names, logFilePath: null);
 
-        Assert.That(text, Is.EqualTo(
-            "Copying files failed: disk full\n\nChanges were rolled back, with these problems:\n- could not remove the Desktop shortcut"));
+        await Assert.That(text).IsEqualTo(
+            "Copying files failed: disk full\n\nChanges were rolled back, with these problems:\n- could not remove the Desktop shortcut");
     }
 
-    [TestCase("commit-transaction", null, "Moving files into place…")]
-    [TestCase("extract-payload", "verifying files", "Copying files… (verifying files)")]
-    [TestCase("my-step", null, "my-step…")]
-    public void ProgressStatus_UsesTheDisplayName(string step, string? detail, string expected)
+    [Test]
+    [Arguments("commit-transaction", null, "Moving files into place…")]
+    [Arguments("extract-payload", "verifying files", "Copying files… (verifying files)")]
+    [Arguments("my-step", null, "my-step…")]
+    public async Task ProgressStatus_UsesTheDisplayName(string step, string? detail, string expected)
     {
         var names = Instella.Installer.Runtime.Installation.StepDisplayNames.Map(
             Instella.Installer.Runtime.Installation.OfflineInstallRunner.BuildDefaultSteps());
@@ -323,6 +324,6 @@ public sealed class InteractivePagesTests
         var text = InteractiveInstallRunner.HostProgressSink.Format(
             new Instella.Installer.Runtime.Installation.OverallProgress(0.5, InstallStage.Finalize, step, detail), names);
 
-        Assert.That(text, Is.EqualTo(expected));
+        await Assert.That(text).IsEqualTo(expected);
     }
 }

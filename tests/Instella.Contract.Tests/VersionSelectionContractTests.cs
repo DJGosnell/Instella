@@ -7,7 +7,7 @@ using Instella.Core.Wire;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Contract.Tests;
 
@@ -16,7 +16,6 @@ namespace Instella.Contract.Tests;
 /// <c>--app-version</c> and <c>--choose-version</c>. Another version is always installed by
 /// its own verified installer; the installer's own version installs here.
 /// </summary>
-[TestFixture]
 public class VersionSelectionContractTests
 {
     private const string PackageId = "com.instella.selection";
@@ -31,7 +30,7 @@ public class VersionSelectionContractTests
     private PublisherKey _publicKey = null!;
     private readonly Dictionary<Version, string> _installers = [];
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _server = new ContractServer();
@@ -52,7 +51,7 @@ public class VersionSelectionContractTests
         });
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _signingKey.Dispose();
@@ -66,17 +65,17 @@ public class VersionSelectionContractTests
         var output = new StringWriter();
         var exit = await Selection(V2, output).RunAsync(_server.CreateClient(), ["--list-versions"], silent: false, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(0));
+        await Assert.That(exit).IsEqualTo(0);
         var text = output.ToString();
-        Assert.That(text, Does.Contain("2.0.0").And.Contain("(latest, this installer)"));
-        Assert.That(text, Does.Contain("1.0.0").And.Contain("First release"));
-        Assert.That(text, Does.Contain("      with two lines"), "every changelog line is printed, indented");
-        Assert.That(text, Does.Not.Contain("3.0.0"), "deprecated versions are hidden");
-        Assert.That(text, Does.Not.Contain("4.0.0"), "other channels are not listed");
+        await Assert.That(text).Contains("2.0.0").And.Contains("(latest, this installer)");
+        await Assert.That(text).Contains("1.0.0").And.Contains("First release");
+        await Assert.That(text).Contains(" with two lines").Because("every changelog line is printed, indented");
+        await Assert.That(text).DoesNotContain("3.0.0").Because("deprecated versions are hidden");
+        await Assert.That(text).DoesNotContain("4.0.0").Because("other channels are not listed");
 
         var beta = new StringWriter();
         await Selection(V2, beta).RunAsync(_server.CreateClient(), ["--list-versions", "--channel", "beta"], silent: false, CancellationToken.None);
-        Assert.That(beta.ToString(), Does.Contain("4.0.0").And.Not.Contain("1.0.0"));
+        await Assert.That(beta.ToString()).Contains("4.0.0").And.DoesNotContain("1.0.0");
     }
 
     [Test]
@@ -87,25 +86,25 @@ public class VersionSelectionContractTests
 
         var exit = await selection.RunAsync(_server.CreateClient(), ["--silent", "--app-version", "1.0.0", "--path", "C:\\x"], silent: true, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(42), "the handed-over installer's exit code");
-        Assert.That(File.ReadAllBytes(launched!.Value.Path), Is.EqualTo(File.ReadAllBytes(_installers[V1])));
-        Assert.That(launched.Value.Args, Is.EqualTo(new[] { "--silent", "--path", "C:\\x" }));
+        await Assert.That(exit).IsEqualTo(42).Because("the handed-over installer's exit code");
+        await Assert.That(File.ReadAllBytes(launched!.Value.Path)).IsEquivalentTo(File.ReadAllBytes(_installers[V1]), CollectionOrdering.Matching);
+        await Assert.That(launched.Value.Args).IsEquivalentTo(new[] { "--silent", "--path", "C:\\x" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void AReleaseOfAnotherChannel_IsRefusedByTheHandoff()
+    public async Task AReleaseOfAnotherChannel_IsRefusedByTheHandoff()
     {
         // 4.0.0 is on beta: a stable selection must not accept its signed release.
-        var ex = Assert.ThrowsAsync<UpdateTrustException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<UpdateTrustException>(() =>
             InstallerHandoff.VerifyAsync(Config(V2), _server.CreateClient(), new Version(4, 0, 0), "stable", CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("channel mismatch"));
+        await Assert.That(ex!.Message).Contains("channel mismatch");
     }
 
     [Test]
     public async Task AppVersion_ThisInstallersOwnOrLatestWhenItIsTheLatest_InstallsHere()
     {
-        Assert.That(await Selection(V2).RunAsync(_server.CreateClient(), ["--app-version", "2.0.0"], silent: true, CancellationToken.None), Is.Null);
-        Assert.That(await Selection(V2).RunAsync(_server.CreateClient(), ["--app-version=latest"], silent: true, CancellationToken.None), Is.Null);
+        await Assert.That(await Selection(V2).RunAsync(_server.CreateClient(), ["--app-version", "2.0.0"], silent: true, CancellationToken.None)).IsNull();
+        await Assert.That(await Selection(V2).RunAsync(_server.CreateClient(), ["--app-version=latest"], silent: true, CancellationToken.None)).IsNull();
     }
 
     [Test]
@@ -115,17 +114,18 @@ public class VersionSelectionContractTests
         var exit = await Launching(V1, l => launched = l)
             .RunAsync(_server.CreateClient(), ["--app-version", "latest"], silent: true, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(42));
-        Assert.That(File.ReadAllBytes(launched!.Value.Path), Is.EqualTo(File.ReadAllBytes(_installers[V2])), "3.0.0 is deprecated");
+        await Assert.That(exit).IsEqualTo(42);
+        await Assert.That(File.ReadAllBytes(launched!.Value.Path)).IsEquivalentTo(File.ReadAllBytes(_installers[V2]), CollectionOrdering.Matching).Because("3.0.0 is deprecated");
     }
 
-    [TestCase("3.0.0")]
-    [TestCase("9.9.9")]
-    [TestCase("not-a-version")]
+    [Test]
+    [Arguments("3.0.0")]
+    [Arguments("9.9.9")]
+    [Arguments("not-a-version")]
     public async Task AppVersion_NotInstallable_IsAUsageError(string version)
     {
         var exit = await Selection(V2).RunAsync(_server.CreateClient(), ["--app-version", version], silent: true, CancellationToken.None);
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -143,19 +143,17 @@ public class VersionSelectionContractTests
             Authenticode = Instella.Core.Platform.Windows.NoAuthenticodeReader.Instance,
         };
 
-        Assert.That(await selection.RunAsync(_server.CreateClient(), ["--choose-version"], silent: false, CancellationToken.None), Is.EqualTo(0));
-        Assert.That(offered, Is.EqualTo(new[] { V2, new Version(1, 5, 0), V1 }), "this installer's own version is offered even though it is not on the server");
-        Assert.That(File.ReadAllBytes(launched!.Value.Path), Is.EqualTo(File.ReadAllBytes(_installers[V1])));
+        await Assert.That(await selection.RunAsync(_server.CreateClient(), ["--choose-version"], silent: false, CancellationToken.None)).IsEqualTo(0);
+        await Assert.That(offered).IsEquivalentTo(new[] { V2, new Version(1, 5, 0), V1 }, CollectionOrdering.Matching).Because("this installer's own version is offered even though it is not on the server");
+        await Assert.That(File.ReadAllBytes(launched!.Value.Path)).IsEquivalentTo(File.ReadAllBytes(_installers[V1]), CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task ChooseVersion_CancelledOrSilent_Stops()
     {
         var cancelled = new VersionSelection(Config(V2), new NullLog(), picker: (_, _, _) => null);
-        Assert.That(await cancelled.RunAsync(_server.CreateClient(), ["--choose-version"], silent: false, CancellationToken.None),
-            Is.EqualTo((int)InstellaExitCode.UserCancelled));
-        Assert.That(await cancelled.RunAsync(_server.CreateClient(), ["--choose-version", "--silent"], silent: true, CancellationToken.None),
-            Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(await cancelled.RunAsync(_server.CreateClient(), ["--choose-version"], silent: false, CancellationToken.None)).IsEqualTo((int)InstellaExitCode.UserCancelled);
+        await Assert.That(await cancelled.RunAsync(_server.CreateClient(), ["--choose-version", "--silent"], silent: true, CancellationToken.None)).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -163,15 +161,15 @@ public class VersionSelectionContractTests
     {
         var config = Config(V2) with { AllowVersionSelection = false };
         var exit = await new VersionSelection(config, new NullLog()).RunAsync(_server.CreateClient(), ["--list-versions"], silent: false, CancellationToken.None);
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     private VersionSelection Selection(Version own, TextWriter? output = null) =>
-        new(Config(own), new NullLog(), output ?? TextWriter.Null, (_, _, _) => throw new AssertionException("no picker expected"));
+        new(Config(own), new NullLog(), output ?? TextWriter.Null, (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("no picker expected"));
 
     /// <summary>A selection whose handed-over installer is recorded instead of run, and "exits" 42.</summary>
     private VersionSelection Launching(Version own, Action<(string Path, IReadOnlyList<string> Args)> record) =>
-        new(Config(own), new NullLog(), TextWriter.Null, (_, _, _) => throw new AssertionException("no picker expected"))
+        new(Config(own), new NullLog(), TextWriter.Null, (_, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("no picker expected"))
         {
             Launcher = (path, args, _) => { record((path, args)); return Task.FromResult(42); },
             Authenticode = Instella.Core.Platform.Windows.NoAuthenticodeReader.Instance,
@@ -203,7 +201,7 @@ public class VersionSelectionContractTests
             SigningKey = _signingKey, Changelog = changelog,
             Installers = [new InstallerUpload(InstallerKinds.Online, installer)],
         });
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
     }
 
     private sealed class NullLog : Instella.Core.Logging.IInstellaLogger

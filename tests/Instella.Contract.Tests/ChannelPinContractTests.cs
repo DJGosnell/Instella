@@ -9,19 +9,17 @@ using Instella.Server.Models;
 using Instella.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Contract.Tests;
 
 /// <summary>Over HTTP: check-update and <c>installer/…/latest</c> follow the channel's pin.</summary>
-[TestFixture]
 public sealed class ChannelPinContractTests
 {
     private const string PackageId = "com.instella.pin";
-    private ContractServer _server = null!;
+    private static ContractServer _server = null!;
 
-    [OneTimeSetUp]
-    public async Task SetUp()
+    [Before(Class)]
+    public static async Task SetUp()
     {
         _server = new ContractServer();
         await _server.SeedPackageAndKeyAsync(PackageId);
@@ -34,8 +32,8 @@ public sealed class ChannelPinContractTests
         await packages.SetChannelPinAsync(id, "stable", "1.1.0");
     }
 
-    [OneTimeTearDown]
-    public void TearDown() => _server.Dispose();
+    [After(Class)]
+    public static void TearDown() => _server.Dispose();
 
     [Test]
     public async Task CheckUpdate_OffersThePinnedVersion()
@@ -46,8 +44,8 @@ public sealed class ChannelPinContractTests
                 Instella.Core.Platform.Architecture.X64, "stable"),
             WireJsonContext.Default.CheckUpdateResponse);
 
-        Assert.That(check!.UpdateAvailable, Is.True);
-        Assert.That(check.Version, Is.EqualTo("1.1.0"), "1.2.0 is above the pin");
+        await Assert.That(check!.UpdateAvailable).IsTrue();
+        await Assert.That(check.Version).IsEqualTo("1.1.0").Because("1.2.0 is above the pin");
     }
 
     [Test]
@@ -59,7 +57,7 @@ public sealed class ChannelPinContractTests
                 Instella.Core.Platform.Architecture.X64, "stable"),
             WireJsonContext.Default.CheckUpdateResponse);
 
-        Assert.That(check!.UpdateAvailable, Is.False, "1.1 is 1.1.0, the pin");
+        await Assert.That(check!.UpdateAvailable).IsFalse().Because("1.1 is 1.1.0, the pin");
     }
 
     [Test]
@@ -68,11 +66,11 @@ public sealed class ChannelPinContractTests
         using var http = _server.CreateClient();
         using var response = await http.GetAsync($"api/v1/installer/{PackageId}/latest/windows/x64/online");
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo("setup 1.1.0"));
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(await response.Content.ReadAsStringAsync()).IsEqualTo("setup 1.1.0");
     }
 
-    private async Task PublishAsync(string version)
+    private static async Task PublishAsync(string version)
     {
         using var scope = _server.Services.CreateScope();
         var upload = scope.ServiceProvider.GetRequiredService<UploadService>();

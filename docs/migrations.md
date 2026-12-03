@@ -258,9 +258,9 @@ harness.WithRunValue("ExampleApp", $"\"{harness.PathOf(KnownFolder.LocalAppData,
 
 var result = await harness.RunAsync();
 
-Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed));
-Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"), Is.False);
-Assert.That(result.RunValue("ExampleApp"), Does.Contain(result.PathOf(KnownFolder.InstallFolder, "")));
+await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed);
+await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")).IsFalse();
+await Assert.That(result.RunValue("ExampleApp")).Contains(result.PathOf(KnownFolder.InstallFolder, ""));
 ```
 
 Other setup: `Mode`, `PreviousVersion`, `Scope`, `Elevated` (a machine-wide install), `Preview`,

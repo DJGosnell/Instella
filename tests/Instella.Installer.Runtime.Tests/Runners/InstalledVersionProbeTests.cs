@@ -7,12 +7,10 @@ using Instella.Core.Platform;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
 /// <summary>What <c>WithNewerVersionPrompt()</c> treats as already installed (hand test: 1.4.0 was re-offered).</summary>
-[TestFixture]
 public sealed class InstalledVersionProbeTests
 {
     private const string AppId = "com.example.probe";
@@ -20,7 +18,7 @@ public sealed class InstalledVersionProbeTests
     private FakePlatformServices _platform = null!;
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -31,7 +29,7 @@ public sealed class InstalledVersionProbeTests
     [Test]
     public async Task NothingInstalled_IsNull()
     {
-        Assert.That(await Probe(Dispatch()), Is.Null);
+        await Assert.That(await Probe(Dispatch())).IsNull();
     }
 
     [Test]
@@ -42,7 +40,7 @@ public sealed class InstalledVersionProbeTests
         _platform.Registry.Set(RegistryHive.CurrentUser, UninstallEntryKeys.PathFor(AppId), "InstallLocation",
             InstellaRegistryValueKind.String, dir);
 
-        Assert.That(await Probe(Dispatch()), Is.EqualTo(new Version(1, 4, 0)));
+        await Assert.That(await Probe(Dispatch())).IsEqualTo(new Version(1, 4, 0));
     }
 
     [Test]
@@ -59,12 +57,12 @@ public sealed class InstalledVersionProbeTests
         _platform.Registry.Set(RegistryHive.LocalMachine, UninstallEntryKeys.PathFor(AppId), "InstallLocation",
             InstellaRegistryValueKind.String, mine);
 
-        Assert.That(await Probe(Dispatch()), Is.EqualTo(new Version(1, 4, 0)));
+        await Assert.That(await Probe(Dispatch())).IsEqualTo(new Version(1, 4, 0));
 
         // An entry pointing at another app's folder does not count.
         _platform.Registry.Set(RegistryHive.LocalMachine, UninstallEntryKeys.PathFor(AppId), "InstallLocation",
             InstellaRegistryValueKind.String, other);
-        Assert.That(await Probe(Dispatch()), Is.EqualTo(new Version(1, 3, 0)));
+        await Assert.That(await Probe(Dispatch())).IsEqualTo(new Version(1, 3, 0));
     }
 
     [Test]
@@ -76,9 +74,9 @@ public sealed class InstalledVersionProbeTests
         _platform.Registry.Set(RegistryHive.CurrentUser, UninstallEntryKeys.PathFor(AppId), "InstallLocation",
             InstellaRegistryValueKind.String, registered);
 
-        Assert.That(await Probe(Dispatch(chosen)), Is.Null);
+        await Assert.That(await Probe(Dispatch(chosen))).IsNull();
         await Install(chosen, new Version(1, 2, 0));
-        Assert.That(await Probe(Dispatch(chosen)), Is.EqualTo(new Version(1, 2, 0)));
+        await Assert.That(await Probe(Dispatch(chosen))).IsEqualTo(new Version(1, 2, 0));
     }
 
     private Task<Version?> Probe(DispatchResult dispatch) =>

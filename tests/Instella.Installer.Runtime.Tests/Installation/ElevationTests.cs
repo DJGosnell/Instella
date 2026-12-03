@@ -16,39 +16,41 @@ using Instella.Installer.Runtime.Core.Elevation;
 using Instella.Installer.Runtime.Core.Update;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 using Instella.Core.Update;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
 /// <summary>Scope resolution, the UAC relaunch, and machine-scope targets.</summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public partial class ElevationTests
 {
     // ---- 7.1 scope-resolution table ----
 
-    [TestCase(ElevationMode.PerUser, false, null, false, "Proceed", InstallationScope.PerUser)]
-    [TestCase(ElevationMode.PerUser, true, null, false, "Proceed", InstallationScope.PerUser)]
-    [TestCase(ElevationMode.PerUser, false, "machine", false, "Proceed", InstallationScope.PerUser)]
-    [TestCase(ElevationMode.SystemWide, false, null, true, "Proceed", InstallationScope.SystemWide)]
-    [TestCase(ElevationMode.SystemWide, false, null, false, "RelaunchElevated", null)]
-    [TestCase(ElevationMode.SystemWide, true, null, false, "RefuseNotElevated", null)]
-    [TestCase(ElevationMode.SystemWide, true, null, true, "Proceed", InstallationScope.SystemWide)]
-    [TestCase(ElevationMode.UserChoice, false, null, false, "AskUser", null)]
-    [TestCase(ElevationMode.UserChoice, false, null, true, "AskUser", null)]
-    [TestCase(ElevationMode.UserChoice, true, null, false, "Proceed", InstallationScope.PerUser)]
-    [TestCase(ElevationMode.UserChoice, true, "user", false, "Proceed", InstallationScope.PerUser)]
-    [TestCase(ElevationMode.UserChoice, true, "machine", false, "RefuseNotElevated", null)]
-    [TestCase(ElevationMode.UserChoice, true, "machine", true, "Proceed", InstallationScope.SystemWide)]
-    [TestCase(ElevationMode.UserChoice, false, "machine", false, "RelaunchElevated", null)]
-    [TestCase(ElevationMode.UserChoice, false, "Machine", true, "Proceed", InstallationScope.SystemWide)]
-    [TestCase(ElevationMode.UserChoice, false, "everyone", false, "InvalidScopeArgument", null)]
-    public void ScopeResolution_Table(
+    [Test]
+    [Arguments(ElevationMode.PerUser, false, null, false, "Proceed", InstallationScope.PerUser)]
+    [Arguments(ElevationMode.PerUser, true, null, false, "Proceed", InstallationScope.PerUser)]
+    [Arguments(ElevationMode.PerUser, false, "machine", false, "Proceed", InstallationScope.PerUser)]
+    [Arguments(ElevationMode.SystemWide, false, null, true, "Proceed", InstallationScope.SystemWide)]
+    [Arguments(ElevationMode.SystemWide, false, null, false, "RelaunchElevated", null)]
+    [Arguments(ElevationMode.SystemWide, true, null, false, "RefuseNotElevated", null)]
+    [Arguments(ElevationMode.SystemWide, true, null, true, "Proceed", InstallationScope.SystemWide)]
+    [Arguments(ElevationMode.UserChoice, false, null, false, "AskUser", null)]
+    [Arguments(ElevationMode.UserChoice, false, null, true, "AskUser", null)]
+    [Arguments(ElevationMode.UserChoice, true, null, false, "Proceed", InstallationScope.PerUser)]
+    [Arguments(ElevationMode.UserChoice, true, "user", false, "Proceed", InstallationScope.PerUser)]
+    [Arguments(ElevationMode.UserChoice, true, "machine", false, "RefuseNotElevated", null)]
+    [Arguments(ElevationMode.UserChoice, true, "machine", true, "Proceed", InstallationScope.SystemWide)]
+    [Arguments(ElevationMode.UserChoice, false, "machine", false, "RelaunchElevated", null)]
+    [Arguments(ElevationMode.UserChoice, false, "Machine", true, "Proceed", InstallationScope.SystemWide)]
+    [Arguments(ElevationMode.UserChoice, false, "everyone", false, "InvalidScopeArgument", null)]
+    public async Task ScopeResolution_Table(
         ElevationMode mode, bool silent, string? scopeArg, bool elevated, string action, InstallationScope? scope)
     {
         var decision = ScopeResolver.Resolve(mode, silent, scopeArg, elevated);
-        Assert.That(decision.Action.ToString(), Is.EqualTo(action));
-        Assert.That(decision.Scope, Is.EqualTo(scope));
+        await Assert.That(decision.Action.ToString()).IsEqualTo(action);
+        await Assert.That(decision.Scope).IsEqualTo(scope);
     }
 
     // ---- 7.2 WindowsCommandLine round trip ----
@@ -70,49 +72,53 @@ public partial class ElevationTests
         ["\"", @"\", @"\\", "\\\""],
     ];
 
-    [TestCaseSource(nameof(QuotingTable))]
-    public void WindowsCommandLine_RoundTripsThroughCommandLineToArgvW(string[] args)
+    public static IEnumerable<Func<string[]>> QuotingCases() => QuotingTable.Select(row => (Func<string[]>)(() => row));
+
+    [Test]
+    [MethodDataSource(nameof(QuotingCases))]
+    public async Task WindowsCommandLine_RoundTripsThroughCommandLineToArgvW(string[] args)
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("CommandLineToArgvW is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("CommandLineToArgvW is Windows-only");
 
         // CommandLineToArgvW parses argv[0] by different rules; put a plain program name first.
         var parsed = SplitWithShell32("prog.exe " + WindowsCommandLine.Join(args));
-        Assert.That(parsed.Skip(1), Is.EqualTo(args));
+        await Assert.That(parsed.Skip(1)).IsEquivalentTo(args, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void ForwardArgs_ReplacesScopeAndMarksTheChild()
+    public async Task ForwardArgs_ReplacesScopeAndMarksTheChild()
     {
         var forwarded = ElevationGate.ForwardArgs(["--install", "--scope", "user", "--path", @"C:\x", "--elevated-child", "--scope=user"], "machine");
-        Assert.That(forwarded, Is.EqualTo(new[] { "--install", "--path", @"C:\x", "--scope", "machine", "--elevated-child" }));
+        await Assert.That(forwarded).IsEquivalentTo(new[] { "--install", "--path", @"C:\x", "--scope", "machine", "--elevated-child" }, CollectionOrdering.Matching);
     }
 
-    [TestCase(@"C:\")]
-    [TestCase(@"D:\Apps\QN")]
-    [TestCase(@"C:\Program Files\Acme Inc\Quick Notes")]
-    [Platform("Win")]
-    public void UninstallCommand_ParsesBackToExactlyThePath(string installPath)
+    [Test]
+    [Arguments(@"C:\")]
+    [Arguments(@"D:\Apps\QN")]
+    [Arguments(@"C:\Program Files\Acme Inc\Quick Notes")]
+    [RunOn(OS.Windows)]
+    public async Task UninstallCommand_ParsesBackToExactlyThePath(string installPath)
     {
         var stub = System.IO.Path.Combine(installPath, "instella.exe");
         var command = Instella.Installer.Runtime.Installation.BuiltIn.RegisterUninstallEntryStep.UninstallCommandFor(stub, installPath);
 
-        Assert.That(SplitWithShell32(command), Is.EqualTo(new[] { stub, "--uninstall", "--path", installPath }), command);
+        await Assert.That(SplitWithShell32(command)).IsEquivalentTo(new[] { stub, "--uninstall", "--path", installPath }, CollectionOrdering.Matching).Because(command);
     }
 
     [Test]
-    public void ForwardArgs_ReplacesThePathWithTheNormalisedOne()
+    public async Task ForwardArgs_ReplacesThePathWithTheNormalisedOne()
     {
         var forwarded = ElevationGate.ForwardArgs(["--uninstall", "--path", "rel", "--silent"], scope: null, installPath: @"C:\work\rel");
-        Assert.That(forwarded, Is.EqualTo(new[] { "--uninstall", "--path", @"C:\work\rel", "--silent", "--elevated-child" }));
+        await Assert.That(forwarded).IsEquivalentTo(new[] { "--uninstall", "--path", @"C:\work\rel", "--silent", "--elevated-child" }, CollectionOrdering.Matching);
         var equalsForm = ElevationGate.ForwardArgs(["--install", "--path=rel"], "machine", installPath: @"C:\work\rel");
-        Assert.That(equalsForm, Is.EqualTo(new[] { "--install", "--path", @"C:\work\rel", "--scope", "machine", "--elevated-child" }));
+        await Assert.That(equalsForm).IsEquivalentTo(new[] { "--install", "--path", @"C:\work\rel", "--scope", "machine", "--elevated-child" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void ForwardArgs_CopiesTheAppsArgumentsVerbatim()
+    public async Task ForwardArgs_CopiesTheAppsArgumentsVerbatim()
     {
         var forwarded = ElevationGate.ForwardArgs(["--update", "--app-path", @"C:\x", "--extra-args", "--scope", "user", "--elevated-child"], scope: null);
-        Assert.That(forwarded, Is.EqualTo(new[] { "--update", "--app-path", @"C:\x", "--elevated-child", "--extra-args", "--scope", "user", "--elevated-child" }));
+        await Assert.That(forwarded).IsEquivalentTo(new[] { "--update", "--app-path", @"C:\x", "--elevated-child", "--extra-args", "--scope", "user", "--elevated-child" }, CollectionOrdering.Matching);
     }
 
     // ---- relaunch behaviour ----
@@ -127,8 +133,8 @@ public partial class ElevationTests
         var exit = await installer.RunAsync(["--install", "--silent", "--path", TempPath()],
             new InstallerServices(new FakePlatformServices(), new InMemoryFileSystem(), Elevation: elevation), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InsufficientPrivileges));
-        Assert.That(elevation.Relaunches, Is.Empty, "silent installs never show a UAC prompt");
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InsufficientPrivileges);
+        await Assert.That(elevation.Relaunches).IsEmpty().Because("silent installs never show a UAC prompt");
     }
 
     [Test]
@@ -138,13 +144,13 @@ public partial class ElevationTests
         var (dispatch, exit) = await ElevationGate.ResolveInstallScopeAsync(
             Config(ElevationMode.SystemWide), ["--install"], Dispatch(silent: false), elevation, (_, _) => "user", new NullLog(), CancellationToken.None);
 
-        Assert.That(dispatch, Is.Null);
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(elevation.Relaunches.Single(), Is.EqualTo(new[] { "--install", "--scope", "machine", "--elevated-child" }));
+        await Assert.That(dispatch).IsNull();
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(elevation.Relaunches.Single()).IsEquivalentTo(new[] { "--install", "--scope", "machine", "--elevated-child" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void ScopePage_ShowsTheVersionUnderTheHeading()
+    public async Task ScopePage_ShowsTheVersionUnderTheHeading()
     {
         // Hand test: the first window said "Install QuickNotes" with no version anywhere.
         IReadOnlyList<PageSpec>? shown = null;
@@ -154,11 +160,11 @@ public partial class ElevationTests
             return new ClosedHost();
         }, new Version(1, 2, 0));
 
-        Assert.That(prompt("QuickNotes", null), Is.Null, "closed without choosing");
+        await Assert.That(prompt("QuickNotes", null)).IsNull().Because("closed without choosing");
 
         var widgets = shown!.Single().Widgets;
-        Assert.That(widgets[0], Is.EqualTo(new Instella.Installer.Runtime.UI.Widgets.Heading("Install QuickNotes")));
-        Assert.That(widgets[1], Is.EqualTo(new Instella.Installer.Runtime.UI.Widgets.Paragraph("Version 1.2.0")));
+        await Assert.That(widgets[0]).IsEqualTo(new Instella.Installer.Runtime.UI.Widgets.Heading("Install QuickNotes"));
+        await Assert.That(widgets[1]).IsEqualTo(new Instella.Installer.Runtime.UI.Widgets.Paragraph("Version 1.2.0"));
     }
 
     /// <summary>A window the user closes straight away.</summary>
@@ -186,11 +192,11 @@ public partial class ElevationTests
             Config(ElevationMode.UserChoice), ["--install"], Dispatch(silent: false), elevation,
             (_, notice) => { notices.Add(notice); return answers.Dequeue(); }, new NullLog(), CancellationToken.None);
 
-        Assert.That(exit, Is.Null);
-        Assert.That(dispatch!.Value.Scope, Is.EqualTo(InstallationScope.PerUser));
-        Assert.That(notices, Has.Count.EqualTo(2));
-        Assert.That(notices[0], Is.Null);
-        Assert.That(notices[1], Does.Contain("not granted"));
+        await Assert.That(exit).IsNull();
+        await Assert.That(dispatch!.Value.Scope).IsEqualTo(InstallationScope.PerUser);
+        await Assert.That(notices).Count().IsEqualTo(2);
+        await Assert.That(notices[0]).IsNull();
+        await Assert.That(notices[1]).Contains("not granted");
     }
 
     [Test]
@@ -201,12 +207,13 @@ public partial class ElevationTests
             Config(ElevationMode.SystemWide), ["--install"], Dispatch(silent: false) with { ElevatedChild = true },
             elevation, (_, _) => "user", new NullLog(), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.InsufficientPrivileges));
-        Assert.That(elevation.Relaunches, Is.Empty);
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.InsufficientPrivileges);
+        await Assert.That(elevation.Relaunches).IsEmpty();
     }
 
-    [TestCase(false, true)]
-    [TestCase(true, false)]
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
     public async Task OperationsOnAMachineInstall_RelaunchElevated(bool perUserInstall, bool expectRelaunch)
     {
         var fs = new InMemoryFileSystem();
@@ -221,10 +228,13 @@ public partial class ElevationTests
         var result = await ElevationGate.EnsureElevatedForInstallationAsync(
             root, ["--uninstall", "--path", root], Dispatch(silent: false), fs, elevation, false, new NullLog(), CancellationToken.None);
 
-        Assert.That(result, expectRelaunch ? Is.EqualTo(InstellaExitCode.Success) : Is.Null);
-        Assert.That(elevation.Relaunches.Count, Is.EqualTo(expectRelaunch ? 1 : 0));
         if (expectRelaunch)
-            Assert.That(elevation.Relaunches[0][^1], Is.EqualTo("--elevated-child"));
+            await Assert.That(result).IsEqualTo(InstellaExitCode.Success);
+        else
+            await Assert.That(result).IsNull();
+        await Assert.That(elevation.Relaunches.Count).IsEqualTo(expectRelaunch ? 1 : 0);
+        if (expectRelaunch)
+            await Assert.That(elevation.Relaunches[0][^1]).IsEqualTo("--elevated-child");
     }
 
     [Test]
@@ -239,8 +249,8 @@ public partial class ElevationTests
         var exit = await WithStubIn(root, () => Installer().RunAsync(["--recover", "--path", root, "--silent"],
             new InstallerServices(new FakePlatformServices(), fs, Elevation: elevation), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-        Assert.That(elevation.Relaunches, Has.Count.EqualTo(1));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+        await Assert.That(elevation.Relaunches).Count().IsEqualTo(1);
     }
 
     // ---- target binding: an elevated maintenance mode acts only on the stub's own folder ----
@@ -256,8 +266,8 @@ public partial class ElevationTests
             root, ["--uninstall", "--path", root], Dispatch(silent: false), fs, elevation, false, new NullLog(), CancellationToken.None,
             foreign: true);
 
-        Assert.That(result, Is.EqualTo(InstellaExitCode.InsufficientPrivileges));
-        Assert.That(elevation.Relaunches, Is.Empty, "the stub never elevates for a folder that is not its own");
+        await Assert.That(result).IsEqualTo(InstellaExitCode.InsufficientPrivileges);
+        await Assert.That(elevation.Relaunches).IsEmpty().Because("the stub never elevates for a folder that is not its own");
     }
 
     [Test]
@@ -270,8 +280,8 @@ public partial class ElevationTests
         var exit = await WithStubIn(TempPath(), () => Installer().RunAsync(["--uninstall", "--silent", "--path", root],
             new InstallerServices(new FakePlatformServices(), fs, Elevation: elevation), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InsufficientPrivileges));
-        Assert.That(elevation.Relaunches, Is.Empty);
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InsufficientPrivileges);
+        await Assert.That(elevation.Relaunches).IsEmpty();
     }
 
     [Test]
@@ -284,8 +294,8 @@ public partial class ElevationTests
         var exit = await WithStubIn(root + Path.DirectorySeparatorChar, () => Installer().RunAsync(["--uninstall", "--path", root],
             new InstallerServices(new FakePlatformServices(), fs, Elevation: elevation), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-        Assert.That(elevation.Relaunches, Has.Count.EqualTo(1));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+        await Assert.That(elevation.Relaunches).Count().IsEqualTo(1);
     }
 
     [Test]
@@ -298,14 +308,15 @@ public partial class ElevationTests
         var exit = await WithStubIn(TempPath(), () => Installer().RunAsync(["--uninstall", "--silent", "--path", root],
             new InstallerServices(new FakePlatformServices(), fs, Elevation: elevation), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-        Assert.That(elevation.Relaunches, Is.Empty);
-        Assert.That(fs.Exists(Path.Combine(root, InstellaOwnedPaths.InstalledManifest)), Is.False);
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+        await Assert.That(elevation.Relaunches).IsEmpty();
+        await Assert.That(fs.Exists(Path.Combine(root, InstellaOwnedPaths.InstalledManifest))).IsFalse();
     }
 
-    [TestCase("--uninstall")]
-    [TestCase("--recover")]
-    [TestCase("--manage")]
+    [Test]
+    [Arguments("--uninstall")]
+    [Arguments("--recover")]
+    [Arguments("--manage")]
     public async Task ForeignTarget_InAnElevatedChild_Exits51(string mode)
     {
         var fs = new InMemoryFileSystem();
@@ -315,8 +326,8 @@ public partial class ElevationTests
         var exit = await WithStubIn(TempPath(), () => Installer().RunAsync([mode, "--silent", "--path", root, "--elevated-child"],
             new InstallerServices(new FakePlatformServices(), fs, Elevation: elevation), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InsufficientPrivileges));
-        Assert.That(fs.Exists(Path.Combine(root, InstellaOwnedPaths.InstalledManifest)), Is.True, "nothing was touched");
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InsufficientPrivileges);
+        await Assert.That(fs.Exists(Path.Combine(root, InstellaOwnedPaths.InstalledManifest))).IsTrue().Because("nothing was touched");
     }
 
     [Test]
@@ -333,8 +344,8 @@ public partial class ElevationTests
         var exit = await WithStubIn(TempPath(), () => Installer().RunAsync(args,
             new InstallerServices(new FakePlatformServices(), fs, Elevation: elevation), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
-        Assert.That(elevation.Relaunches, Is.Empty);
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(elevation.Relaunches).IsEmpty();
     }
 
     [Test]
@@ -353,8 +364,8 @@ public partial class ElevationTests
         var exit = await WithStubIn(root, () => Installer().RunAsync(args,
             new InstallerServices(new FakePlatformServices(), fs, Elevation: elevation), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InsufficientPrivileges));
-        Assert.That(elevation.Relaunches, Is.Empty, "never asks for elevation");
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InsufficientPrivileges);
+        await Assert.That(elevation.Relaunches).IsEmpty().Because("never asks for elevation");
     }
 
     private static async Task<int> WithStubIn(string folder, Func<Task<int>> run)
@@ -388,16 +399,14 @@ public partial class ElevationTests
     // ---- 7.3 machine-scope targets ----
 
     [Test]
-    public void MachineDefaultPath_IncludesPublisher()
+    public async Task MachineDefaultPath_IncludesPublisher()
     {
         var config = ((InstellaInstallerImpl)InstellaInstaller.Create().WithApp("QuickNotes", "com.q", new Version(1, 0))
             .WithPublisher("Acme: Inc.").Build()).ConfigForTests;
         var platform = new FakePlatformServices();
 
-        Assert.That(InstallPaths.Default(config, platform, InstallationScope.SystemWide),
-            Is.EqualTo(platform.GetDefaultInstallPath(Path.Combine("Acme Inc", "QuickNotes"), perUser: false)));
-        Assert.That(InstallPaths.Default(config, platform, InstallationScope.PerUser),
-            Is.EqualTo(platform.GetDefaultInstallPath("QuickNotes", perUser: true)));
+        await Assert.That(InstallPaths.Default(config, platform, InstallationScope.SystemWide)).IsEqualTo(platform.GetDefaultInstallPath(Path.Combine("Acme Inc", "QuickNotes"), perUser: false));
+        await Assert.That(InstallPaths.Default(config, platform, InstallationScope.PerUser)).IsEqualTo(platform.GetDefaultInstallPath("QuickNotes", perUser: true));
     }
 
     // ---- helpers ----

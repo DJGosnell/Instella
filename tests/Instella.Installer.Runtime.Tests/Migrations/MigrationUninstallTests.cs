@@ -10,17 +10,16 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Migrations;
 
 /// <summary>Uninstall migrations, adopted items and app-managed Run values during uninstall.</summary>
-[TestFixture]
 public class MigrationUninstallTests
 {
     private MigrationTestBed _bed = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _bed = new MigrationTestBed();
 
     private string InstalledExe => Path.Combine(_bed.InstallPath, "ExampleApp.exe");
@@ -64,31 +63,29 @@ public class MigrationUninstallTests
         {
             RunOnceValue = false,
             WhenFactory = t => t.IsUninstall(),
-            Body = (t, _) =>
+            Body = async (t, _) =>
             {
                 order.Add("migration");
-                Assert.That(_bed.FileSystem.Exists(InstalledExe), Is.True, "the app's files are still there");
-                Assert.That(_bed.RunValue("ExampleApp"), Is.Not.Null, "adopted items are still there");
-                Assert.That(t.Ctx.Mode, Is.EqualTo(InstallerMode.Uninstall));
-                Assert.That(t.Ctx.PreviousVersion, Is.EqualTo(new Version(2, 0, 0)));
-                return Task.CompletedTask;
+                await Assert.That(_bed.FileSystem.Exists(InstalledExe)).IsTrue().Because("the app's files are still there");
+                await Assert.That(_bed.RunValue("ExampleApp")).IsNotNull().Because("adopted items are still there");
+                await Assert.That(t.Ctx.Mode).IsEqualTo(InstallerMode.Uninstall);
+                await Assert.That(t.Ctx.PreviousVersion).IsEqualTo(new Version(2, 0, 0));
             },
         };
         var builder = App().AddMigration(migration)
             .AddStep("hooked", s => s.Execute((_, _, _) => Task.FromResult(StepResult.Ok)).NoRollbackNeeded("t")
-                .OnUninstall((_, _) =>
+                .OnUninstall(async (_, _) =>
                 {
                     order.Add("hook");
-                    Assert.That(_bed.RunValue("ExampleApp"), Is.Not.Null, "adopted items are removed after the hooks");
-                    return Task.CompletedTask;
+                    await Assert.That(_bed.RunValue("ExampleApp")).IsNotNull().Because("adopted items are removed after the hooks");
                 }));
 
         var exit = await UninstallAsync(builder);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(order, Is.EqualTo(new[] { "migration", "hook" }));
-        Assert.That(_bed.RunValue("ExampleApp"), Is.Null);
-        Assert.That(_bed.FileSystem.Exists(InstalledExe), Is.False);
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(order).IsEquivalentTo(new[] { "migration", "hook" }, CollectionOrdering.Matching);
+        await Assert.That(_bed.RunValue("ExampleApp")).IsNull();
+        await Assert.That(_bed.FileSystem.Exists(InstalledExe)).IsFalse();
     }
 
     [Test]
@@ -99,7 +96,7 @@ public class MigrationUninstallTests
         TestMigration M(string id, int o) => new(id, MigrationTiming.Uninstall, o)
             { RunOnceValue = false, Body = (_, _) => { order.Add(id); return Task.CompletedTask; } };
         await UninstallAsync(App().AddMigration(M("b", 0)).AddMigration(M("late", 9)).AddMigration(M("a", 0)).AddMigration(M("first", -1)));
-        Assert.That(order, Is.EqualTo(new[] { "first", "a", "b", "late" }));
+        await Assert.That(order).IsEquivalentTo(new[] { "first", "a", "b", "late" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -109,9 +106,9 @@ public class MigrationUninstallTests
         var failing = new TestMigration("fails", MigrationTiming.Uninstall)
             { RunOnceValue = false, Body = (_, _) => throw new InvalidOperationException("boom") };
         var exit = await UninstallAsync(App().AddMigration(failing));
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(_bed.FileSystem.Exists(InstalledExe), Is.False);
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("migration[fails]: failed: boom"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(_bed.FileSystem.Exists(InstalledExe)).IsFalse();
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("migration[fails]: failed: boom", StringComparison.Ordinal));
     }
 
     [Test]
@@ -121,7 +118,7 @@ public class MigrationUninstallTests
         var m = new TestMigration("only-if", MigrationTiming.Uninstall)
             { RunOnceValue = false, WhenFactory = t => t.FileExists(KnownFolder.RoamingAppData, "ExampleApp/cache.db") };
         await UninstallAsync(App().AddMigration(m));
-        Assert.That(m.Executions, Is.Zero);
+        await Assert.That(m.Executions).IsEqualTo(0);
     }
 
     [Test]
@@ -130,7 +127,7 @@ public class MigrationUninstallTests
         await SeedInstallationAsync();
         var install = new TestMigration("install-time");
         await UninstallAsync(App().AddMigration(install));
-        Assert.That(install.Executions, Is.Zero);
+        await Assert.That(install.Executions).IsEqualTo(0);
     }
 
     [Test]
@@ -147,11 +144,11 @@ public class MigrationUninstallTests
 
         var exit = await UninstallAsync(App());
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.Success));
-        Assert.That(_bed.RunValue("Mine"), Is.Null);
-        Assert.That(_bed.RunValue("Elsewhere"), Is.Not.Null);
-        Assert.That(_bed.Log.Lines, Has.Some.Contains("Run value 'Elsewhere' left in place"));
-        Assert.That(_bed.Log.Lines, Has.Some.Contains("kind 'future-kind'"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.Success);
+        await Assert.That(_bed.RunValue("Mine")).IsNull();
+        await Assert.That(_bed.RunValue("Elsewhere")).IsNotNull();
+        await Assert.That(_bed.Log.Lines).Contains(x => x.Contains("Run value 'Elsewhere' left in place", StringComparison.Ordinal));
+        await Assert.That(_bed.Log.Lines).Contains(x => x.Contains("kind 'future-kind'", StringComparison.Ordinal));
     }
 
     [Test]
@@ -160,7 +157,7 @@ public class MigrationUninstallTests
         await SeedInstallationAsync();
         _bed.SetRunValue("ExampleApp", $"\"{InstalledExe}\"");
         await UninstallAsync(App().WithAppManagedAutoStart("ExampleApp"));
-        Assert.That(_bed.RunValue("ExampleApp"), Is.Null);
+        await Assert.That(_bed.RunValue("ExampleApp")).IsNull();
     }
 
     [Test]
@@ -170,7 +167,7 @@ public class MigrationUninstallTests
         var other = _bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe");
         _bed.SetRunValue("ExampleApp", $"\"{other}\"");
         await UninstallAsync(App().WithAppManagedAutoStart("ExampleApp"));
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{other}\""));
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{other}\"");
     }
 
     [Test]
@@ -179,7 +176,7 @@ public class MigrationUninstallTests
         await SeedInstallationAsync([new ManifestAdoptedItem("run-value", "ExampleApp", true, "migration-removed-in-3")]);
         _bed.SetRunValue("ExampleApp", $"\"{InstalledExe}\"");
         await UninstallAsync(App());
-        Assert.That(_bed.RunValue("ExampleApp"), Is.Null);
+        await Assert.That(_bed.RunValue("ExampleApp")).IsNull();
     }
 
     [Test]
@@ -190,19 +187,19 @@ public class MigrationUninstallTests
         _bed.Platform.Registry.Set(RegistryHive.LocalMachine, RunCommand.RunKey, "ExampleApp", InstellaRegistryValueKind.String, $"\"{InstalledExe}\"");
         _bed.Platform.Registry.Set(RegistryHive.CurrentUser, RunCommand.RunKey, "ExampleApp", InstellaRegistryValueKind.String, $"\"{InstalledExe}\"");
         await UninstallAsync(App());
-        Assert.That(_bed.Platform.Registry.Get(RegistryHive.LocalMachine, RunCommand.RunKey, "ExampleApp"), Is.Null);
-        Assert.That(_bed.Platform.Registry.Get(RegistryHive.CurrentUser, RunCommand.RunKey, "ExampleApp"), Is.Not.Null, "HKCU was not adopted");
+        await Assert.That(_bed.Platform.Registry.Get(RegistryHive.LocalMachine, RunCommand.RunKey, "ExampleApp")).IsNull();
+        await Assert.That(_bed.Platform.Registry.Get(RegistryHive.CurrentUser, RunCommand.RunKey, "ExampleApp")).IsNotNull().Because("HKCU was not adopted");
     }
 
     [Test]
-    public void ThePreviewUninstallList_StartsWithTheUninstallMigrations()
+    public async Task ThePreviewUninstallList_StartsWithTheUninstallMigrations()
     {
         var config = ((InstellaInstallerImpl)App()
             .AddMigration(new TestMigration("goodbye", MigrationTiming.Uninstall) { RunOnceValue = false })
             .AddMigration(new TestMigration("install-time"))
             .Build()).ConfigForTests;
         var names = PreviewStepLists.Build(config, InstallerMode.Uninstall).Select(s => s.Name).ToList();
-        Assert.That(names[0], Is.EqualTo("migration:goodbye"));
-        Assert.That(names, Does.Not.Contain("migration:install-time"));
+        await Assert.That(names[0]).IsEqualTo("migration:goodbye");
+        await Assert.That(names).DoesNotContain("migration:install-time");
     }
 }

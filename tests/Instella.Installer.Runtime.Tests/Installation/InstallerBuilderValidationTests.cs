@@ -1,62 +1,61 @@
 using System;
 using Instella.Core.Installation;
 using Instella.Installer.Runtime.Builders;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
-[TestFixture]
 public sealed class InstallerBuilderValidationTests
 {
     [Test]
-    public void Build_withoutWithApp_throws()
+    public async Task Build_withoutWithApp_throws()
     {
         var builder = InstellaInstaller.Create();
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("WithApp"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("WithApp");
     }
 
     [Test]
-    public void WithApp_AssemblyVersion_IsRecordedWithoutAZeroRevision()
+    public async Task WithApp_AssemblyVersion_IsRecordedWithoutAZeroRevision()
     {
         var config = ((InstellaInstallerImpl)InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 2, 0, 0))
             .Build()).ConfigForTests;
-        Assert.That(config.AppVersion, Is.EqualTo(new Version(1, 2, 0)));
-        Assert.That(config.AppVersion.ToString(), Is.EqualTo("1.2.0"), "matches `instella upload --version 1.2.0`");
+        await Assert.That(config.AppVersion).IsEqualTo(new Version(1, 2, 0));
+        await Assert.That(config.AppVersion.ToString()).IsEqualTo("1.2.0").Because("matches `instella upload --version 1.2.0`");
     }
 
     // ---- download tokens ----
 
-    [TestCase("abc")]
-    [TestCase("idt_short")]
-    [TestCase("Bearer idt_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
-    public void WithDownloadToken_RefusesSomethingThatIsNotAToken(string token)
+    [Test]
+    [Arguments("abc")]
+    [Arguments("idt_short")]
+    [Arguments("Bearer idt_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public async Task WithDownloadToken_RefusesSomethingThatIsNotAToken(string token)
     {
-        var ex = Assert.Throws<ArgumentException>(() => new InstallerBuilder().WithDownloadToken(token));
-        Assert.That(ex!.Message, Does.StartWith("not a download token (idt_"));
+        var ex = Assert.ThrowsExactly<ArgumentException>(() => new InstallerBuilder().WithDownloadToken(token));
+        await Assert.That(ex!.Message).StartsWith("not a download token (idt_");
     }
 
     [Test]
-    public void WithDownloadToken_NeedsWithServer()
+    public async Task WithDownloadToken_NeedsWithServer()
     {
         var b = new InstallerBuilder().WithApp("App", "com.app", new Version(1, 0, 0)).WithDownloadToken("idt_" + new string('A', 43));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => b.Build());
-        Assert.That(ex!.Message, Does.Contain("WithDownloadToken(...) needs WithServer(...)"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => b.Build());
+        await Assert.That(ex!.Message).Contains("WithDownloadToken(...) needs WithServer(...)");
     }
 
     [Test]
-    public void Build_withOnlyWithApp_succeeds()
+    public async Task Build_withOnlyWithApp_succeeds()
     {
         var installer = InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0))
             .Build();
-        Assert.That(installer, Is.Not.Null);
+        await Assert.That(installer).IsNotNull();
     }
 
     [Test]
-    public void Build_rejectsDuplicateStepNames()
+    public async Task Build_rejectsDuplicateStepNames()
     {
         var builder = InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0))
@@ -69,46 +68,46 @@ public sealed class InstallerBuilderValidationTests
                 .Execute((_, _, _) => System.Threading.Tasks.Task.FromResult(StepResult.Ok))
                 .NoRollbackNeeded("test"));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("duplicate step name"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("duplicate step name");
     }
 
     [Test]
-    public void Build_rejectsReservedCliFlag_silent()
+    public async Task Build_rejectsReservedCliFlag_silent()
     {
         var builder = InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0))
             .AddCliFlag<bool>("--silent");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("reserved"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("reserved");
     }
 
     [Test]
-    public void Build_rejectsReservedCliFlag_noHyphenPrefix()
+    public async Task Build_rejectsReservedCliFlag_noHyphenPrefix()
     {
         // User may leave off the leading "--"; validator normalizes.
         var builder = InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0))
             .AddCliFlag<string>("path", defaultValue: "");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("--path"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("--path");
     }
 
     [Test]
-    public void Build_allowsNonReservedCliFlag()
+    public async Task Build_allowsNonReservedCliFlag()
     {
-        Assert.DoesNotThrow(() => InstellaInstaller.Create()
+        await Assert.That(() => InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0))
             .AddCliFlag<string>("--license-key")
-            .Build());
+            .Build()).ThrowsNothing();
     }
 
     [Test]
-    public void Build_allowsMultipleDistinctSteps()
+    public async Task Build_allowsMultipleDistinctSteps()
     {
-        Assert.DoesNotThrow(() => InstellaInstaller.Create()
+        await Assert.That(() => InstellaInstaller.Create()
             .WithApp("TestApp", "com.test.app", new Version(1, 0, 0))
             .AddStep("step-a", sb => sb
                 .Execute((_, _, _) => System.Threading.Tasks.Task.FromResult(StepResult.Ok))
@@ -116,28 +115,28 @@ public sealed class InstallerBuilderValidationTests
             .AddStep("step-b", sb => sb
                 .Execute((_, _, _) => System.Threading.Tasks.Task.FromResult(StepResult.Ok))
                 .NoRollbackNeeded("test"))
-            .Build());
+            .Build()).ThrowsNothing();
     }
 
     [Test]
-    public void Create_yieldsIndependentBuilders()
+    public async Task Create_yieldsIndependentBuilders()
     {
         var a = InstellaInstaller.Create();
         var b = InstellaInstaller.Create();
-        Assert.That(a, Is.Not.SameAs(b));
+        await Assert.That(a).IsNotSameReferenceAs(b);
     }
 
     [Test]
     public void WithApp_rejectsEmptyName()
     {
-        Assert.Throws<ArgumentException>(() =>
+        Assert.ThrowsExactly<ArgumentException>(() =>
             InstellaInstaller.Create().WithApp("", "id", new Version(1, 0)));
     }
 
     [Test]
     public void WithApp_rejectsNullVersion()
     {
-        Assert.Throws<ArgumentNullException>(() =>
+        Assert.ThrowsExactly<ArgumentNullException>(() =>
             InstellaInstaller.Create().WithApp("Name", "id", null!));
     }
 }

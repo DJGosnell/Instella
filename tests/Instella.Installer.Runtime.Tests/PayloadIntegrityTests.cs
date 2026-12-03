@@ -1,22 +1,20 @@
 using Instella.Installer.Build.Tasks;
 using Instella.Core.Internal;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests;
 
-[TestFixture]
 public sealed class PayloadIntegrityTests
 {
     private string _tempDir = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"instella-integrity-test-{Guid.NewGuid()}");
         Directory.CreateDirectory(_tempDir);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         if (Directory.Exists(_tempDir))
@@ -24,33 +22,33 @@ public sealed class PayloadIntegrityTests
     }
 
     [Test]
-    public void VerifyIntegrity_ValidPayload_Passes()
+    public async Task VerifyIntegrity_ValidPayload_Passes()
     {
         var exePath = CreatePayload();
 
         using var stream = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
 
-        Assert.DoesNotThrow(() => PayloadFooterReader.VerifyIntegrity(stream, footer));
+        await Assert.That(() => PayloadFooterReader.VerifyIntegrity(stream, footer)).ThrowsNothing();
     }
 
     [Test]
-    public void VerifyIntegrity_FlippedByteInStub_Fails()
+    public async Task VerifyIntegrity_FlippedByteInStub_Fails()
     {
         var exePath = CreatePayload();
         FlipByte(exePath, 2); // Flip a byte in the stub region
 
         using var stream = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
 
-        Assert.Throws<FooterIntegrityException>(() =>
+        Assert.ThrowsExactly<FooterIntegrityException>(() =>
             PayloadFooterReader.VerifyIntegrity(stream, footer));
     }
 
     [Test]
-    public void VerifyIntegrity_FlippedByteInManifest_Fails()
+    public async Task VerifyIntegrity_FlippedByteInManifest_Fails()
     {
         var exePath = CreatePayload();
         // Manifest starts after the 64-byte stub
@@ -58,14 +56,14 @@ public sealed class PayloadIntegrityTests
 
         using var stream = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
 
-        Assert.Throws<FooterIntegrityException>(() =>
+        Assert.ThrowsExactly<FooterIntegrityException>(() =>
             PayloadFooterReader.VerifyIntegrity(stream, footer));
     }
 
     [Test]
-    public void VerifyIntegrity_FlippedByteInArchive_Fails()
+    public async Task VerifyIntegrity_FlippedByteInArchive_Fails()
     {
         var exePath = CreatePayload();
         var bytes = File.ReadAllBytes(exePath);
@@ -75,14 +73,14 @@ public sealed class PayloadIntegrityTests
 
         using var stream = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
 
-        Assert.Throws<FooterIntegrityException>(() =>
+        Assert.ThrowsExactly<FooterIntegrityException>(() =>
             PayloadFooterReader.VerifyIntegrity(stream, footer));
     }
 
     [Test]
-    public void VerifyIntegrity_ZeroedHash_Fails()
+    public async Task VerifyIntegrity_ZeroedHash_Fails()
     {
         var exePath = CreatePayload();
         var bytes = File.ReadAllBytes(exePath);
@@ -95,14 +93,14 @@ public sealed class PayloadIntegrityTests
 
         using var stream = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
 
-        Assert.Throws<FooterIntegrityException>(() =>
+        Assert.ThrowsExactly<FooterIntegrityException>(() =>
             PayloadFooterReader.VerifyIntegrity(stream, footer));
     }
 
     [Test]
-    public void VerifyIntegrity_HashFromDifferentFile_Fails()
+    public async Task VerifyIntegrity_HashFromDifferentFile_Fails()
     {
         // Create two different payloads
         var exePath1 = CreatePayload("stub-one");
@@ -119,22 +117,22 @@ public sealed class PayloadIntegrityTests
 
         using var stream = new FileStream(exePath1, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
 
-        Assert.Throws<FooterIntegrityException>(() =>
+        Assert.ThrowsExactly<FooterIntegrityException>(() =>
             PayloadFooterReader.VerifyIntegrity(stream, footer));
     }
 
     [Test]
-    public void VerifyIntegrity_LitePayload_Passes()
+    public async Task VerifyIntegrity_LitePayload_Passes()
     {
         var exePath = CreateLitePayload();
 
         using var stream = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
 
-        Assert.DoesNotThrow(() => PayloadFooterReader.VerifyIntegrity(stream, footer));
+        await Assert.That(() => PayloadFooterReader.VerifyIntegrity(stream, footer)).ThrowsNothing();
     }
 
     private string CreatePayload(string stubContent = "stub-content-here")
@@ -152,7 +150,7 @@ public sealed class PayloadIntegrityTests
     }
 
     [Test]
-    public void VerifyIntegrity_StandalonePayloadResource_Passes()
+    public async Task VerifyIntegrity_StandalonePayloadResource_Passes()
     {
         // Test the macOS-style standalone payload file (not appended to a stub)
         var payloadPath = Path.Combine(_tempDir, $"payload-{Guid.NewGuid()}.instella");
@@ -166,9 +164,9 @@ public sealed class PayloadIntegrityTests
 
         using var stream = new FileStream(payloadPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var footer = PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
-        Assert.That(footer.ManifestOffset, Is.EqualTo(0)); // No stub prefix
-        Assert.DoesNotThrow(() => PayloadFooterReader.VerifyIntegrity(stream, footer));
+        await Assert.That(footer.IsValid).IsTrue();
+        await Assert.That(footer.ManifestOffset).IsEqualTo(0); // No stub prefix
+        await Assert.That(() => PayloadFooterReader.VerifyIntegrity(stream, footer)).ThrowsNothing();
     }
 
     private string CreateLitePayload()
@@ -188,11 +186,11 @@ public sealed class PayloadIntegrityTests
     // ---- A damaged installer is fatal; only a footer-less file is "lite" ----
 
     [Test]
-    public void ReadVerifiedFooter_NoFooter_IsALiteInstaller()
+    public async Task ReadVerifiedFooter_NoFooter_IsALiteInstaller()
     {
         var path = Path.Combine(_tempDir, "lite.exe");
         File.WriteAllBytes(path, new byte[4096]);
-        Assert.That(Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(path).IsValid, Is.False);
+        await Assert.That(Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(path).IsValid).IsFalse();
     }
 
     [Test]
@@ -200,7 +198,7 @@ public sealed class PayloadIntegrityTests
     {
         var exePath = CreatePayload();
         FlipByte(exePath, 2);
-        Assert.Throws<FooterIntegrityException>(() => Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(exePath));
+        Assert.ThrowsExactly<FooterIntegrityException>(() => Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(exePath));
     }
 
     [Test]
@@ -211,13 +209,13 @@ public sealed class PayloadIntegrityTests
         // Corrupt the manifest offset (first field of the 72-byte footer) but keep the magic.
         BitConverter.GetBytes(long.MaxValue).CopyTo(bytes, bytes.Length - 72);
         File.WriteAllBytes(exePath, bytes);
-        Assert.Throws<FooterIntegrityException>(() => Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(exePath));
+        Assert.ThrowsExactly<FooterIntegrityException>(() => Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(exePath));
     }
 
     [Test]
-    public void ReadVerifiedFooter_IntactPayload_IsValid()
+    public async Task ReadVerifiedFooter_IntactPayload_IsValid()
     {
-        Assert.That(Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(CreatePayload()).IsValid, Is.True);
+        await Assert.That(Instella.Installer.Runtime.Core.EmbeddedResources.ReadVerifiedFooter(CreatePayload()).IsValid).IsTrue();
     }
 
     private static void FlipByte(string path, int offset)

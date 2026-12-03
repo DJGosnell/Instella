@@ -2,11 +2,9 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Instella.Installer.Runtime.Installation;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
-[TestFixture]
 public class TrackingLedgerTests
 {
     [Test]
@@ -25,8 +23,8 @@ public class TrackingLedgerTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(ctxBuilder.FileSystem.Files, Is.Empty);
-        Assert.That(warnings, Is.Empty);
+        await Assert.That(ctxBuilder.FileSystem.Files).IsEmpty();
+        await Assert.That(warnings).IsEmpty();
     }
 
     [Test]
@@ -43,7 +41,7 @@ public class TrackingLedgerTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(ctxBuilder.FileSystem.Directories, Is.Empty);
+        await Assert.That(ctxBuilder.FileSystem.Directories).IsEmpty();
     }
 
     [Test]
@@ -57,24 +55,24 @@ public class TrackingLedgerTests
         ctx.TrackDirectory(@"C:\install");
 
         var warnings = new List<string>();
-        await Assert.MultipleAsync(async () =>
-        {
+        using (Assert.Multiple())
+{
             await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
-            Assert.That(warnings, Is.Empty);
-        });
+            await Assert.That(warnings).IsEmpty();
+        }
     }
 
     [Test]
     public void TrackFile_Rejects_Empty_Path()
     {
         var ledger = new TrackingLedger();
-        Assert.Throws<System.ArgumentException>(() => ledger.TrackFile(""));
+        Assert.ThrowsExactly<System.ArgumentException>(() => ledger.TrackFile(""));
     }
 
     [Test]
     public void TrackDirectory_Rejects_Empty_Path()
     {
         var ledger = new TrackingLedger();
-        Assert.Throws<System.ArgumentException>(() => ledger.TrackDirectory(""));
+        Assert.ThrowsExactly<System.ArgumentException>(() => ledger.TrackDirectory(""));
     }
 }

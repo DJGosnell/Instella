@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Instella.Core.Update;
 using Microsoft.Win32;
-using NUnit.Framework;
+using TUnit.Core.Enums;
 
 namespace Instella.E2E.Tests;
 
@@ -21,12 +21,11 @@ namespace Instella.E2E.Tests;
 /// display nor the C++ toolchain (the installer is published self-contained single-file instead
 /// of AOT) and does not change with the sample.
 /// </remarks>
-[TestFixture]
 [Category("E2E")]
 [Explicit("Installs software into the user profile; run through verify.ps1 -Stage E2E")]
-[Platform("Win")]
+[RunOn(OS.Windows)]
 [SupportedOSPlatform("windows")]
-[NonParallelizable]
+[NotInParallel(["E2E", "DotnetBuild", "Registry"])]
 public sealed class LifecycleE2ETests
 {
     private const string AppExe = "E2EApp.exe";
@@ -40,7 +39,7 @@ public sealed class LifecycleE2ETests
     private string _markers = null!;
     private E2EServer _server = null!;
 
-    [OneTimeSetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _repo = FindRepo();
@@ -52,7 +51,7 @@ public sealed class LifecycleE2ETests
         _server.StartServer();
     }
 
-    [OneTimeTearDown]
+    [After(Test)]
     public void TearDown()
     {
         _server?.Dispose();
@@ -63,7 +62,7 @@ public sealed class LifecycleE2ETests
         if (Environment.GetEnvironmentVariable("INSTELLA_E2E_KEEP") != "1")
             try { Directory.Delete(_work, recursive: true); } catch { }
         else
-            TestContext.Out.WriteLine($"E2E work directory kept: {_work}");
+            TestContext.Current!.Output.WriteLine($"E2E work directory kept: {_work}");
     }
 
     private string StartMenuShortcut =>
@@ -75,52 +74,52 @@ public sealed class LifecycleE2ETests
         // 1. Server, API key, publisher key.
         var apiKey = await _server.SeedPackageAndKeyAsync(AppId);
         var keyFile = Path.Combine(_work, "publisher.key.pem");
-        var keys = Cli("keys", "generate", "--out", keyFile);
+        var keys = await Cli("keys", "generate", "--out", keyFile);
         var publicKey = keys.Split('\n').Select(l => l.Trim()).First(l => l.StartsWith("Public key:", StringComparison.Ordinal))["Public key:".Length..].Trim();
 
         // 2. The app, three releases of it, and the v1.0.0 installer.
         var payloads = BuildApp();
-        var installer = BuildInstaller(publicKey, payloads["1.0.0"]);
+        var installer = await BuildInstaller(publicKey, payloads["1.0.0"]);
 
         // 3. Upload 1.0.0 and 1.1.0, signed; wait for the patch job.
-        Upload(apiKey, keyFile, "1.0.0", payloads["1.0.0"]);
-        Upload(apiKey, keyFile, "1.1.0", payloads["1.1.0"]);
+        await Upload(apiKey, keyFile, "1.0.0", payloads["1.0.0"]);
+        await Upload(apiKey, keyFile, "1.1.0", payloads["1.1.0"]);
         await _server.WaitForPatchJobAsync(AppId, "1.1.0", TimeSpan.FromMinutes(2));
 
         var before = Snapshot();
 
         // 4. Install v1.0.0 silently.
         var install = ProcessRunner.Run(installer, ["--silent", "--scope", "user", "--path", _installDir, "--accept-license"]);
-        TestContext.Out.WriteLine(install.Output);
-        Assert.That(install.ExitCode, Is.Zero, install.Output);
-        AssertTree(payloads["1.0.0"]);
-        Assert.That(InstalledVersion(), Is.EqualTo("1.0.0"));
-        Assert.That(Registry.CurrentUser.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{AppId}"), Is.Not.Null, "ARP entry");
-        Assert.That(File.Exists(StartMenuShortcut), Is.True, "Start-menu shortcut");
-        Assert.That(File.Exists(Path.Combine(_installDir, "instella.exe")), Is.True, "stub");
+        TestContext.Current!.Output.WriteLine(install.Output);
+        await Assert.That(install.ExitCode).IsEqualTo(0).Because(install.Output);
+        await AssertTree(payloads["1.0.0"]);
+        await Assert.That(InstalledVersion()).IsEqualTo("1.0.0");
+        await Assert.That(Registry.CurrentUser.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{AppId}")).IsNotNull().Because("ARP entry");
+        await Assert.That(File.Exists(StartMenuShortcut)).IsTrue().Because("Start-menu shortcut");
+        await Assert.That(File.Exists(Path.Combine(_installDir, "instella.exe"))).IsTrue().Because("stub");
 
         // 5. The app finds the update and starts the updater; the updater restarts it.
         var check = ProcessRunner.Run(Path.Combine(_installDir, AppExe), ["--e2e-check-update"],
             environment: new Dictionary<string, string?> { ["E2E_MARKER_DIR"] = _markers });
-        Assert.That(check.ExitCode, Is.Zero, check.Output);
+        await Assert.That(check.ExitCode).IsEqualTo(0).Because(check.Output);
         // On a timeout, the updater's own log says how far the update and the relaunch got.
         var restarted = await WaitForFileAsync(Path.Combine(_markers, "started-1.1.0.txt"), TimeSpan.FromMinutes(3),
             () => File.ReadAllText(Path.Combine(_markers, "check.txt")) + "\n" +
                   string.Join("\n", UpdateLogs().Select(f => $"--- {Path.GetFileName(f)}\n{ProcessRunner.Tail(ReadShared(f), 40)}")));
-        Assert.That(restarted, Is.EqualTo("IsPostUpdate=True;PreviousVersion=1.0.0"));
+        await Assert.That(restarted).IsEqualTo("IsPostUpdate=True;PreviousVersion=1.0.0");
         await WaitForStableAsync();
-        Assert.That(InstalledVersion(), Is.EqualTo("1.1.0"));
-        AssertTree(payloads["1.1.0"]);
+        await Assert.That(InstalledVersion()).IsEqualTo("1.1.0");
+        await AssertTree(payloads["1.1.0"]);
 
         // 6. Crash recovery: the updater dies after the third commit rename.
-        Upload(apiKey, keyFile, "1.2.0", payloads["1.2.0"]);
+        await Upload(apiKey, keyFile, "1.2.0", payloads["1.2.0"]);
         await _server.WaitForPatchJobAsync(AppId, "1.2.0", TimeSpan.FromMinutes(2));
         var crashed = RunUpdater(new Dictionary<string, string?> { ["INSTELLA_TEST_FAULT"] = "commit-after:3" });
-        Assert.That(crashed.ExitCode, Is.Not.Zero, "the fault hook killed the updater mid-commit:\n" + crashed.Output);
+        await Assert.That(crashed.ExitCode).IsNotEqualTo(0).Because("the fault hook killed the updater mid-commit:\n" + crashed.Output);
         var recover = ProcessRunner.Run(Path.Combine(_installDir, "instella.exe"), ["--recover", "--path", _installDir]);
-        Assert.That(recover.ExitCode, Is.Zero, recover.Output);
-        AssertTree(payloads["1.1.0"]);
-        Assert.That(InstalledVersion(), Is.EqualTo("1.1.0"));
+        await Assert.That(recover.ExitCode).IsEqualTo(0).Because(recover.Output);
+        await AssertTree(payloads["1.1.0"]);
+        await Assert.That(InstalledVersion()).IsEqualTo("1.1.0");
 
         // 7. Tamper: a blob the update must download no longer matches the signed release.
         var tampered = Path.Combine(payloads["1.2.0"], "new-in-1.2.txt");
@@ -130,26 +129,26 @@ public sealed class LifecycleE2ETests
         // read what each log gained, not only new files.
         var logsBefore = UpdateLogs().ToDictionary(f => f, f => new FileInfo(f).Length);
         var refused = RunUpdater();
-        Assert.That(refused.ExitCode, Is.EqualTo(20), refused.Output);
-        AssertTree(payloads["1.1.0"]);
+        await Assert.That(refused.ExitCode).IsEqualTo(20).Because(refused.Output);
+        await AssertTree(payloads["1.1.0"]);
         var log = string.Concat(UpdateLogs().Select(f => AppendedText(f, logsBefore.GetValueOrDefault(f))));
-        Assert.That(log, Does.Contain("new-in-1.2.txt"), "the log names the file whose hash did not match");
+        await Assert.That(log).Contains("new-in-1.2.txt").Because("the log names the file whose hash did not match");
 
         // 8. Uninstall; the cleanup copy removes the directory.
         var cleanupCopiesBefore = CleanupCopies();
         var uninstall = ProcessRunner.Run(Path.Combine(_installDir, "instella.exe"), ["--uninstall", "--silent"]);
-        Assert.That(uninstall.ExitCode, Is.Zero, uninstall.Output);
+        await Assert.That(uninstall.ExitCode).IsEqualTo(0).Because(uninstall.Output);
         await WaitUntilAsync(() => !Directory.Exists(_installDir), TimeSpan.FromMinutes(2), "the install directory is removed");
-        Assert.That(Registry.CurrentUser.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{AppId}"), Is.Null, "ARP entry removed");
-        Assert.That(File.Exists(StartMenuShortcut), Is.False, "shortcut removed");
-        Assert.That(CleanupCopies().Except(cleanupCopiesBefore).Count(), Is.LessThanOrEqualTo(1), "at most one cleanup temp copy");
+        await Assert.That(Registry.CurrentUser.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{AppId}")).IsNull().Because("ARP entry removed");
+        await Assert.That(File.Exists(StartMenuShortcut)).IsFalse().Because("shortcut removed");
+        await Assert.That(CleanupCopies().Except(cleanupCopiesBefore).Count()).IsLessThanOrEqualTo(1).Because("at most one cleanup temp copy");
 
         // 9. Leak check.
         var after = Snapshot();
-        Assert.That(after.Path, Is.EqualTo(before.Path), "user PATH unchanged");
-        Assert.That(after.StartMenu.Except(before.StartMenu), Is.Empty, "no new Start-menu entries");
-        Assert.That(after.Registry.Except(before.Registry).Where(k => k.Contains(_suffix, StringComparison.OrdinalIgnoreCase)), Is.Empty,
-            "no registry keys or values of this app remain");
+        await Assert.That(after.Path).IsEqualTo(before.Path).Because("user PATH unchanged");
+        await Assert.That(after.StartMenu.Except(before.StartMenu)).IsEmpty().Because("no new Start-menu entries");
+        await Assert.That(after.Registry.Except(before.Registry).Where(k => k.Contains(_suffix, StringComparison.OrdinalIgnoreCase))).IsEmpty()
+            .Because("no registry keys or values of this app remain");
     }
 
     // ---- Build ------------------------------------------------------------------------
@@ -214,7 +213,7 @@ public sealed class LifecycleE2ETests
     }
 
     /// <summary>A single-file, self-contained v1.0.0 installer with the test hooks compiled in.</summary>
-    private string BuildInstaller(string publicKey, string payload)
+    private async Task<string> BuildInstaller(string publicKey, string payload)
     {
         ProcessRunner.Dotnet(_repo, "build", Path.Combine("src", "Instella.Installer.Build"), "-c", "Release", "-nodeReuse:false");
 
@@ -261,21 +260,21 @@ public sealed class LifecycleE2ETests
             "-p:SelfContained=true", "-p:PublishSingleFile=true", "-p:PublishAot=false", "-p:InstellaTestHooks=true",
             "-p:UseArtifactsOutput=true", $"-p:ArtifactsPath={Path.Combine(_work, "artifacts")}", $"-p:PublishDir={output}{Path.DirectorySeparatorChar}");
         var exe = Path.Combine(output, "E2E.Installer.exe");
-        Assert.That(File.Exists(exe), Is.True, "installer published");
+        await Assert.That(File.Exists(exe)).IsTrue().Because("installer published");
         return exe;
     }
 
     // ---- Server and CLI ---------------------------------------------------------------
 
-    private string Cli(params string[] args)
+    private async Task<string> Cli(params string[] args)
     {
-        var cli = Path.Combine(TestContext.CurrentContext.TestDirectory, "Instella.CLI.dll");
+        var cli = Path.Combine(AppContext.BaseDirectory, "Instella.CLI.dll");
         var result = ProcessRunner.Run("dotnet", new[] { "exec", cli }.Concat(args), _work);
-        Assert.That(result.ExitCode, Is.Zero, $"instella {string.Join(' ', args)}:\n{result.Output}");
+        await Assert.That(result.ExitCode).IsEqualTo(0).Because($"instella {string.Join(' ', args)}:\n{result.Output}");
         return result.Output;
     }
 
-    private void Upload(string apiKey, string keyFile, string version, string payload) =>
+    private Task Upload(string apiKey, string keyFile, string version, string payload) =>
         Cli("upload", "--server", _server.BaseUrl, "--api-key", apiKey, "--package", AppId, "--version", version,
             "--path", payload, "--os", "windows", "--arch", "x64", "--signing-key", keyFile);
 
@@ -294,12 +293,12 @@ public sealed class LifecycleE2ETests
     // ---- Assertions -------------------------------------------------------------------
 
     /// <summary>The installed payload files equal <paramref name="release"/> exactly (Instella's own files aside).</summary>
-    private void AssertTree(string release)
+    private async Task AssertTree(string release)
     {
         var expected = Files(release).ToDictionary(f => f, f => Sha(Path.Combine(release, f)));
         var actual = Files(_installDir).Where(f => !IsOwned(f)).ToDictionary(f => f, f => Sha(Path.Combine(_installDir, f)));
-        Assert.That(actual.Keys, Is.EquivalentTo(expected.Keys), "installed file set");
-        Assert.That(actual.Where(kv => expected[kv.Key] != kv.Value).Select(kv => kv.Key), Is.Empty, "file contents");
+        await Assert.That(actual.Keys).IsEquivalentTo(expected.Keys).Because("installed file set");
+        await Assert.That(actual.Where(kv => expected[kv.Key] != kv.Value).Select(kv => kv.Key)).IsEmpty().Because("file contents");
     }
 
     private string InstalledVersion()
@@ -415,7 +414,7 @@ public sealed class LifecycleE2ETests
 
     private static string FindRepo()
     {
-        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Instella.sln")))
             dir = dir.Parent;
         return dir?.FullName ?? throw new InvalidOperationException("repository root not found");

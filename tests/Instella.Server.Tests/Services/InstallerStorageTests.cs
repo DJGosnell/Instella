@@ -7,7 +7,6 @@ using Instella.Server.Services;
 using Instella.Server.Tests.Integration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
@@ -15,13 +14,12 @@ namespace Instella.Server.Tests.Services;
 /// Installers are stored like build files (content-addressed, one reference each) and are
 /// accepted with a signed release only when the release lists exactly the uploaded ones.
 /// </summary>
-[TestFixture]
 public sealed class InstallerStorageTests
 {
     private ServerTestFixture _fixture = null!;
     private ECDsa _key = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _fixture = new ServerTestFixture();
@@ -29,7 +27,7 @@ public sealed class InstallerStorageTests
         _key = ReleaseKeys.Generate();
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _key.Dispose();
@@ -42,10 +40,10 @@ public sealed class InstallerStorageTests
         var session = await StartWithApp();
         await UploadInstaller(session, InstallerKinds.Online, "Setup.exe", "installer");
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             _fixture.UploadService.CompleteSessionAsync(session, null, Sign(installers: null)));
-        Assert.That(ex!.Message, Does.Contain("installer list does not match"));
-        Assert.That(await _fixture.Db.VersionBuilds.CountAsync(), Is.Zero);
+        await Assert.That(ex!.Message).Contains("installer list does not match");
+        await Assert.That(await _fixture.Db.VersionBuilds.CountAsync()).IsZero();
     }
 
     [Test]
@@ -53,9 +51,9 @@ public sealed class InstallerStorageTests
     {
         var session = await StartWithApp();
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => _fixture.UploadService.CompleteSessionAsync(session, null,
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _fixture.UploadService.CompleteSessionAsync(session, null,
             Sign([new ReleaseInstaller(InstallerKinds.Offline, "Setup.exe", 9, Sha("installer"))])));
-        Assert.That(ex!.Message, Does.Contain("installer list does not match"));
+        await Assert.That(ex!.Message).Contains("installer list does not match");
     }
 
     [Test]
@@ -68,8 +66,8 @@ public sealed class InstallerStorageTests
             Sign([new ReleaseInstaller(InstallerKinds.Online, "Setup.exe", 9, Sha("installer"))]));
 
         var row = await _fixture.Db.BuildInstallers.SingleAsync();
-        Assert.That((row.Kind, row.FileName, row.ContentHash), Is.EqualTo((InstallerKinds.Online, "Setup.exe", Sha("installer"))));
-        Assert.That((await _fixture.Db.StoredFiles.SingleAsync(f => f.ContentHash == Sha("installer"))).ReferenceCount, Is.EqualTo(1));
+        await Assert.That((row.Kind, row.FileName, row.ContentHash)).IsEqualTo((InstallerKinds.Online, "Setup.exe", Sha("installer")));
+        await Assert.That((await _fixture.Db.StoredFiles.SingleAsync(f => f.ContentHash == Sha("installer"))).ReferenceCount).IsEqualTo(1);
     }
 
     [Test]
@@ -80,11 +78,11 @@ public sealed class InstallerStorageTests
         var result = await _fixture.UploadService.CompleteSessionAsync(session, null);
         _fixture.Db.ChangeTracker.Clear();
 
-        Assert.That(await _fixture.PackageService.DeleteVersionAsync(result.VersionId), Is.True);
+        await Assert.That(await _fixture.PackageService.DeleteVersionAsync(result.VersionId)).IsTrue();
 
-        Assert.That(await _fixture.Db.BuildInstallers.CountAsync(), Is.Zero);
-        Assert.That(await _fixture.Db.StoredFiles.CountAsync(), Is.Zero, "no content is left referenced");
-        Assert.That(_fixture.Storage.Files, Is.Empty);
+        await Assert.That(await _fixture.Db.BuildInstallers.CountAsync()).IsZero();
+        await Assert.That(await _fixture.Db.StoredFiles.CountAsync()).IsZero().Because("no content is left referenced");
+        await Assert.That(_fixture.Storage.Files).IsEmpty();
     }
 
     [Test]
@@ -98,17 +96,18 @@ public sealed class InstallerStorageTests
 
         await OrphanSweeper.SweepOnceAsync(_fixture.Db, _fixture.Storage, DateTime.UtcNow, NullLogger.Instance, CancellationToken.None);
 
-        Assert.That(await _fixture.Db.StoredFiles.AnyAsync(f => f.ContentHash == Sha("pending installer")), Is.True);
+        await Assert.That(await _fixture.Db.StoredFiles.AnyAsync(f => f.ContentHash == Sha("pending installer"))).IsTrue();
     }
 
-    [TestCase("installer", "Setup.exe", "Unknown installer kind")]
-    [TestCase(InstallerKinds.Online, "../Setup.exe", "Invalid installer file name")]
-    [TestCase(InstallerKinds.Online, ".hidden.exe", "Invalid installer file name")]
+    [Test]
+    [Arguments("installer", "Setup.exe", "Unknown installer kind")]
+    [Arguments(InstallerKinds.Online, "../Setup.exe", "Invalid installer file name")]
+    [Arguments(InstallerKinds.Online, ".hidden.exe", "Invalid installer file name")]
     public async Task BadKindOrFileName_IsRefused(string kind, string fileName, string message)
     {
         var session = await StartWithApp();
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => UploadInstaller(session, kind, fileName, "x"));
-        Assert.That(ex!.Message, Does.Contain(message));
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => UploadInstaller(session, kind, fileName, "x"));
+        await Assert.That(ex!.Message).Contains(message);
     }
 
     private async Task<Guid> StartWithApp()
