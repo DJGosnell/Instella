@@ -14,6 +14,8 @@ changes Instella, people and coding agents alike.
 - Every pull request with a user-visible change adds a bullet to the `unreleased.md` of each component
   it changes. A change to Instella.Core can need a bullet in more than one.
 - Changes users cannot see (tests, refactoring, CI, internal docs) get no bullet.
+- The documentation site lists every `unreleased.md` and `<version>.md` by itself: there is no menu
+  or index to update when a file is added or renamed.
 - The pull request that bumps a component's version in `Version.props` renames `unreleased.md` to
   `<version>.md` with `git mv`, sets its heading and summary, deletes empty sections and HTML comments,
   and adds a new `unreleased.md` from the template below.
