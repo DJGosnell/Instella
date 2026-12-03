@@ -3,7 +3,7 @@
 `Instella.Installer.Testing` runs installer code in a unit test against in-memory fakes: a file system,
 a registry, platform services (shortcuts, PATH, auto-start, uninstall entries, Windows services), an
 elevation service and a log sink. Nothing on the machine changes, and no program, window, UAC prompt or
-network request is real. It works with any test framework; the examples use NUnit.
+network request is real. It works with any test framework; the examples use TUnit.
 
 ```xml
 <PackageReference Include="Instella.Installer.Testing" Version="..." />
@@ -73,7 +73,6 @@ install from a fake payload, and a silent uninstall that removes the tracked reg
 ```csharp
 using Instella.Core.Platform;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 using QuickNotes.Installer;
 
 namespace QuickNotes.Installer.Tests;
@@ -89,10 +88,10 @@ public class QuickNotesInstallerTests
 
         var result = await harness.RunStepAsync(new WriteSettingsStep());
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, WriteSettingsStep.Key, "InstallPath"),
-            Is.EqualTo(@"C:\FakeInstall\QuickNotes"));
-        Assert.That(harness.LogSink.Entries.Any(e => e.Message.Contains("Settings saved")), Is.True);
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, WriteSettingsStep.Key, "InstallPath"))
+            .IsEqualTo(@"C:\FakeInstall\QuickNotes");
+        await Assert.That(harness.LogSink.Entries.Any(e => e.Message.Contains("Settings saved"))).IsTrue();
     }
 
     [Test]
@@ -103,8 +102,8 @@ public class QuickNotesInstallerTests
 
         var result = await harness.RunStepAsync(new WriteSettingsStep());
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Does.Contain("Could not save the settings"));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).Contains("Could not save the settings");
     }
 
     [Test]
@@ -119,15 +118,15 @@ public class QuickNotesInstallerTests
 
         var installed = await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", installPath]);
 
-        Assert.That(installed, Is.EqualTo(0));
-        Assert.That(harness.FileSystem.Snapshot().ContainsKey(exe), Is.True);
-        Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, WriteSettingsStep.Key, "InstallPath"), Is.EqualTo(installPath));
+        await Assert.That(installed).IsEqualTo(0);
+        await Assert.That(harness.FileSystem.Snapshot().ContainsKey(exe)).IsTrue();
+        await Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, WriteSettingsStep.Key, "InstallPath")).IsEqualTo(installPath);
 
         var removed = await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", installPath]);
 
-        Assert.That(removed, Is.EqualTo(0));
-        Assert.That(harness.FileSystem.Snapshot().ContainsKey(exe), Is.False);
-        Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, WriteSettingsStep.Key, "InstallPath"), Is.Null);
+        await Assert.That(removed).IsEqualTo(0);
+        await Assert.That(harness.FileSystem.Snapshot().ContainsKey(exe)).IsFalse();
+        await Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, WriteSettingsStep.Key, "InstallPath")).IsNull();
     }
 }
 ```

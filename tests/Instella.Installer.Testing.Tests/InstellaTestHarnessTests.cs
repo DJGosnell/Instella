@@ -89,10 +89,10 @@ public class InstellaTestHarnessTests
 
         var result = await harness.RunStepAsync(step);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(step.Agree, Is.True);
-        Assert.That(step.EnteredName, Is.EqualTo("test"));
-        Assert.That(harness.Context.Pages["welcome"], Is.SameAs(harness.PageStates["welcome"]));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
+        await Assert.That(step.Agree).IsTrue();
+        await Assert.That(step.EnteredName).IsEqualTo("test");
+        await Assert.That(harness.Context.Pages["welcome"]).IsSameReferenceAs(harness.PageStates["welcome"]);
     }
 
     [Test]
