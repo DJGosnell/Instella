@@ -6,24 +6,25 @@ using Instella.Core.Installation;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Runtime.UI.Windows.Widgets;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Core.Executors;
 
 namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 
-[TestFixture]
-[Apartment(ApartmentState.STA)]
-[Platform("Win")]
+[STAThreadExecutor]
+[RunOn(OS.Windows)]
+[SupportedOSPlatform("windows")]
 public sealed class Win32WidgetHostTests
 {
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows-only tests.");
+        if (!OperatingSystem.IsWindows()) Skip.Test("Windows-only tests.");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void CreateHeadless_producesLiveWindow_thenDisposesCleanly()
+    public async Task CreateHeadless_producesLiveWindow_thenDisposesCleanly()
     {
         var state = new PageState();
         var spec = MakeSpec("p1", new Heading("Welcome"), new CheckBox("Accept") { Id = "acc" });
@@ -34,15 +35,15 @@ public sealed class Win32WidgetHostTests
             pageStates: new[] { state });
 
         host.CreateHeadless();
-        Assert.That(host.Hwnd, Is.Not.EqualTo((nint)0));
-        Assert.That(host.CurrentPageIndex, Is.EqualTo(0));
+        await Assert.That(host.Hwnd).IsNotEqualTo((nint)0);
+        await Assert.That(host.CurrentPageIndex).IsEqualTo(0);
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
     public void Constructor_rejectsEmptyPageList()
     {
-        Assert.Throws<ArgumentException>(() =>
+        Assert.ThrowsExactly<ArgumentException>(() =>
             new Win32WidgetHost(
                 "empty",
                 pages: Array.Empty<PageSpec>(),
@@ -53,7 +54,7 @@ public sealed class Win32WidgetHostTests
     [Test]
     public void Constructor_rejectsMismatchedListLengths()
     {
-        Assert.Throws<ArgumentException>(() =>
+        Assert.ThrowsExactly<ArgumentException>(() =>
             new Win32WidgetHost(
                 "mismatch",
                 pages: new[] { MakeSpec("p1", new Heading("A")) },
@@ -62,7 +63,7 @@ public sealed class Win32WidgetHostTests
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void SecondHostOnTheSameThread_RunsItsMessageLoop_AfterTheFirstFinished()
+    public async Task SecondHostOnTheSameThread_RunsItsMessageLoop_AfterTheFirstFinished()
     {
         // Found trying the QuickNotes installer: Finish on the scope page left a WM_QUIT queued
         // (posted again by WM_DESTROY when Dispose destroyed the window after the loop ended),
@@ -70,27 +71,27 @@ public sealed class Win32WidgetHostTests
         var first = RunAndFinish(out _);
         var second = RunAndFinish(out var secondProcessedAMessage);
 
-        Assert.That(first, Is.EqualTo(Win32WidgetHostOutcome.Completed), "first window");
-        Assert.That(secondProcessedAMessage, Is.True, "the second window's loop ran");
-        Assert.That(second, Is.EqualTo(Win32WidgetHostOutcome.Completed), "second window");
+        await Assert.That(first).IsEqualTo(Win32WidgetHostOutcome.Completed).Because("first window");
+        await Assert.That(secondProcessedAMessage).IsTrue().Because("the second window's loop ran");
+        await Assert.That(second).IsEqualTo(Win32WidgetHostOutcome.Completed).Because("second window");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void ClientArea_IsTheDesignSize_SoTheFooterIsSymmetric()
+    public async Task ClientArea_IsTheDesignSize_SoTheFooterIsSymmetric()
     {
         using var host = new Win32WidgetHost("size", new[] { MakeSpec("p1", new Heading("A")) }, new[] { new PageState() });
         host.CreateHeadless();
 
-        Assert.That(GetClientRect(host.Hwnd, out var rect), Is.True);
+        await Assert.That(GetClientRect(host.Hwnd, out var rect)).IsTrue();
         var dpi = Win32DpiAware.GetDpiForWindowOrDefault(host.Hwnd);
-        Assert.That(rect.Right - rect.Left, Is.EqualTo(Win32DpiAware.Scale(600, dpi)), "client width");
-        Assert.That(rect.Bottom - rect.Top, Is.EqualTo(Win32DpiAware.Scale(460, dpi)), "client height");
+        await Assert.That(rect.Right - rect.Left).IsEqualTo(Win32DpiAware.Scale(600, dpi)).Because("client width");
+        await Assert.That(rect.Bottom - rect.Top).IsEqualTo(Win32DpiAware.Scale(460, dpi)).Because("client height");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void ContinueWhen_Throwing_DisablesContinue_AndKeepsThePage()
+    public async Task ContinueWhen_Throwing_DisablesContinue_AndKeepsThePage()
     {
         // An author's ContinueWhen runs inside the window procedure, where an escaping
         // exception terminates the process.
@@ -101,13 +102,13 @@ public sealed class Win32WidgetHostTests
 
         host.Post(IdContinue, 0);
 
-        Assert.That(IsWindowEnabled(GetDlgItem(host.Hwnd, IdContinue)), Is.False, "Continue is disabled");
-        Assert.That(host.CurrentPageIndex, Is.EqualTo(0), "the page is kept");
+        await Assert.That(IsWindowEnabled(GetDlgItem(host.Hwnd, IdContinue))).IsFalse().Because("Continue is disabled");
+        await Assert.That(host.CurrentPageIndex).IsEqualTo(0).Because("the page is kept");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void AnExceptionInACommand_IsReported_NotFatal()
+    public async Task AnExceptionInACommand_IsReported_NotFatal()
     {
         var pages = new[] { MakeSpec("p1", new Heading("A")), MakeSpec("p2", new Heading("B")) };
         using var host = new Win32WidgetHost("throws", pages, new[] { new PageState(), new PageState() });
@@ -118,10 +119,10 @@ public sealed class Win32WidgetHostTests
 
         host.Post(IdContinue, 0);
 
-        Assert.That(shown, Has.Count.EqualTo(1));
-        Assert.That(shown[0], Is.EqualTo("The installer hit an error on this page: hook failed"));
-        Assert.That(host.CurrentPageIndex, Is.EqualTo(0));
-        Assert.That(IsWindowEnabled(GetDlgItem(host.Hwnd, IdContinue)), Is.False);
+        await Assert.That(shown).Count().IsEqualTo(1);
+        await Assert.That(shown[0]).IsEqualTo("The installer hit an error on this page: hook failed");
+        await Assert.That(host.CurrentPageIndex).IsEqualTo(0);
+        await Assert.That(IsWindowEnabled(GetDlgItem(host.Hwnd, IdContinue))).IsFalse();
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

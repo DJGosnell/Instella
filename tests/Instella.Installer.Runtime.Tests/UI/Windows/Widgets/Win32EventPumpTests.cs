@@ -4,40 +4,28 @@ using System.Threading;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Runtime.UI.Windows;
 using Instella.Installer.Runtime.UI.Windows.Widgets;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Core.Executors;
 
 namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 
-[TestFixture]
-[Apartment(ApartmentState.STA)]
-[Platform("Win")]
+[STAThreadExecutor]
+[RunOn(OS.Windows)]
+[SupportedOSPlatform("windows")]
 public sealed class Win32EventPumpTests
 {
-    private nint _parent;
-    private nint _hInstance;
-
-    [OneTimeSetUp]
-    [SupportedOSPlatform("windows")]
-    public void FixtureSetUp()
-    {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows-only tests.");
-        (_parent, _hInstance) = Win32TestHost.CreateOffscreenParent();
-    }
-
-    [OneTimeTearDown]
-    public void FixtureTearDown() => Win32TestHost.DestroyParent(_parent);
-
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows-only tests.");
+        if (!OperatingSystem.IsWindows()) Skip.Test("Windows-only tests.");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void HandleCommand_checkBoxClicked_writesBoolToState()
+    public async Task HandleCommand_checkBoxClicked_writesBoolToState()
     {
-        var factory = new Win32WidgetFactory(_parent, _hInstance, 0, 0);
+        using var testHost = Win32TestHost.OpenParent();
+        var factory = new Win32WidgetFactory(testHost.Parent, testHost.HInstance, 0, 0);
         var widget = new CheckBox("Accept", Default: false) { Id = "accept" };
         var state = new PageState();
         using var instance = factory.Create(widget, new Win32LayoutSlot(widget, 0, 0, 200, 22), state);
@@ -52,15 +40,16 @@ public sealed class Win32EventPumpTests
         var pump = new Win32EventPump(bindings, state);
 
         var wParam = MakeCommandWParam(instance.PrimaryControlId, BN.CLICKED);
-        Assert.That(pump.HandleCommand(wParam, instance.PrimaryHwnd), Is.True);
-        Assert.That(state.Bool("accept"), Is.True);
+        await Assert.That(pump.HandleCommand(wParam, instance.PrimaryHwnd)).IsTrue();
+        await Assert.That(state.Bool("accept")).IsTrue();
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void HandleCommand_editChange_writesTextToState()
+    public async Task HandleCommand_editChange_writesTextToState()
     {
-        var factory = new Win32WidgetFactory(_parent, _hInstance, 0, 0);
+        using var testHost = Win32TestHost.OpenParent();
+        var factory = new Win32WidgetFactory(testHost.Parent, testHost.HInstance, 0, 0);
         var widget = new TextInput("Name") { Id = "name" };
         var state = new PageState();
         using var instance = factory.Create(widget, new Win32LayoutSlot(widget, 0, 0, 200, 48), state);
@@ -74,15 +63,16 @@ public sealed class Win32EventPumpTests
         var pump = new Win32EventPump(bindings, state);
 
         var wParam = MakeCommandWParam(instance.PrimaryControlId, EN.CHANGE);
-        Assert.That(pump.HandleCommand(wParam, instance.PrimaryHwnd), Is.True);
-        Assert.That(state.Text("name"), Is.EqualTo("Bob"));
+        await Assert.That(pump.HandleCommand(wParam, instance.PrimaryHwnd)).IsTrue();
+        await Assert.That(state.Text("name")).IsEqualTo("Bob");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void HandleCommand_dropdownSelectionChange_writesOptionText()
+    public async Task HandleCommand_dropdownSelectionChange_writesOptionText()
     {
-        var factory = new Win32WidgetFactory(_parent, _hInstance, 0, 0);
+        using var testHost = Win32TestHost.OpenParent();
+        var factory = new Win32WidgetFactory(testHost.Parent, testHost.HInstance, 0, 0);
         var widget = new Dropdown("Lang", new[] { "en", "fr", "de" }) { Id = "lang" };
         var state = new PageState();
         using var instance = factory.Create(widget, new Win32LayoutSlot(widget, 0, 0, 200, 48), state);
@@ -96,15 +86,16 @@ public sealed class Win32EventPumpTests
         var pump = new Win32EventPump(bindings, state);
 
         var wParam = MakeCommandWParam(instance.PrimaryControlId, CBN.SELCHANGE);
-        Assert.That(pump.HandleCommand(wParam, instance.PrimaryHwnd), Is.True);
-        Assert.That(state.Text("lang"), Is.EqualTo("de"));
+        await Assert.That(pump.HandleCommand(wParam, instance.PrimaryHwnd)).IsTrue();
+        await Assert.That(state.Text("lang")).IsEqualTo("de");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void HandleCommand_radioOptionClick_writesValueToState()
+    public async Task HandleCommand_radioOptionClick_writesValueToState()
     {
-        var factory = new Win32WidgetFactory(_parent, _hInstance, 0, 0);
+        using var testHost = Win32TestHost.OpenParent();
+        var factory = new Win32WidgetFactory(testHost.Parent, testHost.HInstance, 0, 0);
         var widget = new RadioGroup("Flavour",
             new[] { new RadioOption("a", "A"), new RadioOption("b", "B") },
             Default: "a")
@@ -121,19 +112,20 @@ public sealed class Win32EventPumpTests
         var pump = new Win32EventPump(bindings, state);
 
         var wParam = MakeCommandWParam(instance.RadioOptions[1].ControlId, BN.CLICKED);
-        Assert.That(pump.HandleCommand(wParam, instance.RadioOptions[1].Hwnd), Is.True);
-        Assert.That(state.Text("flavour"), Is.EqualTo("b"));
+        await Assert.That(pump.HandleCommand(wParam, instance.RadioOptions[1].Hwnd)).IsTrue();
+        await Assert.That(state.Text("flavour")).IsEqualTo("b");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void HandleCommand_browseButton_raisesBrowseRequested()
+    public async Task HandleCommand_browseButton_raisesBrowseRequested()
     {
-        var factory = new Win32WidgetFactory(_parent, _hInstance, 0, 0);
+        using var testHost = Win32TestHost.OpenParent();
+        var factory = new Win32WidgetFactory(testHost.Parent, testHost.HInstance, 0, 0);
         var widget = new FolderPicker("Install to") { Id = "path" };
         var state = new PageState();
         using var instance = factory.Create(widget, new Win32LayoutSlot(widget, 0, 0, 400, 50), state);
-        Assume.That(instance.BrowseButtonControlId, Is.Not.Null);
+        Skip.Unless(instance.BrowseButtonControlId is not null, "the folder picker has no browse button");
 
         var bindings = new System.Collections.Generic.Dictionary<int, Win32ControlBinding>
         {
@@ -146,18 +138,18 @@ public sealed class Win32EventPumpTests
         pump.BrowseRequested += inst => raised = inst;
 
         var wParam = MakeCommandWParam(instance.BrowseButtonControlId.Value, BN.CLICKED);
-        Assert.That(pump.HandleCommand(wParam, 0), Is.True);
-        Assert.That(raised, Is.SameAs(instance));
+        await Assert.That(pump.HandleCommand(wParam, 0)).IsTrue();
+        await Assert.That(raised).IsSameReferenceAs(instance);
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void HandleCommand_unknownControlId_returnsFalse()
+    public async Task HandleCommand_unknownControlId_returnsFalse()
     {
         var bindings = new System.Collections.Generic.Dictionary<int, Win32ControlBinding>();
         var pump = new Win32EventPump(bindings, new PageState());
 
-        Assert.That(pump.HandleCommand(MakeCommandWParam(99999, BN.CLICKED), 0), Is.False);
+        await Assert.That(pump.HandleCommand(MakeCommandWParam(99999, BN.CLICKED), 0)).IsFalse();
     }
 
     private static nuint MakeCommandWParam(int controlId, int notifCode)

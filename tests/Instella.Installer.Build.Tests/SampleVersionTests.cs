@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
-using NUnit.Framework;
 
 namespace Instella.Installer.Build.Tests;
 
@@ -16,29 +15,30 @@ namespace Instella.Installer.Build.Tests;
 /// Runs only the SDK's <c>GetAssemblyVersion</c> target (which derives both from Version),
 /// no build; marked <c>Packaging</c> because it still shells out to dotnet.
 /// </summary>
-[TestFixture]
 [Category("Packaging")]
+[NotInParallel("DotnetBuild")]
 public sealed class SampleVersionTests
 {
     private const int TimeoutMs = 120_000;
 
-    [TestCase("SampleApp")]
-    [TestCase("SampleApp.Installer")]
-    public void VersionOnTheCommandLine_SetsAssemblyAndFileVersion(string project)
+    [Test]
+    [Arguments("SampleApp")]
+    [Arguments("SampleApp.Installer")]
+    public async Task VersionOnTheCommandLine_SetsAssemblyAndFileVersion(string project)
     {
-        var projectPath = Path.Combine(RepoRoot(), "samples", project, project + ".csproj");
-        Assert.That(projectPath, Does.Exist);
+        var projectPath = Path.Combine(await RepoRoot(), "samples", project, project + ".csproj");
+        await Assert.That(File.Exists(projectPath)).IsTrue();
 
         var (exitCode, output) = Run(
             "dotnet",
             $"msbuild \"{projectPath}\" -p:Version=9.8.7 -t:GetAssemblyVersion -getProperty:AssemblyVersion -getProperty:FileVersion -nologo");
 
-        Assert.That(exitCode, Is.Zero, output);
-        Assert.That(output, Does.Contain("\"AssemblyVersion\": \"9.8.7.0\""), output);
-        Assert.That(output, Does.Contain("\"FileVersion\": \"9.8.7.0\""), output);
+        await Assert.That(exitCode).IsEqualTo(0).Because(output);
+        await Assert.That(output).Contains("\"AssemblyVersion\": \"9.8.7.0\"").Because(output);
+        await Assert.That(output).Contains("\"FileVersion\": \"9.8.7.0\"").Because(output);
     }
 
-    private static string RepoRoot()
+    private static async Task<string> RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Instella.sln")))
@@ -46,7 +46,7 @@ public sealed class SampleVersionTests
             dir = dir.Parent;
         }
 
-        Assert.That(dir, Is.Not.Null, "walked past the filesystem root without finding Instella.sln");
+        await Assert.That(dir).IsNotNull().Because("walked past the filesystem root without finding Instella.sln");
         return dir!.FullName;
     }
 

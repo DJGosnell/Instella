@@ -6,7 +6,7 @@ using Instella.Core.Platform;
 using Instella.Core.Trust;
 using Instella.Core.Wire;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Contract.Tests;
 
@@ -15,7 +15,6 @@ namespace Instella.Contract.Tests;
 /// release; the server serves them by version and as <c>latest</c>, and lists them with the
 /// versions. The latest link never falls back to an older version's installer.
 /// </summary>
-[TestFixture]
 public class InstallerContractTests
 {
     private const string PackageId = "com.instella.installers";
@@ -25,7 +24,7 @@ public class InstallerContractTests
     private ECDsa _signingKey = null!;
     private PublisherKey _publicKey = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _server = new ContractServer();
@@ -35,7 +34,7 @@ public class InstallerContractTests
         _publicKey = ReleaseKeys.PublicKeyOf(_signingKey);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _signingKey.Dispose();
@@ -48,7 +47,7 @@ public class InstallerContractTests
     {
         var online = WriteFile("QuickNotes-WebSetup-1.0.0.exe", "online installer v1");
         var offline = WriteFile("QuickNotes-Setup-1.0.0.exe", "offline installer v1, with the app inside");
-        Assert.That((await Upload(new Version(1, 0, 0), [new(InstallerKinds.Online, online), new(InstallerKinds.Offline, offline)])).Success, Is.True);
+        await Assert.That((await Upload(new Version(1, 0, 0), [new(InstallerKinds.Online, online), new(InstallerKinds.Offline, offline)])).Success).IsTrue();
 
         using var http = _server.CreateClient();
         var server = new Uri(_server.BaseUrl);
@@ -56,38 +55,29 @@ public class InstallerContractTests
         var signed = await http.GetFromJsonAsync(ApiRoutes.ForRelease(server, PackageId, new Version(1, 0, 0), TargetPlatform.Windows, Architecture.X64),
             WireJsonContext.Default.SignedRelease);
         var release = ReleaseVerifier.Verify(signed!, new TrustPolicy([_publicKey], PackageId, "windows", "x64", null, new Version(1, 0, 0)));
-        Assert.That(release.Installers!.Select(i => (i.Kind, i.FileName, i.Sha256)), Is.EquivalentTo(new[]
-        {
-            (InstallerKinds.Online, "QuickNotes-WebSetup-1.0.0.exe", Sha(online)),
-            (InstallerKinds.Offline, "QuickNotes-Setup-1.0.0.exe", Sha(offline)),
-        }), "the signed release lists both installers");
+        await Assert.That(release.Installers!.Select(i => (i.Kind, i.FileName, i.Sha256))).IsEquivalentTo(new[] { (InstallerKinds.Online, "QuickNotes-WebSetup-1.0.0.exe", Sha(online)), (InstallerKinds.Offline, "QuickNotes-Setup-1.0.0.exe", Sha(offline)), }, CollectionOrdering.Any).Because("the signed release lists both installers");
 
         using (var byVersion = await http.GetAsync(ApiRoutes.ForDownloadInstaller(server, PackageId, new Version(1, 0, 0),
                    TargetPlatform.Windows, Architecture.X64, InstallerKinds.Offline)))
         {
-            Assert.That(byVersion.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(await byVersion.Content.ReadAsByteArrayAsync(), Is.EqualTo(File.ReadAllBytes(offline)));
-            Assert.That(byVersion.Content.Headers.ContentDisposition?.FileName?.Trim('"'), Is.EqualTo("QuickNotes-Setup-1.0.0.exe"));
+            await Assert.That(byVersion.StatusCode).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(await byVersion.Content.ReadAsByteArrayAsync()).IsEquivalentTo(File.ReadAllBytes(offline), CollectionOrdering.Matching);
+            await Assert.That(byVersion.Content.Headers.ContentDisposition?.FileName?.Trim('"')).IsEqualTo("QuickNotes-Setup-1.0.0.exe");
         }
 
         var online2 = WriteFile("QuickNotes-WebSetup-2.0.0.exe", "online installer v2");
-        Assert.That((await Upload(new Version(2, 0, 0), [new(InstallerKinds.Online, online2)])).Success, Is.True);
+        await Assert.That((await Upload(new Version(2, 0, 0), [new(InstallerKinds.Online, online2)])).Success).IsTrue();
         using (var latest = await http.GetAsync(ApiRoutes.ForLatestInstaller(server, PackageId, TargetPlatform.Windows,
                    Architecture.X64, InstallerKinds.Online)))
-            Assert.That(await latest.Content.ReadAsByteArrayAsync(), Is.EqualTo(File.ReadAllBytes(online2)), "latest is v2");
+            await Assert.That(await latest.Content.ReadAsByteArrayAsync()).IsEquivalentTo(File.ReadAllBytes(online2), CollectionOrdering.Matching).Because("latest is v2");
 
         using (var noOffline = await http.GetAsync(ApiRoutes.ForLatestInstaller(server, PackageId, TargetPlatform.Windows,
                    Architecture.X64, InstallerKinds.Offline)))
-            Assert.That(noOffline.StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
-                "v2 has no offline installer; v1's is never handed out as the latest");
+            await Assert.That(noOffline.StatusCode).IsEqualTo(HttpStatusCode.NotFound).Because("v2 has no offline installer; v1's is never handed out as the latest");
 
         var versions = await http.GetFromJsonAsync(ApiRoutes.ForPackageVersions(server, PackageId), WireJsonContext.Default.VersionSummaryArray);
         var v1 = versions!.Single(v => v.VersionString == "1.0.0").Builds.Single();
-        Assert.That(v1.Installers.Select(i => (i.Kind, i.FileName, i.Size)), Is.EquivalentTo(new[]
-        {
-            (InstallerKinds.Offline, "QuickNotes-Setup-1.0.0.exe", new FileInfo(offline).Length),
-            (InstallerKinds.Online, "QuickNotes-WebSetup-1.0.0.exe", new FileInfo(online).Length),
-        }));
+        await Assert.That(v1.Installers.Select(i => (i.Kind, i.FileName, i.Size))).IsEquivalentTo(new[] { (InstallerKinds.Offline, "QuickNotes-Setup-1.0.0.exe", new FileInfo(offline).Length), (InstallerKinds.Online, "QuickNotes-WebSetup-1.0.0.exe", new FileInfo(online).Length), }, CollectionOrdering.Any);
     }
 
     [Test]
@@ -96,9 +86,9 @@ public class InstallerContractTests
         var stable = WriteFile("App-1.0.0.exe", "stable");
         var beta = WriteFile("App-2.0.0-beta.exe", "beta");
         var broken = WriteFile("App-1.1.0.exe", "deprecated");
-        Assert.That((await Upload(new Version(1, 0, 0), [new(InstallerKinds.Online, stable)])).Success, Is.True);
-        Assert.That((await Upload(new Version(2, 0, 0), [new(InstallerKinds.Online, beta)], channel: "beta")).Success, Is.True);
-        Assert.That((await Upload(new Version(1, 1, 0), [new(InstallerKinds.Online, broken)])).Success, Is.True);
+        await Assert.That((await Upload(new Version(1, 0, 0), [new(InstallerKinds.Online, stable)])).Success).IsTrue();
+        await Assert.That((await Upload(new Version(2, 0, 0), [new(InstallerKinds.Online, beta)], channel: "beta")).Success).IsTrue();
+        await Assert.That((await Upload(new Version(1, 1, 0), [new(InstallerKinds.Online, broken)])).Success).IsTrue();
         await _server.QueryAsync(async db =>
         {
             var v = await db.PackageVersions.SingleAsync(x => x.VersionString == "1.1.0");
@@ -108,10 +98,8 @@ public class InstallerContractTests
 
         using var http = _server.CreateClient();
         var server = new Uri(_server.BaseUrl);
-        Assert.That(await http.GetByteArrayAsync(ApiRoutes.ForLatestInstaller(server, PackageId, TargetPlatform.Windows, Architecture.X64, InstallerKinds.Online)),
-            Is.EqualTo(File.ReadAllBytes(stable)), "stable by default; the deprecated 1.1.0 is skipped");
-        Assert.That(await http.GetByteArrayAsync(ApiRoutes.ForLatestInstaller(server, PackageId, TargetPlatform.Windows, Architecture.X64, InstallerKinds.Online, "beta")),
-            Is.EqualTo(File.ReadAllBytes(beta)));
+        await Assert.That(await http.GetByteArrayAsync(ApiRoutes.ForLatestInstaller(server, PackageId, TargetPlatform.Windows, Architecture.X64, InstallerKinds.Online))).IsEquivalentTo(File.ReadAllBytes(stable), CollectionOrdering.Matching).Because("stable by default; the deprecated 1.1.0 is skipped");
+        await Assert.That(await http.GetByteArrayAsync(ApiRoutes.ForLatestInstaller(server, PackageId, TargetPlatform.Windows, Architecture.X64, InstallerKinds.Online, "beta"))).IsEquivalentTo(File.ReadAllBytes(beta), CollectionOrdering.Matching);
     }
 
     [Test]
@@ -119,9 +107,9 @@ public class InstallerContractTests
     {
         var bad = WriteFile("setup;rm -rf.exe", "x");
         var result = await Upload(new Version(1, 0, 0), [new(InstallerKinds.Online, bad)]);
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Does.Contain("Invalid installer file name"));
-        Assert.That(await _server.QueryAsync(db => db.VersionBuilds.CountAsync()), Is.Zero);
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).Contains("Invalid installer file name");
+        await Assert.That(await _server.QueryAsync(db => db.VersionBuilds.CountAsync())).IsZero();
     }
 
     [Test]
@@ -144,12 +132,12 @@ public class InstallerContractTests
                 return Task.FromResult(new SignedRelease(Convert.ToBase64String(manifest), Convert.ToBase64String(raw), _publicKey.KeyId));
             },
         });
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
 
         using var http = _server.CreateClient();
         var signed = await http.GetFromJsonAsync(ApiRoutes.ForRelease(new Uri(_server.BaseUrl), PackageId, new Version(5, 0, 0),
             TargetPlatform.Windows, Architecture.X64), WireJsonContext.Default.SignedRelease);
-        Assert.DoesNotThrow(() => ReleaseVerifier.Verify(signed!, new TrustPolicy([_publicKey], PackageId, "windows", "x64", null, new Version(5, 0, 0))));
+        await Assert.That(() => ReleaseVerifier.Verify(signed!, new TrustPolicy([_publicKey], PackageId, "windows", "x64", null, new Version(5, 0, 0)))).ThrowsNothing();
     }
 
     private async Task<UploadResult> Upload(Version version, IReadOnlyList<InstallerUpload> installers, string channel = "stable")

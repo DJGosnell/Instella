@@ -1,12 +1,10 @@
 using System.Linq;
 using System.Text.Json;
 using Instella.Core.Manifest;
-using NUnit.Framework;
 
 namespace Instella.Core.Tests;
 
 /// <summary>Reader rules for the versioned formats Core owns.</summary>
-[TestFixture]
 public class FormatVersionTests
 {
     private static InstellaManifest Manifest(int schemaVersion) => new()
@@ -19,33 +17,33 @@ public class FormatVersionTests
     };
 
     [Test]
-    public void BuildManifest_IsWrittenWithTheCurrentSchemaVersion()
+    public async Task BuildManifest_IsWrittenWithTheCurrentSchemaVersion()
     {
         var json = JsonSerializer.Serialize(Manifest(InstellaManifest.CurrentSchemaVersion), ManifestJsonContext.Default.InstellaManifest);
-        Assert.That(json, Does.Contain("\"schemaVersion\":1").Or.Contain("\"schemaVersion\": 1"));
+        await Assert.That(json).Contains("\"schemaVersion\":1").Or.Contains("\"schemaVersion\": 1");
     }
 
     [Test]
-    public void BuildManifest_WithoutASchemaVersion_IsAccepted()
+    public async Task BuildManifest_WithoutASchemaVersion_IsAccepted()
     {
         var manifest = JsonSerializer.Deserialize(
             """{"appName":"App","appId":"com.test.app","version":"1.0.0","serverUrl":"https://updates.example.com"}""",
             ManifestJsonContext.Default.InstellaManifest)!;
-        Assert.That(manifest.SchemaVersion, Is.Zero, "source-generated deserialization defaults absent fields");
-        Assert.DoesNotThrow(manifest.Validate);
+        await Assert.That(manifest.SchemaVersion).IsZero().Because("source-generated deserialization defaults absent fields");
+        await Assert.That(() => manifest.Validate()).ThrowsNothing();
     }
 
     [Test]
-    public void BuildManifest_FromANewerInstella_IsRejected()
+    public async Task BuildManifest_FromANewerInstella_IsRejected()
     {
-        var ex = Assert.Throws<InvalidManifestException>(() => Manifest(InstellaManifest.CurrentSchemaVersion + 1).Validate());
-        Assert.That(ex!.Message, Does.Contain("newer Instella"));
+        var ex = Assert.ThrowsExactly<InvalidManifestException>(() => Manifest(InstellaManifest.CurrentSchemaVersion + 1).Validate());
+        await Assert.That(ex!.Message).Contains("newer Instella");
     }
 
     // ---- patch manifest ----
 
     [Test]
-    public void PatchManifest_WithoutAFormatVersion_ReadsAsVersion1()
+    public async Task PatchManifest_WithoutAFormatVersion_ReadsAsVersion1()
     {
         const string json = """
             {"fromVersion":"1.0.0","toVersion":"1.1.0",
@@ -54,14 +52,14 @@ public class FormatVersionTests
 
         var manifest = JsonSerializer.Deserialize(json, Instella.Core.Wire.WireJsonContext.Default.PatchManifest)!;
 
-        Assert.That(manifest.FormatVersion, Is.EqualTo(1));
-        Assert.That(manifest.PatchedFiles.Single().RelativePath, Is.EqualTo("App.exe"));
-        Assert.That(manifest.NewFiles, Is.Empty, "the fields the client doesn't read are optional");
-        Assert.That(manifest.VerificationList, Is.Empty);
+        await Assert.That(manifest.FormatVersion).IsEqualTo(1);
+        await Assert.That(manifest.PatchedFiles.Single().RelativePath).IsEqualTo("App.exe");
+        await Assert.That(manifest.NewFiles).IsEmpty().Because("the fields the client doesn't read are optional");
+        await Assert.That(manifest.VerificationList).IsEmpty();
     }
 
     [Test]
-    public void PatchManifest_IsWrittenWithFormatVersion1()
+    public async Task PatchManifest_IsWrittenWithFormatVersion1()
     {
         var manifest = new Instella.Core.Update.PatchManifest
         {
@@ -70,6 +68,6 @@ public class FormatVersionTests
 
         var json = JsonSerializer.Serialize(manifest, Instella.Core.Wire.WireJsonContext.Default.PatchManifest);
 
-        Assert.That(json, Does.Contain("\"formatVersion\":1"));
+        await Assert.That(json).Contains("\"formatVersion\":1");
     }
 }

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Instella.Installer.Runtime.UI.Windows;
+using TUnit.Core.Enums;
 
 namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 
@@ -11,7 +12,7 @@ namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 /// top-level window suitable as a parent for child controls, and
 /// tears it down on fixture exit. Every method no-ops on non-Windows
 /// platforms so the test fixture itself compiles everywhere — tests
-/// must still gate execution with <c>[Platform("Win")]</c> or
+/// must still gate execution with <c>[RunOn(OS.Windows)]</c> or
 /// <c>OperatingSystem.IsWindows()</c>.
 /// </summary>
 internal static class Win32TestHost
@@ -35,6 +36,22 @@ internal static class Win32TestHost
             -32000, -32000, 400, 300,
             0, 0, hInstance, 0);
         return (hwnd, hInstance);
+    }
+
+    /// <summary>An off-screen parent owned by the calling thread; disposing it destroys the window.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static ParentWindow OpenParent()
+    {
+        var (parent, hInstance) = CreateOffscreenParent();
+        return new ParentWindow(parent, hInstance);
+    }
+
+    internal sealed class ParentWindow(nint parent, nint hInstance) : IDisposable
+    {
+        public nint Parent { get; } = parent;
+        public nint HInstance { get; } = hInstance;
+
+        public void Dispose() => DestroyParent(Parent);
     }
 
     internal static void DestroyParent(nint hwnd)

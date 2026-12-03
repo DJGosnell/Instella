@@ -21,7 +21,7 @@ namespace Instella.Installer.Testing;
 ///     .WithFile(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")
 ///     .WithRunningProcess(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")
 ///     .RunAsync();
-/// Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed));
+/// await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed);
 /// </code>
 /// </example>
 public sealed class MigrationHarness

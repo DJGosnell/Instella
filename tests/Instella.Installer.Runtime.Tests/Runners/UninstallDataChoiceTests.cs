@@ -15,7 +15,7 @@ using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.Tests.Migrations;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
@@ -23,8 +23,7 @@ namespace Instella.Installer.Runtime.Tests.Runners;
 /// WithUninstallDataChoice (issue #9): the uninstall page's check box and --remove-app-data reach the
 /// app's uninstall handler as INSTELLA_UNINSTALL_REMOVE_DATA=1, only on uninstall, asked once.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Statics")]
 internal class UninstallDataChoiceTests
 {
     private const string Variable = "INSTELLA_UNINSTALL_REMOVE_DATA";
@@ -37,7 +36,7 @@ internal class UninstallDataChoiceTests
     private string _installPath = null!;
     private readonly List<InstellaTestHarness> _harnesses = [];
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -45,7 +44,7 @@ internal class UninstallDataChoiceTests
         _installPath = Path.Combine(Path.GetTempPath(), "instella-data-choice", Guid.NewGuid().ToString("N"), "ExampleApp");
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown()
     {
         foreach (var h in _harnesses) await h.DisposeAsync();
@@ -83,7 +82,7 @@ internal class UninstallDataChoiceTests
     private async Task<InstellaTestHarness> InstalledAsync(bool optIn)
     {
         var harness = Harness(Installer(optIn));
-        Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath]), Is.EqualTo(0));
+        await Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath])).IsEqualTo(0);
         return harness;
     }
 
@@ -97,11 +96,11 @@ internal class UninstallDataChoiceTests
     {
         var harness = await InstalledAsync(optIn: true);
 
-        Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--remove-app-data", "--path", _installPath]), Is.EqualTo(0));
+        await Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--remove-app-data", "--path", _installPath])).IsEqualTo(0);
 
         var run = UninstallRun(harness);
-        Assert.That(run.Environment[Variable], Is.EqualTo("1"));
-        Assert.That(run.Arguments, Does.Not.Contain("--remove-app-data"), "contract 1 arguments are unchanged");
+        await Assert.That(run.Environment[Variable]).IsEqualTo("1");
+        await Assert.That(run.Arguments).DoesNotContain("--remove-app-data").Because("contract 1 arguments are unchanged");
     }
 
     [Test]
@@ -109,9 +108,9 @@ internal class UninstallDataChoiceTests
     {
         var harness = await InstalledAsync(optIn: true);
 
-        Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", _installPath]), Is.EqualTo(0));
+        await Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", _installPath])).IsEqualTo(0);
 
-        Assert.That(UninstallRun(harness).Environment.ContainsKey(Variable), Is.False);
+        await Assert.That(UninstallRun(harness).Environment.ContainsKey(Variable)).IsFalse();
     }
 
     [Test]
@@ -119,42 +118,44 @@ internal class UninstallDataChoiceTests
     {
         var harness = await InstalledAsync(optIn: false);
 
-        Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--remove-app-data", "--path", _installPath]), Is.EqualTo(0));
+        await Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--silent", "--remove-app-data", "--path", _installPath])).IsEqualTo(0);
 
-        Assert.That(UninstallRun(harness).Environment.Keys, Is.EqualTo(new[] { "INSTELLA_UPGRADE_CONTRACT" }));
+        await Assert.That(UninstallRun(harness).Environment.Keys).IsEquivalentTo(new[] { "INSTELLA_UPGRADE_CONTRACT" }, CollectionOrdering.Matching);
     }
 
-    [TestCase("--install", "--silent")]
-    [TestCase("--update")]
-    [TestCase("--manage")]
-    [TestCase("--recover")]
-    [TestCase("--cleanup")]
-    [TestCase("--silent")]
+    [Test]
+    [Arguments("--install", "--silent")]
+    [Arguments("--update")]
+    [Arguments("--manage")]
+    [Arguments("--recover")]
+    [Arguments("--cleanup")]
+    [Arguments("--silent")]
     public async Task TheFlag_WithAnyOtherMode_Exits40(params string[] mode)
     {
         var harness = Harness(Installer(optIn: true));
 
         var exit = await harness.RunFullWithArgsAsync([.. mode, "--remove-app-data", "--path", _installPath]);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
-        Assert.That(harness.ProgramRuns, Is.Empty);
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(harness.ProgramRuns).IsEmpty();
     }
 
     [Test]
     public async Task InstallAndRepair_NeverGetTheVariable()
     {
         var harness = await InstalledAsync(optIn: true);
-        Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath]), Is.EqualTo(0));
+        await Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath])).IsEqualTo(0);
 
-        Assert.That(harness.ProgramRuns.Select(r => r.Arguments[4]), Is.EqualTo(new[] { "first-install", "repair" }));
-        Assert.That(harness.ProgramRuns.Select(r => r.Environment.ContainsKey(Variable)), Is.All.False);
+        await Assert.That(harness.ProgramRuns.Select(r => r.Arguments[4])).IsEquivalentTo(new[] { "first-install", "repair" }, CollectionOrdering.Matching);
+        await Assert.That(harness.ProgramRuns.Select(r => r.Environment.ContainsKey(Variable))).All(x => !x);
     }
 
-    [TestCase(AppUpgradeLaunchMode.FirstInstall)]
-    [TestCase(AppUpgradeLaunchMode.Upgrade)]
-    [TestCase(AppUpgradeLaunchMode.Repair)]
-    [TestCase(AppUpgradeLaunchMode.Downgrade)]
-    [TestCase(AppUpgradeLaunchMode.Update)]
+    [Test]
+    [Arguments(AppUpgradeLaunchMode.FirstInstall)]
+    [Arguments(AppUpgradeLaunchMode.Upgrade)]
+    [Arguments(AppUpgradeLaunchMode.Repair)]
+    [Arguments(AppUpgradeLaunchMode.Downgrade)]
+    [Arguments(AppUpgradeLaunchMode.Update)]
     public async Task TheRunner_SetsTheVariableOnlyForUninstall(AppUpgradeLaunchMode mode)
     {
         var root = Path.Combine(Path.GetTempPath(), "instella-data-choice", Guid.NewGuid().ToString("N"));
@@ -176,12 +177,13 @@ internal class UninstallDataChoiceTests
         }, progress: null, CancellationToken.None);
 
         var start = programs.CapturedRuns.Single();
-        Assert.That(start.Environment.ContainsKey(Variable), Is.False);
-        Assert.That(start.Unset, Does.Contain(Variable), "an inherited value is removed");
+        await Assert.That(start.Environment.ContainsKey(Variable)).IsFalse();
+        await Assert.That(start.Unset).Contains(Variable).Because("an inherited value is removed");
     }
 
-    [TestCase(true)]
-    [TestCase(false)]
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task TheRunner_OnUninstall_SetsOrUnsetsTheVariable(bool remove)
     {
         var root = Path.Combine(Path.GetTempPath(), "instella-data-choice", Guid.NewGuid().ToString("N"));
@@ -204,20 +206,21 @@ internal class UninstallDataChoiceTests
         var start = programs.CapturedRuns.Single();
         if (remove)
         {
-            Assert.That(start.Environment[Variable], Is.EqualTo("1"));
-            Assert.That(start.Unset ?? [], Does.Not.Contain(Variable));
+            await Assert.That(start.Environment[Variable]).IsEqualTo("1");
+            await Assert.That(start.Unset ?? []).DoesNotContain(Variable);
         }
         else
         {
-            Assert.That(start.Environment.ContainsKey(Variable), Is.False);
-            Assert.That(start.Unset, Does.Contain(Variable));
+            await Assert.That(start.Environment.ContainsKey(Variable)).IsFalse();
+            await Assert.That(start.Unset).Contains(Variable);
         }
     }
 
     // ---- interactive: the uninstall page ----
 
-    [TestCase(true)]
-    [TestCase(false)]
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
     public async Task Interactive_ThePageCarriesTheChoice(bool check)
     {
         await InstalledAsync(optIn: true);
@@ -230,18 +233,18 @@ internal class UninstallDataChoiceTests
 
         var exit = await RunWithHostAsync(Installer(optIn: true), ["--uninstall", "--path", _installPath], host, programs);
 
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(host.Shown, Has.Count.EqualTo(1), "one page, shown once");
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(host.Shown).Count().IsEqualTo(1).Because("one page, shown once");
         var box = host.Shown[0].Widgets.OfType<CheckBox>().Single();
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(box.Label, Is.EqualTo(Label));
-            Assert.That(box.Default, Is.False, "unchecked by default");
-            Assert.That(host.Defaults[UninstallPage.RemoveAppDataId], Is.EqualTo(false));
-        });
+            await Assert.That(box.Label).IsEqualTo(Label);
+            await Assert.That(box.Default).IsFalse().Because("unchecked by default");
+            await Assert.That((bool)host.Defaults[UninstallPage.RemoveAppDataId]!).IsFalse();
+        }
         var env = programs.CapturedRuns.Single().Environment;
-        if (check) Assert.That(env[Variable], Is.EqualTo("1"));
-        else Assert.That(env.ContainsKey(Variable), Is.False);
+        if (check) await Assert.That(env[Variable]).IsEqualTo("1");
+        else await Assert.That(env.ContainsKey(Variable)).IsFalse();
     }
 
     [Test]
@@ -258,40 +261,40 @@ internal class UninstallDataChoiceTests
 
         var exit = await RunWithHostAsync(Installer(optIn: true), ["--uninstall", "--path", _installPath], host, programs);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UserCancelled));
-        Assert.That(programs.Runs, Is.Empty);
-        Assert.That(_fs.Snapshot().Keys, Is.EquivalentTo(before));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UserCancelled);
+        await Assert.That(programs.Runs).IsEmpty();
+        await Assert.That(_fs.Snapshot().Keys).IsEquivalentTo(before);
     }
 
     [Test]
     public async Task Interactive_WithoutTheOptIn_KeepsTheYesNoBox()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("the Yes/No box is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("the Yes/No box is Windows-only");
         await InstalledAsync(optIn: false);
-        var host = new PageHost(_ => throw new AssertionException("no page without WithUninstallDataChoice"));
+        var host = new PageHost(_ => throw new TUnit.Assertions.Exceptions.AssertionException("no page without WithUninstallDataChoice"));
         var messages = new Messages(confirm: true);
         var programs = new FakePrograms();
 
         var exit = await RunWithHostAsync(Installer(optIn: false), ["--uninstall", "--path", _installPath], host, programs, messages);
 
-        Assert.That(exit, Is.EqualTo(0));
-        Assert.That(host.Shown, Is.Empty);
-        Assert.That(messages.Confirmed, Is.EqualTo(new[] { "Are you sure you want to uninstall ExampleApp?" }));
-        Assert.That(programs.CapturedRuns.Single().Environment.ContainsKey(Variable), Is.False);
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(host.Shown).IsEmpty();
+        await Assert.That(messages.Confirmed).IsEquivalentTo(new[] { "Are you sure you want to uninstall ExampleApp?" }, CollectionOrdering.Matching);
+        await Assert.That(programs.CapturedRuns.Single().Environment.ContainsKey(Variable)).IsFalse();
     }
 
     [Test]
     public async Task Interactive_No_AtTheYesNoBox_Exits1()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("the Yes/No box is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("the Yes/No box is Windows-only");
         await InstalledAsync(optIn: false);
         var programs = new FakePrograms();
 
         var exit = await RunWithHostAsync(Installer(optIn: false), ["--uninstall", "--path", _installPath],
             new PageHost(_ => InteractiveHostOutcome.Completed), programs, new Messages(confirm: false));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UserCancelled));
-        Assert.That(programs.Runs, Is.Empty);
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UserCancelled);
+        await Assert.That(programs.Runs).IsEmpty();
     }
 
     // ---- machine-wide: the elevated relaunch carries the choice ----
@@ -312,24 +315,24 @@ internal class UninstallDataChoiceTests
         // The parent (not elevated) asks nothing and relaunches; the harness opens no window.
         var exit = await harness.RunFullWithArgsAsync(["--uninstall", "--remove-app-data", "--path", _installPath]);
 
-        Assert.That(exit, Is.EqualTo(0), "the fake elevated copy exited 0");
-        Assert.That(harness.ShownMessages, Is.Empty, "the parent showed nothing");
-        Assert.That(harness.ProgramRuns.Where(r => r.Arguments[0] == "--instella-uninstall"), Is.Empty, "the parent ran no handler");
+        await Assert.That(exit).IsEqualTo(0).Because("the fake elevated copy exited 0");
+        await Assert.That(harness.ShownMessages).IsEmpty().Because("the parent showed nothing");
+        await Assert.That(harness.ProgramRuns.Where(r => r.Arguments[0] == "--instella-uninstall")).IsEmpty().Because("the parent ran no handler");
         var relaunch = harness.Elevation.RelaunchRequests.Single();
-        Assert.That(relaunch.Count(a => a == "--remove-app-data"), Is.EqualTo(1));
-        Assert.That(relaunch, Does.Contain("--elevated-child"));
+        await Assert.That(relaunch.Count(a => a == "--remove-app-data")).IsEqualTo(1);
+        await Assert.That(relaunch).Contains("--elevated-child");
 
         // The elevated child: the box starts checked from the flag, the user keeps it, and the handler is told.
-        Assert.That(ModeDispatcher.Resolve([.. relaunch], siblingManifestProbe: false).RemoveAppData, Is.True);
+        await Assert.That(ModeDispatcher.Resolve([.. relaunch], siblingManifestProbe: false).RemoveAppData).IsTrue();
         var host = new PageHost(_ => InteractiveHostOutcome.Completed);
         var programs = new FakePrograms();
         var childExit = await RunWithHostAsync(Installer(optIn: true), [.. relaunch], host, programs,
             elevation: new FakeElevationService(isElevated: true));
 
-        Assert.That(childExit, Is.EqualTo(0));
-        Assert.That(host.Shown, Has.Count.EqualTo(1));
-        Assert.That(host.Defaults[UninstallPage.RemoveAppDataId], Is.EqualTo(true));
-        Assert.That(programs.CapturedRuns.Single().Environment[Variable], Is.EqualTo("1"));
+        await Assert.That(childExit).IsEqualTo(0);
+        await Assert.That(host.Shown).Count().IsEqualTo(1);
+        await Assert.That((bool)host.Defaults[UninstallPage.RemoveAppDataId]!).IsTrue();
+        await Assert.That(programs.CapturedRuns.Single().Environment[Variable]).IsEqualTo("1");
     }
 
     [Test]
@@ -338,68 +341,59 @@ internal class UninstallDataChoiceTests
         var harness = await InstalledAsync(optIn: true);
         await MakeMachineWideAsync();
 
-        Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--path", _installPath]), Is.EqualTo(0));
+        await Assert.That(await harness.RunFullWithArgsAsync(["--uninstall", "--path", _installPath])).IsEqualTo(0);
 
-        Assert.That(harness.Elevation.RelaunchRequests.Single(), Does.Not.Contain("--remove-app-data"));
-        Assert.That(harness.ShownMessages, Is.Empty);
+        await Assert.That(harness.Elevation.RelaunchRequests.Single()).DoesNotContain("--remove-app-data");
+        await Assert.That(harness.ShownMessages).IsEmpty();
     }
 
     // ---- builder, reserved flag, help ----
 
-    [TestCase("")]
-    [TestCase("   ")]
-    [TestCase(null)]
-    public void Build_RejectsABlankLabel(string? label)
+    [Test]
+    [Arguments("")]
+    [Arguments("   ")]
+    [Arguments(null)]
+    public async Task Build_RejectsABlankLabel(string? label)
     {
         var builder = InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0)).WithUninstallDataChoice(label!);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("WithUninstallDataChoice"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("WithUninstallDataChoice");
     }
 
     [Test]
-    public void TheFlag_IsReserved()
+    public async Task TheFlag_IsReserved()
     {
-        Assert.That(ReservedCliFlags.All, Does.Contain("--remove-app-data"));
+        await Assert.That(ReservedCliFlags.All).Contains("--remove-app-data");
         var builder = InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0)).AddCliFlag("--remove-app-data", false);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("reserved"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("reserved");
     }
 
     [Test]
-    public void ConfigCarriesTheLabel_OnlyWhenOptedIn()
+    public async Task ConfigCarriesTheLabel_OnlyWhenOptedIn()
     {
-        Assert.That(Installer(optIn: true).ConfigForTests.UninstallDataChoiceLabel, Is.EqualTo(Label));
-        Assert.That(Installer(optIn: false).ConfigForTests.OffersUninstallDataChoice, Is.False);
+        await Assert.That(Installer(optIn: true).ConfigForTests.UninstallDataChoiceLabel).IsEqualTo(Label);
+        await Assert.That(Installer(optIn: false).ConfigForTests.OffersUninstallDataChoice).IsFalse();
     }
 
     [Test]
     public async Task Help_ListsTheFlag()
     {
-        var original = Console.Out;
-        using var writer = new StringWriter();
-        Console.SetOut(writer);
-        try
-        {
-            Assert.That(await Installer(optIn: false).RunAsync(["--help"]), Is.EqualTo(0));
-        }
-        finally
-        {
-            Console.SetOut(original);
-        }
-        Assert.That(writer.ToString(), Does.Contain("--remove-app-data"));
+        await Assert.That(await Installer(optIn: false).RunAsync(["--help"])).IsEqualTo(0);
+        await Assert.That(TestContext.Current!.GetStandardOutput()).Contains("--remove-app-data");
     }
 
     [Test]
-    public void Choices_HaveOneRowForTheDataChoice_CheckedByTheFlag()
+    public async Task Choices_HaveOneRowForTheDataChoice_CheckedByTheFlag()
     {
         var config = Installer(optIn: true).ConfigForTests;
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.Uninstall, _installPath);
 
-        Assert.That(UninstallPage.Choices(config, dispatch), Is.EqualTo(new[] { new UninstallChoice(UninstallPage.RemoveAppDataId, Label, false) }));
-        Assert.That(UninstallPage.Choices(config, dispatch with { RemoveAppData = true }).Single().Checked, Is.True);
-        Assert.That(UninstallPage.Choices(Installer(optIn: false).ConfigForTests, dispatch), Is.Empty);
+        await Assert.That(UninstallPage.Choices(config, dispatch)).IsEquivalentTo(new[] { new UninstallChoice(UninstallPage.RemoveAppDataId, Label, false) }, CollectionOrdering.Matching);
+        await Assert.That(UninstallPage.Choices(config, dispatch with { RemoveAppData = true }).Single().Checked).IsTrue();
+        await Assert.That(UninstallPage.Choices(Installer(optIn: false).ConfigForTests, dispatch)).IsEmpty();
     }
 
     // ---- helpers ----
@@ -411,9 +405,9 @@ internal class UninstallDataChoiceTests
             Messages: messages ?? new Messages(confirm: false),
             HostFactory: host.Create,
             ProcessFinder: new FakeProcesses(),
-            ScopePrompt: (_, _) => throw new AssertionException("no scope page on uninstall"),
+            ScopePrompt: (_, _) => throw new TUnit.Assertions.Exceptions.AssertionException("no scope page on uninstall"),
             StubDirectory: () => _installPath,
-            ManagerUi: (_, _, _, _, _, _) => throw new AssertionException("no manager window"),
+            ManagerUi: (_, _, _, _, _, _) => throw new TUnit.Assertions.Exceptions.AssertionException("no manager window"),
             KnownFolders: new KnownFolderResolver((_, _) => null),
             Programs: programs,
             Log: new NullLog(),

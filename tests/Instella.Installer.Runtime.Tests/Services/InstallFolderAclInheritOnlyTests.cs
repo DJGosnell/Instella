@@ -2,7 +2,6 @@ using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Instella.Installer.Runtime.Core.Security;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -10,7 +9,7 @@ namespace Instella.Installer.Runtime.Tests.Services;
 public partial class InstallFolderAclTests
 {
     [Test]
-    public void AFolderWhoseFilesUsersCanModify_IsReported()
+    public async Task AFolderWhoseFilesUsersCanModify_IsReported()
     {
         var dir = Path.Combine(_temp, "App");
         Directory.CreateDirectory(dir);
@@ -21,8 +20,7 @@ public partial class InstallFolderAclTests
                 InheritanceFlags.ObjectInherit, PropagationFlags.InheritOnly));
         try
         {
-            Assert.That(InstallFolderAcl.FindNonAdminWriter(dir), Is.Not.Null,
-                "BUILTIN\\Users can modify every file in the folder, so a user could replace the service's executable");
+            await Assert.That(InstallFolderAcl.FindNonAdminWriter(dir)).IsNotNull().Because("BUILTIN\\Users can modify every file in the folder, so a user could replace the service's executable");
         }
         finally
         {

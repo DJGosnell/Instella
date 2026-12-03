@@ -1,6 +1,5 @@
 using System.Linq;
 using Instella.Installer.Build.Tasks;
-using NUnit.Framework;
 
 namespace Instella.Installer.Build.Tests;
 
@@ -16,45 +15,45 @@ public sealed partial class AppendPayloadToSelfTaskTests
     }
 
     [Test]
-    public void Execute_aServiceExecutableMissingFromThePayload_failsWithINSTELLA0105()
+    public async Task Execute_aServiceExecutableMissingFromThePayload_failsWithINSTELLA0105()
     {
         var engine = new StubBuildEngine();
         var task = ServiceTask("""{"appName":"A","appId":"a","executableName":"A.exe","services":[{"name":"A.Worker","executable":"bin/A.Worker.exe"}]}""",
             engine, "A.exe", "bin/other.dll");
 
-        Assert.That(task.Execute(), Is.False);
+        await Assert.That(task.Execute()).IsFalse();
         var error = engine.Errors.Single(e => e.Code == "INSTELLA0105");
-        Assert.That(error.Message, Does.Contain("A.Worker").And.Contain("bin/A.Worker.exe"));
+        await Assert.That(error.Message).Contains("A.Worker").And.Contains("bin/A.Worker.exe");
     }
 
     [Test]
-    public void Execute_aServiceOnTheMainExecutable_failsWithINSTELLA0105_WhenThePayloadLacksIt()
+    public async Task Execute_aServiceOnTheMainExecutable_failsWithINSTELLA0105_WhenThePayloadLacksIt()
     {
         var engine = new StubBuildEngine();
         var task = ServiceTask("""{"appName":"A","appId":"a","executableName":"A.exe","services":[{"name":"A.Svc"}]}""",
             engine, "lib/a.dll");
 
-        Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors.Select(e => e.Code), Does.Contain("INSTELLA0105"));
+        await Assert.That(task.Execute()).IsFalse();
+        await Assert.That(engine.Errors.Select(e => e.Code)).Contains("INSTELLA0105");
     }
 
     [Test]
-    public void Execute_servicesWhoseExecutablesAreInThePayload_succeed()
+    public async Task Execute_servicesWhoseExecutablesAreInThePayload_succeed()
     {
         var engine = new StubBuildEngine();
         var task = ServiceTask("""{"appName":"A","appId":"a","executableName":"A.exe","services":[{"name":"A.Svc"},{"name":"A.Worker","executable":"bin/A.Worker.exe"}]}""",
             engine, "A.exe", "bin/A.Worker.exe");
 
-        Assert.That(task.Execute(), Is.True, string.Join("; ", engine.Errors.Select(e => e.Message)));
+        await Assert.That(task.Execute()).IsTrue().Because(string.Join("; ", engine.Errors.Select(e => e.Message)));
     }
 
     [Test]
-    public void Execute_aMainExeServiceWithAnExecutableNameWithoutExe_succeeds_WhenThePayloadHasTheExe()
+    public async Task Execute_aMainExeServiceWithAnExecutableNameWithoutExe_succeeds_WhenThePayloadHasTheExe()
     {
         var engine = new StubBuildEngine();
         var task = ServiceTask("""{"appName":"A","appId":"a","executableName":"A","services":[{"name":"A.Svc"}]}""",
             engine, "A.exe");
 
-        Assert.That(task.Execute(), Is.True, string.Join("; ", engine.Errors.Select(e => e.Code + ": " + e.Message)));
+        await Assert.That(task.Execute()).IsTrue().Because(string.Join("; ", engine.Errors.Select(e => e.Code + ": " + e.Message)));
     }
 }

@@ -12,64 +12,64 @@ using Instella.Core.Platform.Windows;
 using Instella.Core.Trust;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
 /// <summary>The handoff to another version's installer, outside the server round trip (see the contract tests).</summary>
-[TestFixture]
 public class InstallerHandoffTests
 {
     private const string Key = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEk1bD9U9E2vGf7yQ9bVtSb1bq0mDk3jd1Vb6P4Jk1Yv0w5Zb1Y1y3Kp0vM1h0q4bqF1pXcLZr3Q2Q3y0nJk9y4A==";
 
     [Test]
-    public void NewerVersionPrompt_WithoutServerOrPublisherKey_FailsTheBuild()
+    public async Task NewerVersionPrompt_WithoutServerOrPublisherKey_FailsTheBuild()
     {
-        var noServer = Assert.Throws<InvalidOperationException>(() =>
+        var noServer = Assert.ThrowsExactly<InvalidOperationException>(() =>
             InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0)).WithNewerVersionPrompt().Build());
-        Assert.That(noServer!.Message, Does.Contain("WithNewerVersionPrompt() needs WithServer"));
+        await Assert.That(noServer!.Message).Contains("WithNewerVersionPrompt() needs WithServer");
 
-        var unsigned = Assert.Throws<InvalidOperationException>(() =>
+        var unsigned = Assert.ThrowsExactly<InvalidOperationException>(() =>
             InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0))
                 .WithServer("https://updates.example.com").AllowUnsignedUpdates().WithNewerVersionPrompt().Build());
-        Assert.That(unsigned!.Message, Does.Contain("WithPublisherKey"));
+        await Assert.That(unsigned!.Message).Contains("WithPublisherKey");
     }
 
     [Test]
-    public void VersionSelection_WithoutServerOrPublisherKey_FailsTheBuild()
+    public async Task VersionSelection_WithoutServerOrPublisherKey_FailsTheBuild()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() =>
             InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0)).WithVersionSelection().Build());
-        Assert.That(ex!.Message, Does.Contain("WithVersionSelection() needs WithServer"));
+        await Assert.That(ex!.Message).Contains("WithVersionSelection() needs WithServer");
     }
 
     [Test]
-    public void HandoffAndSelectionFlags_AreReserved_SoTheStrictParserAcceptsThem()
+    public async Task HandoffAndSelectionFlags_AreReserved_SoTheStrictParserAcceptsThem()
     {
         string[] args = [InstallerHandoff.NoNewerCheckFlag, VersionSelection.ListFlag, VersionSelection.ChooseFlag,
             VersionSelection.AppVersionFlag, "1.2.0"];
         foreach (var flag in args.Where(a => a.StartsWith("--", StringComparison.Ordinal)))
-            Assert.That(ReservedCliFlags.All, Does.Contain(flag));
-        Assert.DoesNotThrow(() => CliArgParser.Parse(args, [], strict: true));
+            await Assert.That(ReservedCliFlags.All).Contains(flag);
+        await Assert.That(() => CliArgParser.Parse(args, [], strict: true)).ThrowsNothing();
     }
 
     [Test]
-    public void ServiceUpdateFlag_IsReserved()
+    public async Task ServiceUpdateFlag_IsReserved()
     {
-        Assert.That(ReservedCliFlags.All, Does.Contain("--service-update"));
-        Assert.Throws<InvalidOperationException>(() =>
+        await Assert.That(ReservedCliFlags.All).Contains("--service-update");
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0)).AddCliFlag<bool>("service-update").Build());
     }
 
     [Test]
-    public void HandedOverInstaller_GetsTheArgumentsWithoutTheSelectionFlags()
+    public async Task HandedOverInstaller_GetsTheArgumentsWithoutTheSelectionFlags()
     {
         string[] args = ["--silent", "--app-version", "1.2.0", "--channel", "beta", "--path", @"C:\x",
             "--list-versions", "--choose-version", "--app-version=latest", "--channel=beta", "--accept-license"];
-        Assert.That(VersionSelection.WithoutSelectionFlags(args), Is.EqualTo(new[] { "--silent", "--path", @"C:\x", "--accept-license" }));
+        await Assert.That(VersionSelection.WithoutSelectionFlags(args)).IsEquivalentTo(new[] { "--silent", "--path", @"C:\x", "--accept-license" }, CollectionOrdering.Matching);
     }
 
-    [Test, Platform("Win"), SupportedOSPlatform("windows")]
+    [Test, RunOn(OS.Windows), SupportedOSPlatform("windows")]
     public async Task Run_ForwardsTheArguments_AddsNoNewerCheck_AndReturnsTheExitCode()
     {
         // The script exits 7 only when it got the forwarded arguments followed by exactly one
@@ -83,7 +83,7 @@ public class InstallerHandoffTests
         var exit = await InstallerHandoff.RunAsync(script, ["--path", @"C:\x", "--no-newer-check"], CancellationToken.None);
         Directory.Delete(dir, recursive: true);
 
-        Assert.That(exit, Is.EqualTo(7));
+        await Assert.That(exit).IsEqualTo(7);
     }
 
     // ---- the verified file can't be swapped before it runs ----
@@ -94,9 +94,9 @@ public class InstallerHandoffTests
         var bytes = "online installer 2"u8.ToArray();
         await using var file = await Download(bytes, new FakeReader());
 
-        Assert.Throws<IOException>(() => new FileStream(file.Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite).Dispose(),
-            "a writer is refused while the verified file is held");
-        Assert.That(File.ReadAllBytes(file.Path), Is.EqualTo(bytes), "readers (and the loader) are not");
+        await Assert.That(() => new FileStream(file.Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite).Dispose())
+            .ThrowsExactly<IOException>().Because("a writer is refused while the verified file is held");
+        await Assert.That(File.ReadAllBytes(file.Path)).IsEquivalentTo(bytes, CollectionOrdering.Matching).Because("readers (and the loader) are not");
 
         await file.DisposeAsync();
         await using (new FileStream(file.Path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) { }
@@ -109,7 +109,7 @@ public class InstallerHandoffTests
     {
         var reader = new FakeReader { ["self"] = new(false, null, -1), ["other"] = new(false, null, -1) };
         await using var file = await Download("x"u8.ToArray(), reader);
-        Assert.That(File.Exists(file.Path), Is.True);
+        await Assert.That(File.Exists(file.Path)).IsTrue();
     }
 
     [Test]
@@ -117,22 +117,23 @@ public class InstallerHandoffTests
     {
         var reader = new FakeReader { ["self"] = new(true, "CN=Acme", 0), ["other"] = new(true, "CN=Acme", 0) };
         await using var file = await Download("x"u8.ToArray(), reader);
-        Assert.That(File.Exists(file.Path), Is.True);
+        await Assert.That(File.Exists(file.Path)).IsTrue();
     }
 
-    [TestCase(false, null)]
-    [TestCase(true, "CN=Mallory")]
-    public void Signer_UnsignedOrAnotherSubject_IsRefused_AndTheFileDeleted(bool otherValid, string? otherSubject)
+    [Test]
+    [Arguments(false, null)]
+    [Arguments(true, "CN=Mallory")]
+    public async Task Signer_UnsignedOrAnotherSubject_IsRefused_AndTheFileDeleted(bool otherValid, string? otherSubject)
     {
         var reader = new FakeReader { ["self"] = new(true, "CN=Acme", 0), ["other"] = new(otherValid, otherSubject, otherValid ? 0 : -2146762496) };
         string? path = null;
         reader.OnRead = p => { if (!p.EndsWith("self", StringComparison.Ordinal)) path = p; };
 
-        var ex = Assert.ThrowsAsync<InstallerSignerMismatchException>(() => Download("x"u8.ToArray(), reader));
+        var ex = await Assert.ThrowsExactlyAsync<InstallerSignerMismatchException>(() => Download("x"u8.ToArray(), reader));
 
-        Assert.That(ex!.Message, Is.EqualTo("the downloaded installer is not signed by CN=Acme"));
-        Assert.That(path, Is.Not.Null);
-        Assert.That(File.Exists(path!), Is.False, "the refused installer is deleted");
+        await Assert.That(ex!.Message).IsEqualTo("the downloaded installer is not signed by CN=Acme");
+        await Assert.That(path).IsNotNull();
+        await Assert.That(File.Exists(path!)).IsFalse().Because("the refused installer is deleted");
     }
 
     private static readonly string RealKey = ReleaseKeys.PublicKeyOf(ReleaseKeys.Generate()).PublicKey;

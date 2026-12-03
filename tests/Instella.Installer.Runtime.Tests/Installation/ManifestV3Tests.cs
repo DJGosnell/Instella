@@ -8,7 +8,6 @@ using Instella.Core.FileSystem;
 using Instella.Core.Logging;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Core;
-using NUnit.Framework;
 using Instella.Core.Installation;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
@@ -17,7 +16,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// Installed manifest: round-trip with registry/cli/logging sections, and the version guard
 /// (this runtime reads exactly version 4; any other version is rejected rather than guessed at).
 /// </summary>
-[TestFixture]
 public sealed class ManifestV3Tests
 {
     [Test]
@@ -51,12 +49,12 @@ public sealed class ManifestV3Tests
         await writer.WriteAsync("C:\\test-out", manifest, CancellationToken.None);
 
         var readBack = await writer.ReadAsync("C:\\test-out", CancellationToken.None);
-        Assert.That(readBack, Is.Not.Null);
-        Assert.That(readBack!.ManifestVersion, Is.EqualTo(4));
-        Assert.That(readBack.Registry, Is.Not.Null);
-        Assert.That(readBack.Registry![0].KeyPath, Is.EqualTo("Software\\Test"));
-        Assert.That(readBack.DeclaredCliFlags![0].MapsTo, Is.EqualTo("license.key"));
-        Assert.That(readBack.Logging!.DefaultLevel, Is.EqualTo(InstellaLogLevel.Info));
+        await Assert.That(readBack).IsNotNull();
+        await Assert.That(readBack!.ManifestVersion).IsEqualTo(4);
+        await Assert.That(readBack.Registry).IsNotNull();
+        await Assert.That(readBack.Registry![0].KeyPath).IsEqualTo("Software\\Test");
+        await Assert.That(readBack.DeclaredCliFlags![0].MapsTo).IsEqualTo("license.key");
+        await Assert.That(readBack.Logging!.DefaultLevel).IsEqualTo(InstellaLogLevel.Info);
     }
 
     [Test]
@@ -82,12 +80,13 @@ public sealed class ManifestV3Tests
 
         var writer = new InstallManifestWriter(fs);
         var result = await writer.ReadAsync("C:\\legacy", CancellationToken.None);
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
-    [TestCase(2)]
-    [TestCase(3)]   // an earlier format
-    [TestCase(5)]   // a later Instella
+    [Test]
+    [Arguments(2)]
+    [Arguments(3)]   // an earlier format
+    [Arguments(5)]   // a later Instella
     public async Task Read_rejectsManifestOfAnotherVersion(int version)
     {
         var v2Json = $$"""
@@ -106,7 +105,7 @@ public sealed class ManifestV3Tests
         fs.Files["C:\\legacy\\.instella-manifest.json"] = Encoding.UTF8.GetBytes(v2Json);
         var writer = new InstallManifestWriter(fs);
         var result = await writer.ReadAsync("C:\\legacy", CancellationToken.None);
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -116,7 +115,7 @@ public sealed class ManifestV3Tests
         fs.Files["C:\\corrupt\\.instella-manifest.json"] = Encoding.UTF8.GetBytes("not json at all");
         var writer = new InstallManifestWriter(fs);
         var result = await writer.ReadAsync("C:\\corrupt", CancellationToken.None);
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     private sealed class SimpleFs : IFileSystem

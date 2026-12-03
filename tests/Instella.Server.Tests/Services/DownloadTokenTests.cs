@@ -6,29 +6,27 @@ using Instella.Server.Tests.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
 /// <summary>Download tokens admit their own PackageKeyRequired package, and nothing else.</summary>
-[TestFixture]
 public sealed class DownloadTokenTests
 {
     private DatabaseFixture _db = null!;
     private MemoryCache _cache = null!;
-    private DateTime _now;
+    private readonly Clock _clock = new();
     private DownloadTokenService _tokens = null!;
     private DownloadAccess _access = null!;
     private Package _a = null!;
     private Package _b = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _db = new DatabaseFixture();
         _cache = new MemoryCache(new MemoryCacheOptions());
-        _now = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
-        _tokens = new DownloadTokenService(_db.Context, _cache) { UtcNow = () => _now };
+        _clock.UtcNow = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        _tokens = new DownloadTokenService(_db.Context, _cache) { UtcNow = () => _clock.UtcNow };
         _access = new DownloadAccess(new AuthService(_db.Context), _tokens, new SecurityLogService(_db.Context));
         _a = await _db.SeedPackageAsync("com.test.a");
         _b = await _db.SeedPackageAsync("com.test.b");
@@ -38,7 +36,7 @@ public sealed class DownloadTokenTests
         _b = await _db.Context.Packages.SingleAsync(p => p.Id == _b.Id);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _cache.Dispose();
@@ -50,12 +48,12 @@ public sealed class DownloadTokenTests
     {
         var (token, plain) = await _tokens.CreateAsync(_a.Id, "installers", null);
 
-        Assert.That(plain, Has.Length.EqualTo(47).And.StartsWith("idt_"));
-        Assert.That(DownloadTokens.LooksLikeToken(plain), Is.True);
-        Assert.That(token.TokenHash, Is.EqualTo(DownloadTokens.Hash(plain)).And.Not.Contain(plain[4..]));
-        Assert.That(token.DisplayPrefix, Is.EqualTo(plain[4..12]));
-        Assert.That(await _db.Context.SecurityEvents.Select(e => e.EventType).SingleAsync(),
-            Is.EqualTo(SecurityEventType.DownloadTokenCreated));
+        await Assert.That(plain.Length).IsEqualTo(47);
+        await Assert.That(plain).StartsWith("idt_");
+        await Assert.That(DownloadTokens.LooksLikeToken(plain)).IsTrue();
+        await Assert.That(token.TokenHash).IsEqualTo(DownloadTokens.Hash(plain)).And.DoesNotContain(plain[4..]);
+        await Assert.That(token.DisplayPrefix).IsEqualTo(plain[4..12]);
+        await Assert.That(await _db.Context.SecurityEvents.Select(e => e.EventType).SingleAsync()).IsEqualTo(SecurityEventType.DownloadTokenCreated);
     }
 
     [Test]
@@ -63,7 +61,7 @@ public sealed class DownloadTokenTests
     {
         var (_, plain) = await _tokens.CreateAsync(_a.Id, "installers", null);
 
-        Assert.That(await CheckAsync(_a, plain), Is.Null);
+        await Assert.That(await CheckAsync(_a, plain)).IsNull();
     }
 
     [Test]
@@ -71,29 +69,29 @@ public sealed class DownloadTokenTests
     {
         var (_, plain) = await _tokens.CreateAsync(_a.Id, "installers", null);
 
-        Assert.That(await CheckAsync(_b, plain), Is.Not.Null);
+        await Assert.That(await CheckAsync(_b, plain)).IsNotNull();
     }
 
     [Test]
     public async Task ARevokedToken_IsDenied_AtOnce()
     {
         var (token, plain) = await _tokens.CreateAsync(_a.Id, "installers", null);
-        Assert.That(await CheckAsync(_a, plain), Is.Null, "valid and now cached");
+        await Assert.That(await CheckAsync(_a, plain)).IsNull().Because("valid and now cached");
 
         await _tokens.RevokeAsync(token.Id);
 
-        Assert.That(await CheckAsync(_a, plain), Is.Not.Null, "the revoke dropped the cached lookup");
+        await Assert.That(await CheckAsync(_a, plain)).IsNotNull().Because("the revoke dropped the cached lookup");
     }
 
     [Test]
     public async Task AnExpiredToken_IsDenied()
     {
-        var (_, plain) = await _tokens.CreateAsync(_a.Id, "installers", _now.AddDays(1));
-        Assert.That(await CheckAsync(_a, plain), Is.Null);
+        var (_, plain) = await _tokens.CreateAsync(_a.Id, "installers", _clock.UtcNow.AddDays(1));
+        await Assert.That(await CheckAsync(_a, plain)).IsNull();
 
-        _now = _now.AddDays(2);
+        _clock.UtcNow = _clock.UtcNow.AddDays(2);
 
-        Assert.That(await CheckAsync(_a, plain), Is.Not.Null);
+        await Assert.That(await CheckAsync(_a, plain)).IsNotNull();
     }
 
     [Test]
@@ -102,7 +100,7 @@ public sealed class DownloadTokenTests
         var (_, plain) = await _tokens.CreateAsync(_a.Id, "installers", null);
         _a.DownloadAccessMode = DownloadAccessMode.MasterKeyRequired;
 
-        Assert.That(await CheckAsync(_a, plain), Is.Not.Null);
+        await Assert.That(await CheckAsync(_a, plain)).IsNotNull();
     }
 
     [Test]
@@ -110,7 +108,7 @@ public sealed class DownloadTokenTests
     {
         _a.DownloadAccessMode = DownloadAccessMode.Open;
 
-        Assert.That(await CheckAsync(_a, "idt_" + new string('x', 43)), Is.Null);
+        await Assert.That(await CheckAsync(_a, "idt_" + new string('x', 43))).IsNull();
     }
 
     [Test]
@@ -120,16 +118,16 @@ public sealed class DownloadTokenTests
 
         await CheckAsync(_a, plain);
         var first = await LastUsed(token.Id);
-        _now = _now.AddMinutes(30);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(30);
         await CheckAsync(_a, plain);
         var second = await LastUsed(token.Id);
-        _now = _now.AddMinutes(31);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(31);
         await CheckAsync(_a, plain);
         var third = await LastUsed(token.Id);
 
-        Assert.That(first, Is.EqualTo(new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc)));
-        Assert.That(second, Is.EqualTo(first), "not rewritten within the hour");
-        Assert.That(third, Is.EqualTo(_now));
+        await Assert.That(first).IsEqualTo(new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc));
+        await Assert.That(second).IsEqualTo(first).Because("not rewritten within the hour");
+        await Assert.That(third).IsEqualTo(_clock.UtcNow);
     }
 
     [Test]
@@ -137,7 +135,7 @@ public sealed class DownloadTokenTests
     {
         var (_, apiKey) = await new AuthService(_db.Context).CreateApiKeyAsync("ci", ApiKeyScope.Admin, canUpload: false, canDownload: true);
 
-        Assert.That(await CheckAsync(_a, apiKey), Is.Null);
+        await Assert.That(await CheckAsync(_a, apiKey)).IsNull();
     }
 
     private async Task<Microsoft.AspNetCore.Mvc.IActionResult?> CheckAsync(Package package, string bearer)
@@ -152,5 +150,11 @@ public sealed class DownloadTokenTests
     {
         using var db = _db.CreateNewContext();
         return await db.DownloadTokens.Where(t => t.Id == id).Select(t => t.LastUsedAt).SingleAsync();
+    }
+
+    /// <summary>The time the token service sees; a test moves it forward.</summary>
+    private sealed class Clock
+    {
+        public DateTime UtcNow { get; set; }
     }
 }

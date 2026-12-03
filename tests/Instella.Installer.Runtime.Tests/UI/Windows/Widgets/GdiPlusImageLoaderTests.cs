@@ -3,13 +3,14 @@ using System.Runtime.Versioning;
 using System.Threading;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Runtime.UI.Windows.Widgets;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Core.Executors;
 
 namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 
-[TestFixture]
-[Apartment(ApartmentState.STA)]
-[Platform("Win")]
+[STAThreadExecutor]
+[RunOn(OS.Windows)]
+[SupportedOSPlatform("windows")]
 public sealed class GdiPlusImageLoaderTests
 {
     // Tiny valid 1x1 RGBA PNG — the smallest we can hand to GDI+ without
@@ -18,52 +19,52 @@ public sealed class GdiPlusImageLoaderTests
     private const string TinyPngBase64 =
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows-only tests.");
+        if (!OperatingSystem.IsWindows()) Skip.Test("Windows-only tests.");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void Load_fromBytes_producesBitmapWithExpectedDimensions()
+    public async Task Load_fromBytes_producesBitmapWithExpectedDimensions()
     {
         var bytes = Convert.FromBase64String(TinyPngBase64);
         using var bitmap = GdiPlusImageLoader.Load(ImageSource.FromBytes(bytes));
 
-        Assert.That(bitmap, Is.Not.Null);
-        Assert.That(bitmap!.Width, Is.EqualTo(1));
-        Assert.That(bitmap.Height, Is.EqualTo(1));
-        Assert.That(bitmap.Handle, Is.Not.EqualTo((nint)0));
+        await Assert.That(bitmap).IsNotNull();
+        await Assert.That(bitmap!.Width).IsEqualTo(1);
+        await Assert.That(bitmap.Height).IsEqualTo(1);
+        await Assert.That(bitmap.Handle).IsNotEqualTo((nint)0);
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void Load_fromEmptyBytes_returnsNull()
+    public async Task Load_fromEmptyBytes_returnsNull()
     {
         using var bitmap = GdiPlusImageLoader.Load(ImageSource.FromBytes(Array.Empty<byte>()));
-        Assert.That(bitmap, Is.Null);
+        await Assert.That(bitmap).IsNull();
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void Load_fromGarbageBytes_returnsNull()
+    public async Task Load_fromGarbageBytes_returnsNull()
     {
         using var bitmap = GdiPlusImageLoader.Load(ImageSource.FromBytes(new byte[] { 1, 2, 3, 4 }));
-        Assert.That(bitmap, Is.Null);
+        await Assert.That(bitmap).IsNull();
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void Load_fromMissingFile_returnsNull()
+    public async Task Load_fromMissingFile_returnsNull()
     {
         using var bitmap = GdiPlusImageLoader.Load(ImageSource.FromFile(@"C:\nonexistent\instella-test.png"));
-        Assert.That(bitmap, Is.Null);
+        await Assert.That(bitmap).IsNull();
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void Load_concurrentCalls_succeed()
+    public async Task Load_concurrentCalls_succeed()
     {
         // Exercises the refcounted GDI+ startup/shutdown path. If the
         // ref-count was off, one loader would tear down the library
@@ -78,9 +79,9 @@ public sealed class GdiPlusImageLoaderTests
         t1.Start(); t2.Start();
         t1.Join(); t2.Join();
 
-        Assert.That(failure, Is.Null);
-        Assert.That(a, Is.Not.Null);
-        Assert.That(b, Is.Not.Null);
+        await Assert.That(failure).IsNull();
+        await Assert.That(a).IsNotNull();
+        await Assert.That(b).IsNotNull();
         a?.Dispose();
         b?.Dispose();
     }

@@ -11,7 +11,7 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Widgets;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Runners;
 
@@ -22,7 +22,6 @@ namespace Instella.Installer.Runtime.Tests.Runners;
 /// orchestration (pipeline-runs-once, Back-lock-while-running, terminal-lock,
 /// exit-code mapping) end to end via an injected <see cref="IInteractiveHost"/>.
 /// </summary>
-[TestFixture]
 public sealed class InteractiveInstallRunnerTests
 {
     private static FrozenConfig MinimalConfig(
@@ -44,75 +43,71 @@ public sealed class InteractiveInstallRunnerTests
     // ---- Pure-logic: scope / elevation -------------------------------------
 
     [Test]
-    public void BuildOptions_carriesConfiguredElevation_andResolvesSystemWideScope()
+    public async Task BuildOptions_carriesConfiguredElevation_andResolvesSystemWideScope()
     {
         var runner = NewRunner(MinimalConfig(Instella.Core.Manifest.ElevationMode.SystemWide));
 
         var options = runner.BuildOptionsFromState(new PageState(), @"C:\Program Files\App");
 
-        Assert.That(options.Elevation, Is.EqualTo(Instella.Core.Manifest.ElevationMode.SystemWide));
-        Assert.That(InstallContextFactory.ResolveScope(options), Is.EqualTo(InstallationScope.SystemWide));
+        await Assert.That(options.Elevation).IsEqualTo(Instella.Core.Manifest.ElevationMode.SystemWide);
+        await Assert.That(InstallContextFactory.ResolveScope(options)).IsEqualTo(InstallationScope.SystemWide);
     }
 
     [Test]
-    public void BuildOptions_perUserElevation_resolvesPerUserScope()
+    public async Task BuildOptions_perUserElevation_resolvesPerUserScope()
     {
         var runner = NewRunner(MinimalConfig(Instella.Core.Manifest.ElevationMode.PerUser));
 
         var options = runner.BuildOptionsFromState(new PageState(), @"C:\Program Files\App");
 
-        Assert.That(InstallContextFactory.ResolveScope(options), Is.EqualTo(InstallationScope.PerUser));
+        await Assert.That(InstallContextFactory.ResolveScope(options)).IsEqualTo(InstallationScope.PerUser);
     }
 
     // ---- Pure-logic: install-path resolver ---------------------------------
 
     [Test]
-    public void ResolveDefaultInstallPath_usesResolver_whenNoExplicitPath()
+    public async Task ResolveDefaultInstallPath_usesResolver_whenNoExplicitPath()
     {
         var runner = NewRunner(MinimalConfig(installPathResolver: _ => @"C:\Resolved\Path"));
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, null, IsSilent: false);
 
-        Assert.That(runner.ResolveDefaultInstallPath(dispatch), Is.EqualTo(@"C:\Resolved\Path"));
+        await Assert.That(runner.ResolveDefaultInstallPath(dispatch)).IsEqualTo(@"C:\Resolved\Path");
     }
 
     [Test]
-    public void ResolveDefaultInstallPath_explicitPathWins_overResolver()
+    public async Task ResolveDefaultInstallPath_explicitPathWins_overResolver()
     {
         var runner = NewRunner(MinimalConfig(installPathResolver: _ => @"C:\Resolved\Path"));
         var dispatch = new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, @"C:\Explicit", IsSilent: false);
 
-        Assert.That(runner.ResolveDefaultInstallPath(dispatch), Is.EqualTo(@"C:\Explicit"));
+        await Assert.That(runner.ResolveDefaultInstallPath(dispatch)).IsEqualTo(@"C:\Explicit");
     }
 
     // ---- Pure-logic: chosen path + exit-code mapping -----------------------
 
     [Test]
-    public void ResolveChosenInstallPath_prefersStateValue_fallsBackWhenEmpty()
+    public async Task ResolveChosenInstallPath_prefersStateValue_fallsBackWhenEmpty()
     {
         var state = new PageState();
         state.Set(InteractivePageStateKeys.InstallPath, @"C:\User\Picked");
-        Assert.That(InteractiveInstallRunner.ResolveChosenInstallPath(state, @"C:\Fallback"), Is.EqualTo(@"C:\User\Picked"));
-        Assert.That(InteractiveInstallRunner.ResolveChosenInstallPath(new PageState(), @"C:\Fallback"), Is.EqualTo(@"C:\Fallback"));
+        await Assert.That(InteractiveInstallRunner.ResolveChosenInstallPath(state, @"C:\Fallback")).IsEqualTo(@"C:\User\Picked");
+        await Assert.That(InteractiveInstallRunner.ResolveChosenInstallPath(new PageState(), @"C:\Fallback")).IsEqualTo(@"C:\Fallback");
     }
 
     [Test]
-    public void MapExitCode_coversAllOutcomes()
+    public async Task MapExitCode_coversAllOutcomes()
     {
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(InteractiveInstallRunner.MapExitCode(
-                InteractiveHostOutcome.Cancelled, InteractiveInstallRunner.PipelineOutcome.NotStarted, null),
-                Is.EqualTo(InstellaExitCode.UserCancelled));
-            Assert.That(InteractiveInstallRunner.MapExitCode(
-                InteractiveHostOutcome.Completed, InteractiveInstallRunner.PipelineOutcome.Succeeded, null),
-                Is.EqualTo(InstellaExitCode.Success));
-            Assert.That(InteractiveInstallRunner.MapExitCode(
-                InteractiveHostOutcome.Completed, InteractiveInstallRunner.PipelineOutcome.Failed, "boom"),
-                Is.EqualTo(InstellaExitCode.InstallGeneralFailure));
-            Assert.That(InteractiveInstallRunner.MapExitCode(
-                InteractiveHostOutcome.Completed, InteractiveInstallRunner.PipelineOutcome.Cancelled, null),
-                Is.EqualTo(InstellaExitCode.UserCancelled));
-        });
+            await Assert.That(InteractiveInstallRunner.MapExitCode(
+                InteractiveHostOutcome.Cancelled, InteractiveInstallRunner.PipelineOutcome.NotStarted, null)).IsEqualTo(InstellaExitCode.UserCancelled);
+            await Assert.That(InteractiveInstallRunner.MapExitCode(
+                InteractiveHostOutcome.Completed, InteractiveInstallRunner.PipelineOutcome.Succeeded, null)).IsEqualTo(InstellaExitCode.Success);
+            await Assert.That(InteractiveInstallRunner.MapExitCode(
+                InteractiveHostOutcome.Completed, InteractiveInstallRunner.PipelineOutcome.Failed, "boom")).IsEqualTo(InstellaExitCode.InstallGeneralFailure);
+            await Assert.That(InteractiveInstallRunner.MapExitCode(
+                InteractiveHostOutcome.Completed, InteractiveInstallRunner.PipelineOutcome.Cancelled, null)).IsEqualTo(InstellaExitCode.UserCancelled);
+        }
     }
 
     // ---- Orchestration via fake host ---------------------------------------
@@ -128,8 +123,8 @@ public sealed class InteractiveInstallRunnerTests
 
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UserCancelled));
-        Assert.That(captured!.BackLockCount, Is.EqualTo(0), "pipeline never started, so Back was never locked");
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UserCancelled);
+        await Assert.That(captured!.BackLockCount).IsEqualTo(0).Because("pipeline never started, so Back was never locked");
     }
 
     [Test]
@@ -146,11 +141,11 @@ public sealed class InteractiveInstallRunnerTests
 
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.InstallGeneralFailure));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.InstallGeneralFailure);
         // The fake raises PageChanged for the Progress page twice; the runner's
         // pipelineTask null-check must start the pipeline (and lock Back) once.
-        Assert.That(captured!.BackLockCount, Is.EqualTo(1), "pipeline must start exactly once");
-        Assert.That(captured.NavigationLocked, Is.True, "navigation is locked at terminal state");
+        await Assert.That(captured!.BackLockCount).IsEqualTo(1).Because("pipeline must start exactly once");
+        await Assert.That(captured.NavigationLocked).IsTrue().Because("navigation is locked at terminal state");
     }
 
     // ---- Early checks: an older installer over a newer installation ---------
@@ -173,14 +168,13 @@ public sealed class InteractiveInstallRunnerTests
 
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UsageInvalidArgs));
-        Assert.That(windows, Has.Count.EqualTo(1));
-        Assert.That(windows[0], Has.Count.EqualTo(1), "one page saying why, not the wizard");
-        Assert.That(FindProgress(windows[0]), Is.EqualTo(-1));
-        Assert.That(PageText(windows[0][0]), Does.Contain("2.0.0").And.Contain("1.0.0"));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(windows).Count().IsEqualTo(1);
+        await Assert.That(windows[0]).Count().IsEqualTo(1).Because("one page saying why, not the wizard");
+        await Assert.That(FindProgress(windows[0])).IsEqualTo(-1);
+        await Assert.That(PageText(windows[0][0])).Contains("2.0.0").And.Contains("1.0.0");
         // Hand test: the reason (with its path and --allow-downgrade) could not be copied.
-        Assert.That(windows[0][0].Widgets.OfType<ScrollableText>().Single().Text, Does.Contain("--allow-downgrade"),
-            "the reason is in a read-only text box, so it can be selected and copied");
+        await Assert.That(windows[0][0].Widgets.OfType<ScrollableText>().Single().Text).Contains("--allow-downgrade").Because("the reason is in a read-only text box, so it can be selected and copied");
     }
 
     [Test]
@@ -207,11 +201,12 @@ public sealed class InteractiveInstallRunnerTests
 
         await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(refusal, Does.Contain("2.0.0"), "leaving the options page with that folder is blocked");
+        await Assert.That(refusal).Contains("2.0.0").Because("leaving the options page with that folder is blocked");
     }
 
-    [TestCase("apps\\QuickNotes")]
-    [TestCase("")]
+    [Test]
+    [Arguments("apps\\QuickNotes")]
+    [Arguments("")]
     public async Task OptionsPage_BlocksAFolderThatIsNotAFullPath(string typed)
     {
         string? refusal = null;
@@ -231,7 +226,7 @@ public sealed class InteractiveInstallRunnerTests
 
         await NewRunner(MinimalConfig(), factory).RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(refusal, Does.StartWith("Enter a full folder path, for example"));
+        await Assert.That(refusal).StartsWith("Enter a full folder path, for example");
     }
 
     [Test]
@@ -261,8 +256,8 @@ public sealed class InteractiveInstallRunnerTests
 
         await NewRunner(MinimalConfig(), factory).RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(refusal, Does.Contain("is already installed in").And.Contain("Uninstall it first"));
-        Assert.That(same, Is.Null, "the same folder, however spelled, is fine");
+        await Assert.That(refusal).Contains("is already installed in").And.Contains("Uninstall it first");
+        await Assert.That(same).IsNull().Because("the same folder, however spelled, is fine");
     }
 
     [Test]
@@ -275,7 +270,7 @@ public sealed class InteractiveInstallRunnerTests
         var exit = await NewRunner(config, factory).RunAsync(
             new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, null, IsSilent: false), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.InstallGeneralFailure));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.InstallGeneralFailure);
     }
 
     // ---- the pages follow the mode the install will run in -----------------------
@@ -311,8 +306,8 @@ public sealed class InteractiveInstallRunnerTests
 
         var shown = await ShownPageIdsAsync(dir);
 
-        Assert.That(shown, Does.Contain("whats-new"));
-        Assert.That(shown, Does.Not.Contain("license").And.Not.Contain("repair-note"));
+        await Assert.That(shown).Contains("whats-new");
+        await Assert.That(shown).DoesNotContain("license").And.DoesNotContain("repair-note");
     }
 
     [Test]
@@ -323,8 +318,8 @@ public sealed class InteractiveInstallRunnerTests
 
         var shown = await ShownPageIdsAsync(dir);
 
-        Assert.That(shown, Does.Contain("repair-note"));
-        Assert.That(shown, Does.Not.Contain("license").And.Not.Contain("whats-new"));
+        await Assert.That(shown).Contains("repair-note");
+        await Assert.That(shown).DoesNotContain("license").And.DoesNotContain("whats-new");
     }
 
     [Test]
@@ -332,8 +327,8 @@ public sealed class InteractiveInstallRunnerTests
     {
         var shown = await ShownPageIdsAsync(TempDir());
 
-        Assert.That(shown, Does.Contain("license"));
-        Assert.That(shown, Does.Not.Contain("whats-new").And.Not.Contain("repair-note"));
+        await Assert.That(shown).Contains("license");
+        await Assert.That(shown).DoesNotContain("whats-new").And.DoesNotContain("repair-note");
     }
 
     [Test]
@@ -353,7 +348,7 @@ public sealed class InteractiveInstallRunnerTests
         await NewRunner(((InstellaInstallerImpl)b.Build()).ConfigForTests, factory).RunAsync(
             new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, dir, IsSilent: false), CancellationToken.None);
 
-        Assert.That(seen, Is.EqualTo(InstallerMode.Upgrade));
+        await Assert.That(seen).IsEqualTo(InstallerMode.Upgrade);
     }
 
     [Test]
@@ -381,9 +376,9 @@ public sealed class InteractiveInstallRunnerTests
 
         await NewRunner(MinimalConfig(), factory).RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(refusal, Is.EqualTo(
-            "Interactive Test is already installed in that folder. Choose another folder, or run the uninstaller in it."));
-        Assert.That(fresh, Is.Null, "another empty folder keeps the first-install mode");
+        await Assert.That(refusal).IsEqualTo(
+            "Interactive Test is already installed in that folder. Choose another folder, or run the uninstaller in it.");
+        await Assert.That(fresh).IsNull().Because("another empty folder keeps the first-install mode");
     }
 
     [Test]
@@ -410,7 +405,7 @@ public sealed class InteractiveInstallRunnerTests
         await NewRunner(MinimalConfig(), factory).RunAsync(
             new DispatchResult(DispatchKind.Mode, InstallerMode.FirstInstall, copy, IsSilent: false), CancellationToken.None);
 
-        Assert.That(refusal, Does.Contain("is already installed in " + copy));
+        await Assert.That(refusal).Contains("is already installed in " + copy);
     }
 
     [Test]
@@ -435,15 +430,15 @@ public sealed class InteractiveInstallRunnerTests
         async Task<InstallerMode?> Predict(string path, DispatchResult d) =>
             (await InstallModeResolver.PredictModeAsync(config, RealFileSystem.Instance, path, d, CancellationToken.None))?.Mode;
 
-        Assert.That(await Predict(missing, dispatch), Is.EqualTo(InstallerMode.FirstInstall));
-        Assert.That(await Predict(leftovers, dispatch), Is.EqualTo(InstallerMode.FirstInstall));
-        Assert.That(await Predict(older, dispatch), Is.EqualTo(InstallerMode.Upgrade));
-        Assert.That(await Predict(same, dispatch), Is.EqualTo(InstallerMode.Repair));
-        Assert.That(await Predict(newer, dispatch), Is.Null);
-        Assert.That(await Predict(newer, dispatch with { AllowDowngrade = true }), Is.EqualTo(InstallerMode.Upgrade));
-        Assert.That(await Predict(unrelated, dispatch), Is.Null);
-        Assert.That(await Predict(unrelated, dispatch with { Force = true }), Is.EqualTo(InstallerMode.FirstInstall));
-        Assert.That(System.IO.File.Exists(tombstone), "a prediction deletes nothing");
+        await Assert.That(await Predict(missing, dispatch)).IsEqualTo(InstallerMode.FirstInstall);
+        await Assert.That(await Predict(leftovers, dispatch)).IsEqualTo(InstallerMode.FirstInstall);
+        await Assert.That(await Predict(older, dispatch)).IsEqualTo(InstallerMode.Upgrade);
+        await Assert.That(await Predict(same, dispatch)).IsEqualTo(InstallerMode.Repair);
+        await Assert.That(await Predict(newer, dispatch)).IsNull();
+        await Assert.That(await Predict(newer, dispatch with { AllowDowngrade = true })).IsEqualTo(InstallerMode.Upgrade);
+        await Assert.That(await Predict(unrelated, dispatch)).IsNull();
+        await Assert.That(await Predict(unrelated, dispatch with { Force = true })).IsEqualTo(InstallerMode.FirstInstall);
+        await Assert.That(System.IO.File.Exists(tombstone)).IsTrue().Because("a prediction deletes nothing");
     }
 
     // ---- a lite installer's download failures exit like a silent one -------------------
@@ -453,7 +448,7 @@ public sealed class InteractiveInstallRunnerTests
     {
         var exit = await RunLiteAsync(_ => throw new System.Net.Http.HttpRequestException("connection refused"));
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.UpdateServerUnreachable));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.UpdateServerUnreachable);
     }
 
     [Test]
@@ -465,7 +460,7 @@ public sealed class InteractiveInstallRunnerTests
             Content = new System.Net.Http.StringContent("null", System.Text.Encoding.UTF8, "application/json"),
         });
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.InstallIntegrityFailed));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.InstallIntegrityFailed);
     }
 
     private static async Task<InstellaExitCode> RunLiteAsync(Func<System.Net.Http.HttpRequestMessage, System.Net.Http.HttpResponseMessage> respond)
@@ -503,7 +498,7 @@ public sealed class InteractiveInstallRunnerTests
 
         await runner.LaunchInstalledAppAsync(dir, CancellationToken.None);
 
-        Assert.That(launcher.Launches, Is.EqualTo(new[] { (System.IO.Path.Combine(dir, "App.exe"), dir) }));
+        await Assert.That(launcher.Launches).IsEquivalentTo(new[] { (System.IO.Path.Combine(dir, "App.exe"), dir) }, CollectionOrdering.Matching);
     }
 
     private sealed class RecordingLauncher : Instella.Installer.Runtime.Core.Processes.IAppLauncher

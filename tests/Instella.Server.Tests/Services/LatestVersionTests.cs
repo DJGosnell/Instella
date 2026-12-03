@@ -5,7 +5,6 @@ using Instella.Server.Models;
 using Instella.Server.Services;
 using Instella.Server.Tests.Integration;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
@@ -13,20 +12,19 @@ namespace Instella.Server.Tests.Services;
 /// "Latest" is the highest version on a channel, not the last uploaded one; a pin
 /// caps it; the patch source is the highest version below, whatever was uploaded last.
 /// </summary>
-[TestFixture]
 public sealed class LatestVersionTests
 {
     private ServerTestFixture _fixture = null!;
     private Package _package = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _fixture = new ServerTestFixture();
         _package = await _fixture.SeedPackageAsync("com.test.app", "Test App");
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => _fixture.Dispose();
 
     [Test]
@@ -35,7 +33,7 @@ public sealed class LatestVersionTests
         await Publish("1.3.0");
         await Publish("1.2.5");
 
-        Assert.That(await Latest(), Is.EqualTo("1.3.0"));
+        await Assert.That(await Latest()).IsEqualTo("1.3.0");
     }
 
     [Test]
@@ -44,10 +42,10 @@ public sealed class LatestVersionTests
         await Publish("1.5.0");
         await Publish("1.4.0");
         await SetDraft("1.4.0", true);
-        Assert.That(await Latest(), Is.EqualTo("1.5.0"), "a draft never counts");
+        await Assert.That(await Latest()).IsEqualTo("1.5.0").Because("a draft never counts");
 
         await SetDraft("1.4.0", false);
-        Assert.That(await Latest(), Is.EqualTo("1.5.0"), "published last, but lower");
+        await Assert.That(await Latest()).IsEqualTo("1.5.0").Because("published last, but lower");
     }
 
     [Test]
@@ -59,10 +57,10 @@ public sealed class LatestVersionTests
 
         await _fixture.PackageService.SetChannelPinAsync(_package.Id, "stable", "1.4.0");
 
-        Assert.That(await Latest(), Is.EqualTo("1.4.0"));
+        await Assert.That(await Latest()).IsEqualTo("1.4.0");
         var security = await _fixture.Db.SecurityEvents.SingleAsync();
-        Assert.That(security.EventType, Is.EqualTo(SecurityEventType.ChannelPinChanged));
-        Assert.That(security.Details, Does.Contain("1.4.0"));
+        await Assert.That(security.EventType).IsEqualTo(SecurityEventType.ChannelPinChanged);
+        await Assert.That(security.Details).Contains("1.4.0");
     }
 
     [Test]
@@ -74,8 +72,8 @@ public sealed class LatestVersionTests
         await Publish("1.5.0", os: TargetOS.Linux);
         await _fixture.PackageService.SetChannelPinAsync(_package.Id, "stable", "1.4.0");
 
-        Assert.That(await Latest(TargetOS.Linux), Is.EqualTo("1.3.0"));
-        Assert.That(await Latest(TargetOS.Windows), Is.EqualTo("1.4.0"));
+        await Assert.That(await Latest(TargetOS.Linux)).IsEqualTo("1.3.0");
+        await Assert.That(await Latest(TargetOS.Windows)).IsEqualTo("1.4.0");
     }
 
     [Test]
@@ -86,7 +84,7 @@ public sealed class LatestVersionTests
         await _fixture.Db.PackageVersions.Where(v => v.VersionString == "1.4.0")
             .ExecuteUpdateAsync(u => u.SetProperty(v => v.IsDeprecated, true));
 
-        Assert.That(await Latest(), Is.EqualTo("1.3.0"));
+        await Assert.That(await Latest()).IsEqualTo("1.3.0");
     }
 
     [Test]
@@ -95,9 +93,9 @@ public sealed class LatestVersionTests
         await Publish("1.3.0");
         await Publish("2.0.0", channel: "beta");
 
-        Assert.That(await Latest(), Is.EqualTo("1.3.0"));
-        Assert.That(await Latest(channel: "beta"), Is.EqualTo("2.0.0"));
-        Assert.That(await Latest(channel: "rc"), Is.Null, "a channel the package doesn't have");
+        await Assert.That(await Latest()).IsEqualTo("1.3.0");
+        await Assert.That(await Latest(channel: "beta")).IsEqualTo("2.0.0");
+        await Assert.That(await Latest(channel: "rc")).IsNull().Because("a channel the package doesn't have");
     }
 
     [Test]
@@ -112,14 +110,14 @@ public sealed class LatestVersionTests
         await _fixture.PackageService.DeleteVersionAsync(pinned.Id);
         _fixture.Db.ChangeTracker.Clear();
 
-        Assert.That(await _fixture.Db.PackageChannels.Select(c => c.PinnedVersionId).SingleAsync(), Is.Null);
-        Assert.That(await Latest(), Is.EqualTo("1.5.0"));
+        await Assert.That(await _fixture.Db.PackageChannels.Select(c => c.PinnedVersionId).SingleAsync()).IsNull();
+        await Assert.That(await Latest()).IsEqualTo("1.5.0");
     }
 
     [Test]
-    public void APin_MustBeAVersionOnTheChannel()
+    public async Task APin_MustBeAVersionOnTheChannel()
     {
-        Assert.ThrowsAsync<InvalidOperationException>(() => _fixture.PackageService.SetChannelPinAsync(_package.Id, "stable", "9.9.9"));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _fixture.PackageService.SetChannelPinAsync(_package.Id, "stable", "9.9.9"));
     }
 
     [Test]
@@ -132,7 +130,7 @@ public sealed class LatestVersionTests
         var installer = await _fixture.PackageService.GetInstallerAsync(
             "com.test.app", "latest", TargetOS.Windows, Architecture.X64, "online", "stable");
 
-        Assert.That(installer!.Build.Version.VersionString, Is.EqualTo("1.3.0"));
+        await Assert.That(installer!.Build.Version.VersionString).IsEqualTo("1.3.0");
     }
 
     [Test]
@@ -144,9 +142,9 @@ public sealed class LatestVersionTests
 
         var result = await _fixture.DiffService.GeneratePatchAsync(hotfix.Id);
 
-        Assert.That(result.Outcome, Is.EqualTo(PatchOutcome.Created));
+        await Assert.That(result.Outcome).IsEqualTo(PatchOutcome.Created);
         var from = await _fixture.Db.VersionBuilds.Include(b => b.Version).SingleAsync(b => b.Id == result.Patch!.FromBuildId);
-        Assert.That(from.Version.VersionString, Is.EqualTo("1.2.4"));
+        await Assert.That(from.Version.VersionString).IsEqualTo("1.2.4");
     }
 
     private async Task<string?> Latest(TargetOS os = TargetOS.Windows, string channel = "stable") =>

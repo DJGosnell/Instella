@@ -29,7 +29,16 @@ jobs:
         with:
           global-json-file: global.json
       - name: Test
-        run: dotnet test tests/Instella.Server.Tests -c Release
+        env:
+          MSBUILDDISABLENODEREUSE: "1"
+        run: dotnet test --project tests/Instella.Server.Tests -c Release --results-directory TestResults --output Detailed --show-test-results failed,skipped --show-stdout Failed --show-stderr Failed --show-slowest-tests 20
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-results-server-image
+          path: TestResults/
+          if-no-files-found: ignore
       - name: Read version
         id: version
         shell: pwsh

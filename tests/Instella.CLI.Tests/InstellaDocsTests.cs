@@ -1,28 +1,27 @@
 using Instella.CLI.Services;
-using NUnit.Framework;
 
 namespace Instella.CLI.Tests;
 
 /// <summary>
 /// The CLI's documentation links: callers name docs/ files, the site serves them as .html pages.
 /// </summary>
-[TestFixture]
 public class InstellaDocsTests
 {
-    [TestCase("publishing.md", "publishing.html")]
-    [TestCase("windows-services.md#updating-a-service", "windows-services.html#updating-a-service")]
-    [TestCase("guides/builder.md", "guides/builder.html")]
-    [TestCase("publishing.html", "publishing.html")]
-    [TestCase("releases/", "releases/")]
-    [TestCase("notes.mdx", "notes.mdx")]
-    public void SitePage_mapsMarkdownToHtml(string page, string expected) =>
-        Assert.That(InstellaDocs.SitePage(page), Is.EqualTo(expected));
+    [Test]
+    [Arguments("publishing.md", "publishing.html")]
+    [Arguments("windows-services.md#updating-a-service", "windows-services.html#updating-a-service")]
+    [Arguments("guides/builder.md", "guides/builder.html")]
+    [Arguments("publishing.html", "publishing.html")]
+    [Arguments("releases/", "releases/")]
+    [Arguments("notes.mdx", "notes.mdx")]
+    public async Task SitePage_mapsMarkdownToHtml(string page, string expected) =>
+        await Assert.That(InstellaDocs.SitePage(page)).IsEqualTo(expected);
 
     [Test]
-    public void Page_isUnderTheDocsUrl()
+    public async Task Page_isUnderTheDocsUrl()
     {
-        Assert.That(InstellaDocs.Page("publishing.md"), Is.EqualTo($"{InstellaDocs.Url}/publishing.html"));
-        Assert.That(InstellaDocs.Page("distribution-and-signing.md#signing"),
-            Is.EqualTo($"{InstellaDocs.Url}/distribution-and-signing.html#signing"));
+        await Assert.That(InstellaDocs.Page("publishing.md")).IsEqualTo($"{InstellaDocs.Url}/publishing.html");
+        await Assert.That(InstellaDocs.Page("distribution-and-signing.md#signing"))
+            .IsEqualTo($"{InstellaDocs.Url}/distribution-and-signing.html#signing");
     }
 }

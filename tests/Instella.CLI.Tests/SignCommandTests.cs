@@ -4,7 +4,7 @@ using System.Text;
 using Instella.CLI.Commands;
 using Instella.CLI.Services;
 using Instella.Core.Trust;
-using NUnit.Framework;
+using TUnit.Core.Enums;
 
 namespace Instella.CLI.Tests;
 
@@ -14,8 +14,7 @@ namespace Instella.CLI.Tests;
 /// anything is uploaded. The "signer" here prints a signature file prepared by the test; the file
 /// is named after the digest, so a wrong placeholder expansion makes the command fail.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Environment")]
 public class SignCommandTests
 {
     private static readonly byte[] Manifest = Encoding.UTF8.GetBytes("{\"formatVersion\":1,\"appId\":\"com.example.app\"}");
@@ -23,7 +22,7 @@ public class SignCommandTests
     private ECDsa _key = null!;
     private PublisherKey _publicKey = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dir = Directory.CreateTempSubdirectory("instella-signcmd-").FullName;
@@ -31,7 +30,7 @@ public class SignCommandTests
         _publicKey = ReleaseKeys.PublicKeyOf(_key);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _key.Dispose();
@@ -48,9 +47,9 @@ public class SignCommandTests
 
         var release = await new CommandSigningKey(command, _publicKey).SignAsync(Manifest, CancellationToken.None);
 
-        Assert.That(release.KeyId, Is.EqualTo(_publicKey.KeyId));
-        Assert.That(ReleaseSigner.Verify(Manifest, Convert.FromBase64String(release.Signature), _publicKey), Is.True);
-        Assert.That(Convert.FromBase64String(release.Signature), Has.Length.EqualTo(64), "stored as IEEE P1363");
+        await Assert.That(release.KeyId).IsEqualTo(_publicKey.KeyId);
+        await Assert.That(ReleaseSigner.Verify(Manifest, Convert.FromBase64String(release.Signature), _publicKey)).IsTrue();
+        await Assert.That(Convert.FromBase64String(release.Signature)).Count().IsEqualTo(64).Because("stored as IEEE P1363");
     }
 
     [Test]
@@ -61,7 +60,7 @@ public class SignCommandTests
         var command = PrintFileNamedByDigest($"{{\"kid\":\"https://vault/keys/k\",\"result\":\"{b64url}\"}}", "{digest-base64url}");
 
         var release = await new CommandSigningKey(command, _publicKey).SignAsync(Manifest, CancellationToken.None);
-        Assert.That(ReleaseSigner.Verify(Manifest, Convert.FromBase64String(release.Signature), _publicKey), Is.True);
+        await Assert.That(ReleaseSigner.Verify(Manifest, Convert.FromBase64String(release.Signature), _publicKey)).IsTrue();
     }
 
     [Test]
@@ -71,28 +70,28 @@ public class SignCommandTests
         var command = PrintFileNamedByDigest(Convert.ToHexString(raw), "{digest-hex}");
 
         var release = await new CommandSigningKey(command, _publicKey).SignAsync(Manifest, CancellationToken.None);
-        Assert.That(release.Signature, Is.EqualTo(Convert.ToBase64String(raw)));
+        await Assert.That(release.Signature).IsEqualTo(Convert.ToBase64String(raw));
     }
 
     [Test]
-    public void SignatureByAnotherKey_IsRefusedBeforeUpload()
+    public async Task SignatureByAnotherKey_IsRefusedBeforeUpload()
     {
         using var other = ReleaseKeys.Generate();
         var command = PrintFileNamedByDigest(Convert.ToBase64String(other.SignHash(Digest)), "{digest-hex}");
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             new CommandSigningKey(command, _publicKey).SignAsync(Manifest, CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("does not verify against the signing public key"));
+        await Assert.That(ex!.Message).Contains("does not verify against the signing public key");
     }
 
     [Test]
-    public void FailingCommand_ReportsItsExitCodeAndError()
+    public async Task FailingCommand_ReportsItsExitCodeAndError()
     {
         var command = OperatingSystem.IsWindows() ? "echo access denied 1>&2 & exit /b 3" : "echo access denied >&2; exit 3";
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             new CommandSigningKey(command, _publicKey).SignAsync(Manifest, CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("exited 3").And.Contain("access denied"));
+        await Assert.That(ex!.Message).Contains("exited 3").And.Contains("access denied");
     }
 
     [Test]
@@ -107,12 +106,11 @@ public class SignCommandTests
             File.WriteAllText(Path.Combine(_dir, "app.exe"), "x");
             string[] common = ["upload", "--server", "http://127.0.0.1:1", "--api-key", "k", "--package", "p",
                 "--version", "1.0.0", "--path", _dir, "--os", "windows", "--arch", "x64", "--sign-command", "sign {digest-hex}"];
-            Assert.That(await Run(common), Is.EqualTo(ExitCodes.Usage), "no --signing-public-key");
+            await Assert.That(await Run(common)).IsEqualTo(ExitCodes.Usage).Because("no --signing-public-key");
 
             var keyFile = Path.Combine(_dir, "k.pem");
             File.WriteAllText(keyFile, _key.ExportPkcs8PrivateKeyPem());
-            Assert.That(await Run([.. common, "--signing-public-key", _publicKey.PublicKey, "--signing-key", keyFile]),
-                Is.EqualTo(ExitCodes.Usage), "both kinds of key");
+            await Assert.That(await Run([.. common, "--signing-public-key", _publicKey.PublicKey, "--signing-key", keyFile])).IsEqualTo(ExitCodes.Usage).Because("both kinds of key");
         }
         finally
         {
@@ -121,8 +119,10 @@ public class SignCommandTests
         }
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [NotInParallel] // sets TMP/TEMP/TMPDIR, which moves Path.GetTempPath for every test in the process
     public async Task TheMessageFiles_WorkFromAFolderWithASpace_QuotedOrThroughTheEnvironment(bool viaEnvironment)
     {
         // {digest-file} is inserted quoted; INSTELLA_DIGEST_FILE carries the same path.
@@ -143,7 +143,7 @@ public class SignCommandTests
         {
             var release = await new CommandSigningKey(command, _publicKey).SignAsync(Manifest, CancellationToken.None);
 
-            Assert.That(ReleaseSigner.Verify(Manifest, Convert.FromBase64String(release.Signature), _publicKey), Is.True);
+            await Assert.That(ReleaseSigner.Verify(Manifest, Convert.FromBase64String(release.Signature), _publicKey)).IsTrue();
         }
         finally
         {
@@ -154,48 +154,49 @@ public class SignCommandTests
     }
 
     [Test]
-    [Platform(Exclude = "Win")]
+    [ExcludeOn(OS.Windows)]
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
-    public void KeysGenerate_CreatesTheFileOwnerOnly_OnUnix()
+    public async Task KeysGenerate_CreatesTheFileOwnerOnly_OnUnix()
     {
         var file = Path.Combine(_dir, "k.pem");
 
         PrivateKeyFile.Write(file, "secret");
 
-        Assert.That(File.GetUnixFileMode(file), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+        await Assert.That(File.GetUnixFileMode(file)).IsEqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
     [Test]
-    [Platform("Win")]
+    [RunOn(OS.Windows)]
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public void KeysGenerate_CreatesTheFileWithAProtectedAcl_OnWindows()
+    public async Task KeysGenerate_CreatesTheFileWithAProtectedAcl_OnWindows()
     {
         var file = Path.Combine(_dir, "k.pem");
 
         PrivateKeyFile.Write(file, "secret");
 
         var acl = new FileInfo(file).GetAccessControl();
-        Assert.That(acl.AreAccessRulesProtected, Is.True, "nothing inherited from the folder");
+        await Assert.That(acl.AreAccessRulesProtected).IsTrue().Because("nothing inherited from the folder");
         var who = acl.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
             .Cast<System.Security.AccessControl.FileSystemAccessRule>().Select(r => r.IdentityReference.Value).ToList();
-        Assert.That(who, Is.EquivalentTo(new[]
+        await Assert.That(who).IsEquivalentTo(new[]
         {
             System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value,
             new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null).Value,
-        }));
-        Assert.That(File.ReadAllText(file), Is.EqualTo("secret"));
+        });
+        await Assert.That(File.ReadAllText(file)).IsEqualTo("secret");
     }
 
     [Test]
-    public void AKeyInsideAGitWorkTree_IsNoticed()
+    public async Task AKeyInsideAGitWorkTree_IsNoticed()
     {
         Directory.CreateDirectory(Path.Combine(_dir, ".git"));
 
-        Assert.That(PrivateKeyFile.GitWorkTreeOf(Path.Combine(_dir, "keys", "k.pem")), Is.EqualTo(_dir));
+        await Assert.That(PrivateKeyFile.GitWorkTreeOf(Path.Combine(_dir, "keys", "k.pem"))).IsEqualTo(_dir);
     }
 
-    [TestCase("exit 1")]
-    [TestCase("echo AAAA")]   // a "signature" that does not verify
+    [Test]
+    [Arguments("exit 1")]
+    [Arguments("echo AAAA")]   // a "signature" that does not verify
     public async Task Upload_ABrokenSignCommand_Exits4_BeforeAnythingIsSent(string signCommand)
     {
         // Signing comes first. The server here is unreachable: had the upload started, the
@@ -209,7 +210,7 @@ public class SignCommandTests
                 "--version", "1.0.0", "--path", _dir, "--os", "windows", "--arch", "x64",
                 "--sign-command", signCommand, "--signing-public-key", _publicKey.PublicKey]);
 
-            Assert.That(exit, Is.EqualTo(ExitCodes.Signing));
+            await Assert.That(exit).IsEqualTo(ExitCodes.Signing);
         }
         finally
         {
@@ -231,9 +232,9 @@ public class SignCommandTests
             SignWith = (_, _) => throw new InvalidOperationException("the sign command exited 1: denied"),
         });
 
-        Assert.That(result.SigningFailed, Is.True);
-        Assert.That(result.Error, Does.Contain("signing failed: the sign command exited 1"));
-        Assert.That(recorder.Requests, Is.Zero);
+        await Assert.That(result.SigningFailed).IsTrue();
+        await Assert.That(result.Error).Contains("signing failed: the sign command exited 1");
+        await Assert.That(recorder.Requests).IsZero();
     }
 
     private sealed class Recorder : HttpMessageHandler

@@ -1,95 +1,94 @@
 using System;
 using Instella.Installer.Runtime.UI.Widgets;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.UI;
 
-[TestFixture]
 public sealed class WidgetRecordTests
 {
     [Test]
-    public void Heading_equality_basedOnText()
+    public async Task Heading_equality_basedOnText()
     {
         var a = new Heading("Welcome");
         var b = new Heading("Welcome");
-        Assert.That(a, Is.EqualTo(b));
+        await Assert.That(a).IsEqualTo(b);
     }
 
     [Test]
-    public void Heading_inequality_whenTextDiffers()
+    public async Task Heading_inequality_whenTextDiffers()
     {
         var a = new Heading("Welcome");
         var b = new Heading("Hello");
-        Assert.That(a, Is.Not.EqualTo(b));
+        await Assert.That(a).IsNotEqualTo(b);
     }
 
     [Test]
-    public void TextInput_withExpression_updatesLabel()
+    public async Task TextInput_withExpression_updatesLabel()
     {
         var original = new TextInput("Name") { Id = "full-name" };
         var updated = original with { Label = "Full name" };
-        Assert.That(updated.Label, Is.EqualTo("Full name"));
-        Assert.That(updated.Id, Is.EqualTo("full-name"));
-        Assert.That(original.Label, Is.EqualTo("Name")); // records are immutable
+        await Assert.That(updated.Label).IsEqualTo("Full name");
+        await Assert.That(updated.Id).IsEqualTo("full-name");
+        await Assert.That(original.Label).IsEqualTo("Name"); // records are immutable
     }
 
     [Test]
-    public void Widget_Visible_isOptional()
+    public async Task Widget_Visible_isOptional()
     {
         var w = new Heading("Static");
-        Assert.That(w.Visible, Is.Null);
-        Assert.That(w.Enabled, Is.Null);
+        await Assert.That(w.Visible).IsNull();
+        await Assert.That(w.Enabled).IsNull();
     }
 
     [Test]
-    public void Widget_Visible_predicateRunsAgainstPageState()
+    public async Task Widget_Visible_predicateRunsAgainstPageState()
     {
         var state = new PageState();
         state.Set("show", true);
 
         var w = new Paragraph("Body") { Visible = s => s.Bool("show") };
-        Assert.That(w.Visible!(state), Is.True);
+        await Assert.That(w.Visible!(state)).IsTrue();
 
         state.Set("show", false);
-        Assert.That(w.Visible!(state), Is.False);
+        await Assert.That(w.Visible!(state)).IsFalse();
     }
 
     [Test]
-    public void BrandImage_defaultMaxHeight_is96()
+    public async Task BrandImage_defaultMaxHeight_is96()
     {
         var w = new BrandImage(ImageSource.FromFile("logo.png"));
-        Assert.That(w.MaxHeight, Is.EqualTo(96));
+        await Assert.That(w.MaxHeight).IsEqualTo(96);
     }
 
     [Test]
-    public void BrandImage_customMaxHeight_isStored()
+    public async Task BrandImage_customMaxHeight_isStored()
     {
         var w = new BrandImage(ImageSource.FromFile("logo.png"), MaxHeight: 128);
-        Assert.That(w.MaxHeight, Is.EqualTo(128));
+        await Assert.That(w.MaxHeight).IsEqualTo(128);
     }
 
     [Test]
-    public void RadioGroup_carriesOptionsList()
+    public async Task RadioGroup_carriesOptionsList()
     {
         var w = new RadioGroup("Edition", new[]
         {
             new RadioOption("free", "Free"),
             new RadioOption("pro", "Pro"),
         });
-        Assert.That(w.Options.Count, Is.EqualTo(2));
-        Assert.That(w.Options[1].Label, Is.EqualTo("Pro"));
+        await Assert.That(w.Options.Count).IsEqualTo(2);
+        await Assert.That(w.Options[1].Label).IsEqualTo("Pro");
     }
 
     [Test]
-    public void FileFilter_carriesExtensions()
+    public async Task FileFilter_carriesExtensions()
     {
         var filter = new FileFilter("Images", new[] { "png", "jpg" });
-        Assert.That(filter.Extensions, Is.EqualTo(new[] { "png", "jpg" }));
+        await Assert.That(filter.Extensions).IsEquivalentTo(new[] { "png", "jpg" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void ProgressAndStatusLine_needNoConstructorArgs()
+    public async Task ProgressAndStatusLine_needNoConstructorArgs()
     {
-        Assert.DoesNotThrow(() => { _ = new Progress(); _ = new StatusLine(); });
+        await Assert.That(() => { _ = new Progress(); _ = new StatusLine(); }).ThrowsNothing();
     }
 }

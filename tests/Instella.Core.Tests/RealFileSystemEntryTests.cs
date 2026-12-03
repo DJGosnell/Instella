@@ -1,16 +1,15 @@
 using Instella.Core.FileSystem;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Core.Tests;
 
 /// <summary>The real file system's entry states and link handling, on a real temp folder.</summary>
-[TestFixture]
 public class RealFileSystemEntryTests
 {
     private string _root = null!;
     private readonly RealFileSystem _fs = RealFileSystem.Instance;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _root = Path.Combine(Path.GetTempPath(), "instella-fs-entry-tests", Guid.NewGuid().ToString("N"));
@@ -19,39 +18,39 @@ public class RealFileSystemEntryTests
         File.WriteAllText(Path.Combine(_root, "dir", "sub", "b.txt"), "b");
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     [Test]
-    public void GetEntryState_FileDirectoryMissing()
+    public async Task GetEntryState_FileDirectoryMissing()
     {
-        Assert.That(_fs.GetEntryState(Path.Combine(_root, "dir", "a.txt")), Is.EqualTo(FileSystemEntryState.File));
-        Assert.That(_fs.GetEntryState(Path.Combine(_root, "dir")), Is.EqualTo(FileSystemEntryState.Directory));
-        Assert.That(_fs.GetEntryState(Path.Combine(_root, "none.txt")), Is.EqualTo(FileSystemEntryState.Missing));
-        Assert.That(_fs.GetEntryState(Path.Combine(_root, "no-dir", "none.txt")), Is.EqualTo(FileSystemEntryState.Missing));
+        await Assert.That(_fs.GetEntryState(Path.Combine(_root, "dir", "a.txt"))).IsEqualTo(FileSystemEntryState.File);
+        await Assert.That(_fs.GetEntryState(Path.Combine(_root, "dir"))).IsEqualTo(FileSystemEntryState.Directory);
+        await Assert.That(_fs.GetEntryState(Path.Combine(_root, "none.txt"))).IsEqualTo(FileSystemEntryState.Missing);
+        await Assert.That(_fs.GetEntryState(Path.Combine(_root, "no-dir", "none.txt"))).IsEqualTo(FileSystemEntryState.Missing);
     }
 
     [Test]
-    public void GetEntryState_AnInvalidPath_IsDenied_NotMissing()
+    public async Task GetEntryState_AnInvalidPath_IsDenied_NotMissing()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows path rules");
-        Assert.That(_fs.GetEntryState(Path.Combine(_root, "bad|name")), Is.Not.EqualTo(FileSystemEntryState.File));
+        if (!OperatingSystem.IsWindows()) Skip.Test("Windows path rules");
+        await Assert.That(_fs.GetEntryState(Path.Combine(_root, "bad|name"))).IsNotEqualTo(FileSystemEntryState.File);
     }
 
     [Test]
-    public void EnumerateFilesWithoutLinks_ListsEverythingWhenThereAreNoLinks()
+    public async Task EnumerateFilesWithoutLinks_ListsEverythingWhenThereAreNoLinks()
     {
-        Assert.That(_fs.EnumerateFilesWithoutLinks(_root, "*").Select(Path.GetFileName), Is.EquivalentTo(new[] { "a.txt", "b.txt" }));
-        Assert.That(_fs.EnumerateFilesWithoutLinks(_root, "b.txt").Select(Path.GetFileName), Is.EqualTo(new[] { "b.txt" }));
-        Assert.That(_fs.IsLink(Path.Combine(_root, "dir")), Is.False);
-        Assert.That(_fs.IsLink(Path.Combine(_root, "missing")), Is.False);
+        await Assert.That(_fs.EnumerateFilesWithoutLinks(_root, "*").Select(f => Path.GetFileName(f))).IsEquivalentTo(new[] { "a.txt", "b.txt" });
+        await Assert.That(_fs.EnumerateFilesWithoutLinks(_root, "b.txt").Select(f => Path.GetFileName(f))).IsEquivalentTo(new[] { "b.txt" }, CollectionOrdering.Matching);
+        await Assert.That(_fs.IsLink(Path.Combine(_root, "dir"))).IsFalse();
+        await Assert.That(_fs.IsLink(Path.Combine(_root, "missing"))).IsFalse();
     }
 
     [Test]
-    public void ALink_IsReported_AndNotFollowed()
+    public async Task ALink_IsReported_AndNotFollowed()
     {
         var link = Path.Combine(_root, "link");
         try
@@ -62,12 +61,12 @@ public class RealFileSystemEntryTests
         {
             // A junction needs no privilege on Windows.
             if (!OperatingSystem.IsWindows() || !TryCreateJunction(link, Path.Combine(_root, "dir", "sub")))
-                Assert.Ignore($"cannot create a link here: {ex.Message}");
+                Skip.Test($"cannot create a link here: {ex.Message}");
         }
 
-        Assert.That(_fs.IsLink(link), Is.True);
-        Assert.That(_fs.EnumerateFiles(_root, "b.txt", recursive: true).Count(), Is.EqualTo(2), "EnumerateFiles follows the link");
-        Assert.That(_fs.EnumerateFilesWithoutLinks(_root, "b.txt").Count(), Is.EqualTo(1), "EnumerateFilesWithoutLinks does not");
+        await Assert.That(_fs.IsLink(link)).IsTrue();
+        await Assert.That(_fs.EnumerateFiles(_root, "b.txt", recursive: true).Count()).IsEqualTo(2).Because("EnumerateFiles follows the link");
+        await Assert.That(_fs.EnumerateFilesWithoutLinks(_root, "b.txt").Count()).IsEqualTo(1).Because("EnumerateFilesWithoutLinks does not");
     }
 
     private static bool TryCreateJunction(string link, string target)

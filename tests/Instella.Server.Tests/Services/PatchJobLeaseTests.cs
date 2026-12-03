@@ -4,7 +4,7 @@ using Instella.Server.Services;
 using Instella.Server.Tests.Integration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Services;
 
@@ -12,15 +12,14 @@ namespace Instella.Server.Tests.Services;
 /// A job whose worker died (expired lease) is claimed again; a live lease is not;
 /// a job whose worker died during the final attempt is marked Dead instead of staying InProgress forever.
 /// </summary>
-[TestFixture]
 public sealed class PatchJobLeaseTests
 {
     private ServerTestFixture _fixture = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _fixture = new ServerTestFixture();
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => _fixture.Dispose();
 
     [Test]
@@ -32,9 +31,9 @@ public sealed class PatchJobLeaseTests
 
         _fixture.Db.ChangeTracker.Clear();
         var job = await _fixture.Db.PendingPatchJobs.SingleAsync(j => j.Id == jobId);
-        Assert.That(job.Attempts, Is.EqualTo(2), "the job was claimed a second time");
-        Assert.That(job.Status, Is.Not.EqualTo(PatchJobStatus.InProgress));
-        Assert.That(job.LeaseExpiresAt, Is.Null, "the new worker finished and released its lease");
+        await Assert.That(job.Attempts).IsEqualTo(2).Because("the job was claimed a second time");
+        await Assert.That(job.Status).IsNotEqualTo(PatchJobStatus.InProgress);
+        await Assert.That(job.LeaseExpiresAt).IsNull().Because("the new worker finished and released its lease");
     }
 
     [Test]
@@ -46,8 +45,8 @@ public sealed class PatchJobLeaseTests
 
         _fixture.Db.ChangeTracker.Clear();
         var job = await _fixture.Db.PendingPatchJobs.SingleAsync(j => j.Id == jobId);
-        Assert.That(job.Attempts, Is.EqualTo(1));
-        Assert.That(job.Status, Is.EqualTo(PatchJobStatus.InProgress));
+        await Assert.That(job.Attempts).IsEqualTo(1);
+        await Assert.That(job.Status).IsEqualTo(PatchJobStatus.InProgress);
     }
 
     [Test]
@@ -59,10 +58,10 @@ public sealed class PatchJobLeaseTests
 
         _fixture.Db.ChangeTracker.Clear();
         var job = await _fixture.Db.PendingPatchJobs.SingleAsync(j => j.Id == jobId);
-        Assert.That(job.Status, Is.EqualTo(PatchJobStatus.Dead), "no attempts are left, so the job must not stay InProgress");
-        Assert.That(job.Attempts, Is.EqualTo(3), "it was not claimed a fourth time");
-        Assert.That(job.LeaseExpiresAt, Is.Null);
-        Assert.That(job.LastError, Does.Contain("final attempt"));
+        await Assert.That(job.Status).IsEqualTo(PatchJobStatus.Dead).Because("no attempts are left, so the job must not stay InProgress");
+        await Assert.That(job.Attempts).IsEqualTo(3).Because("it was not claimed a fourth time");
+        await Assert.That(job.LeaseExpiresAt).IsNull();
+        await Assert.That(job.LastError).Contains("final attempt");
     }
 
     [Test]
@@ -74,8 +73,8 @@ public sealed class PatchJobLeaseTests
 
         _fixture.Db.ChangeTracker.Clear();
         var job = await _fixture.Db.PendingPatchJobs.SingleAsync(j => j.Id == jobId);
-        Assert.That(job.Status, Is.EqualTo(PatchJobStatus.InProgress));
-        Assert.That(job.LastError, Is.Null);
+        await Assert.That(job.Status).IsEqualTo(PatchJobStatus.InProgress);
+        await Assert.That(job.LastError).IsNull();
     }
 
     // ---- real failures retry, outcomes complete ----------------------------------
@@ -91,11 +90,11 @@ public sealed class PatchJobLeaseTests
 
         await worker.ProcessPendingJobsAsync(CancellationToken.None);   // 1.0.0's job: no previous build
         await worker.ProcessPendingJobsAsync(CancellationToken.None);   // 1.1.0's job
-        Assert.That((await JobFor("1.0.0")).Status, Is.EqualTo(PatchJobStatus.Completed), "an outcome, not a failure");
+        await Assert.That((await JobFor("1.0.0")).Status).IsEqualTo(PatchJobStatus.Completed).Because("an outcome, not a failure");
         var job = await JobFor("1.1.0");
-        Assert.That(job.Status, Is.EqualTo(PatchJobStatus.Failed));
-        Assert.That(job.NextAttemptAt, Is.GreaterThan(DateTime.UtcNow.AddSeconds(20)), "30 s back-off");
-        Assert.That(job.LastError, Does.Contain("missing"));
+        await Assert.That(job.Status).IsEqualTo(PatchJobStatus.Failed);
+        await Assert.That(job.NextAttemptAt).IsGreaterThan(DateTime.UtcNow.AddSeconds(20)).Because("30 s back-off");
+        await Assert.That(job.LastError).Contains("missing");
 
         for (var attempt = 2; attempt <= 3; attempt++)
         {
@@ -105,8 +104,8 @@ public sealed class PatchJobLeaseTests
         }
 
         job = await JobFor("1.1.0");
-        Assert.That(job.Status, Is.EqualTo(PatchJobStatus.Dead));
-        Assert.That(job.Attempts, Is.EqualTo(3));
+        await Assert.That(job.Status).IsEqualTo(PatchJobStatus.Dead);
+        await Assert.That(job.Attempts).IsEqualTo(3);
     }
 
     [Test]
@@ -120,8 +119,8 @@ public sealed class PatchJobLeaseTests
         await worker.ProcessPendingJobsAsync(CancellationToken.None);
         await worker.ProcessPendingJobsAsync(CancellationToken.None);
 
-        Assert.That((await JobFor("1.1.0")).Status, Is.EqualTo(PatchJobStatus.Completed));
-        Assert.That(await _fixture.Db.BuildPatches.CountAsync(), Is.Zero);
+        await Assert.That((await JobFor("1.1.0")).Status).IsEqualTo(PatchJobStatus.Completed);
+        await Assert.That(await _fixture.Db.BuildPatches.CountAsync()).IsZero();
     }
 
     [Test]
@@ -135,10 +134,10 @@ public sealed class PatchJobLeaseTests
 
         var result = await diff.GeneratePatchAsync(target);
 
-        Assert.That(result.Outcome, Is.EqualTo(PatchOutcome.Created));
+        await Assert.That(result.Outcome).IsEqualTo(PatchOutcome.Created);
         var manifest = await diff.GetPatchManifestAsync(result.Patch!.Id);
-        Assert.That(manifest!.NewFiles.Select(f => f.RelativePath), Is.EqualTo(new[] { "big.bin" }));
-        Assert.That(manifest.PatchedFiles.Select(f => f.RelativePath), Is.EqualTo(new[] { "small.bin" }));
+        await Assert.That(manifest!.NewFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "big.bin" }, CollectionOrdering.Matching);
+        await Assert.That(manifest.PatchedFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "small.bin" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -151,9 +150,9 @@ public sealed class PatchJobLeaseTests
 
         var result = await _fixture.DiffService.GeneratePatchAsync(target);
 
-        Assert.That(result.Outcome, Is.EqualTo(PatchOutcome.Created));
+        await Assert.That(result.Outcome).IsEqualTo(PatchOutcome.Created);
         var manifest = await _fixture.DiffService.GetPatchManifestAsync(result.Patch!.Id);
-        Assert.That(manifest!.PatchedFiles.Select(f => f.RelativePath), Is.EquivalentTo(new[] { "App.dll", "app.dll" }));
+        await Assert.That(manifest!.PatchedFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "App.dll", "app.dll" });
     }
 
     [Test]
@@ -162,7 +161,7 @@ public sealed class PatchJobLeaseTests
         await _fixture.SeedPackageAsync();
         var build = await PublishAsync("1.0.0", new() { ["app.bin"] = Content(1024, 1) });
 
-        Assert.That(await _fixture.Db.PendingPatchJobs.Select(j => j.ToBuildId).SingleAsync(), Is.EqualTo(build));
+        await Assert.That(await _fixture.Db.PendingPatchJobs.Select(j => j.ToBuildId).SingleAsync()).IsEqualTo(build);
     }
 
     private async Task<long> PublishAsync(string version, Dictionary<string, byte[]> files)

@@ -10,17 +10,16 @@ using Instella.Core.Update;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
 /// <summary>
 /// Integration-style tests that drive the full
-/// <see cref="IInstellaInstaller.RunAsync"/> entry point. Tests redirect
-/// <see cref="Console.Out"/> so the --help exercise does not litter the test
+/// <see cref="IInstellaInstaller.RunAsync"/> entry point. TUnit captures
+/// each test's console output, so the --help exercise does not litter the test
 /// run's console output.
 /// </summary>
-[TestFixture]
+[NotInParallel(["Statics", "Console"])]
 public sealed class InstellaInstallerImplTests
 {
     private static IInstellaInstaller BuildMinimal()
@@ -30,20 +29,11 @@ public sealed class InstellaInstallerImplTests
             .Build();
     }
 
+    // TUnit captures each test's console output; overwriting Console.Out would break that capture.
     private static async Task<(int Exit, string Stdout)> RunAsyncCapturingStdout(IInstellaInstaller installer, string[] args, CancellationToken ct = default)
     {
-        var originalOut = Console.Out;
-        try
-        {
-            using var writer = new StringWriter();
-            Console.SetOut(writer);
-            var exit = await installer.RunAsync(args, ct);
-            return (exit, writer.ToString());
-        }
-        finally
-        {
-            Console.SetOut(originalOut);
-        }
+        var exit = await installer.RunAsync(args, ct);
+        return (exit, TestContext.Current!.GetStandardOutput());
     }
 
     [Test]
@@ -52,11 +42,11 @@ public sealed class InstellaInstallerImplTests
         var installer = BuildMinimal();
         var (exit, stdout) = await RunAsyncCapturingStdout(installer, new[] { "--help" });
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-        Assert.That(stdout, Does.Contain("TestApp"));
-        Assert.That(stdout, Does.Contain("Usage"));
-        Assert.That(stdout, Does.Contain("--install"));
-        Assert.That(stdout, Does.Contain("--uninstall"));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+        await Assert.That(stdout).Contains("TestApp");
+        await Assert.That(stdout).Contains("Usage");
+        await Assert.That(stdout).Contains("--install");
+        await Assert.That(stdout).Contains("--uninstall");
     }
 
     [Test]
@@ -64,7 +54,7 @@ public sealed class InstellaInstallerImplTests
     {
         var installer = BuildMinimal();
         var (exit, _) = await RunAsyncCapturingStdout(installer, new[] { "--update" });
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -72,7 +62,7 @@ public sealed class InstellaInstallerImplTests
     {
         var installer = BuildMinimal();
         var (exit, _) = await RunAsyncCapturingStdout(installer, new[] { "--cleanup" });
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -82,7 +72,7 @@ public sealed class InstellaInstallerImplTests
         var installer = BuildMinimal();
         var nonExistent = Path.Combine(Path.GetTempPath(), $"instella-cleanup-{Guid.NewGuid():N}");
         var (exit, _) = await RunAsyncCapturingStdout(installer, new[] { "--cleanup", "--path", nonExistent });
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
@@ -93,7 +83,7 @@ public sealed class InstellaInstallerImplTests
         try
         {
             var (exit, _) = await RunAsyncCapturingStdout(installer, new[] { "--uninstall", "--path", emptyDir.FullName });
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UninstallManifestMissing));
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UninstallManifestMissing);
         }
         finally
         {
@@ -109,7 +99,7 @@ public sealed class InstellaInstallerImplTests
         try
         {
             var (exit, _) = await RunAsyncCapturingStdout(installer, new[] { "--manage", "--path", emptyDir.FullName });
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
         }
         finally
         {
@@ -136,9 +126,9 @@ public sealed class InstellaInstallerImplTests
             new InstallerServices(new FakePlatformServices(), fs), CancellationToken.None));
 
         // No manifest in the folder: the update itself fails (20), but not on the command line (40).
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UpdateGeneralFailure));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UpdateGeneralFailure);
         var ignored = sink.Entries.Single(e => e.Message.Contains("ignoring options"));
-        Assert.That(ignored.Message, Does.Contain("--future-flag").And.Contain("--another"));
+        await Assert.That(ignored.Message).Contains("--future-flag").And.Contains("--another");
     }
 
     [Test]
@@ -150,14 +140,14 @@ public sealed class InstellaInstallerImplTests
         var exit = await WithStubIn(root, () => ((InstellaInstallerImpl)installer).RunAsync(["--recover", "--silent", "--path", root, "--future"],
             new InstallerServices(new FakePlatformServices(), new InMemoryFileSystem()), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
     }
 
     [Test]
     public async Task FirstInstall_WithAnUnknownOption_StillExits40()
     {
         var (exit, _) = await RunAsyncCapturingStdout(BuildMinimal(), ["--frobnicate"]);
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     // ---- failures are visible, and never crash ---------------------------------------
@@ -171,9 +161,9 @@ public sealed class InstellaInstallerImplTests
         var exit = await ((InstellaInstallerImpl)BuildMinimal()).RunAsync(["--silent"],
             new InstallerServices(platform, new InMemoryFileSystem(), Messages: messages), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(messages.Errors, Has.Count.EqualTo(1));
-        Assert.That(messages.Errors[0].Text, Does.StartWith("Something went wrong: the platform broke"));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(messages.Errors).Count().IsEqualTo(1);
+        await Assert.That(messages.Errors[0].Text).StartsWith("Something went wrong: the platform broke");
     }
 
     [Test]
@@ -184,8 +174,8 @@ public sealed class InstellaInstallerImplTests
         var exit = await ((InstellaInstallerImpl)BuildMinimal()).RunAsync(["--frobnicate"],
             new InstallerServices(new FakePlatformServices(), new InMemoryFileSystem(), Messages: messages), CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
-        Assert.That(messages.Errors.Single().Text, Does.Contain("--frobnicate").And.EndWith("Run with --help for the options."));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(messages.Errors.Single().Text).Contains("--frobnicate").And.EndsWith("Run with --help for the options.");
     }
 
     [Test]
@@ -197,8 +187,8 @@ public sealed class InstellaInstallerImplTests
         var exit = await WithStubIn(root, () => ((InstellaInstallerImpl)BuildMinimal()).RunAsync(["--uninstall", "--path", root],
             new InstallerServices(new FakePlatformServices(), new InMemoryFileSystem(), Messages: messages), CancellationToken.None));
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UninstallManifestMissing));
-        Assert.That(messages.Errors.Single().Text, Does.StartWith($"No installation of TestApp was found in '{root}'."));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UninstallManifestMissing);
+        await Assert.That(messages.Errors.Single().Text).StartsWith($"No installation of TestApp was found in '{root}'.");
     }
 
     /// <summary>Every platform call throws.</summary>

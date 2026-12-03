@@ -4,14 +4,8 @@
     storage) driven by the real SDK, updater and CLI HTTP clients. This is the
     test that catches a client and the server disagreeing about a route or a DTO.
   -->
-  <PropertyGroup>
-    <OutputType>Library</OutputType>
-  </PropertyGroup>
-
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="NUnit" />
-    <PackageReference Include="NUnit3TestAdapter" />
+    <PackageReference Include="TUnit" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 

@@ -5,11 +5,10 @@ using Instella.Core.Installation;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Installation.Builders;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
-[TestFixture]
 public class RollbackOrderingTests
 {
     [Test]
@@ -26,12 +25,12 @@ public class RollbackOrderingTests
 
         var result = await executor.ExecuteAsync(new TestContextBuilder().Build(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(log, Is.EqualTo(new[]
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(log).IsEquivalentTo(new[]
         {
             "a:exec", "b:exec", "c:exec", "d:exec-fail",
             "c:rollback", "b:rollback", "a:rollback",
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -48,13 +47,13 @@ public class RollbackOrderingTests
 
         var result = await executor.ExecuteAsync(new TestContextBuilder().Build(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.False);
+        await Assert.That(result.Success).IsFalse();
         // Rollback should ONLY include "c" — both "a" and the PONR step itself ("b-ponr") survive.
-        Assert.That(log, Is.EqualTo(new[]
+        await Assert.That(log).IsEquivalentTo(new[]
         {
             "a:exec", "b-ponr:exec", "c:exec", "d:exec-fail",
             "c:rollback",
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -75,13 +74,11 @@ public class RollbackOrderingTests
 
         await executor.ExecuteAsync(ctx, progress: null, CancellationToken.None);
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\pre.txt"), Is.True,
-                "pre-PONR tracked file should survive rollback");
-            Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\post.txt"), Is.False,
-                "post-PONR tracked file should be unwound");
-        });
+        using (Assert.Multiple())
+{
+            await Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\pre.txt")).IsTrue().Because("pre-PONR tracked file should survive rollback");
+            await Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\post.txt")).IsFalse().Because("post-PONR tracked file should be unwound");
+        }
     }
 
     [Test]
@@ -98,15 +95,15 @@ public class RollbackOrderingTests
 
         var result = await executor.ExecuteAsync(new TestContextBuilder().Build(), progress: null, CancellationToken.None);
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(result.Success, Is.False);
-            Assert.That(result.Error, Is.EqualTo("step-d-boom"));
+        using (Assert.Multiple())
+{
+            await Assert.That(result.Success).IsFalse();
+            await Assert.That(result.Error).IsEqualTo("step-d-boom");
             // c's rollback throws and is collected.
-            Assert.That(result.Warnings, Has.Some.Contains("rollback-c-boom"));
+            await Assert.That(result.Warnings).Contains(x => x.Contains("rollback-c-boom"));
             // a's rollback should NOT have been invoked at all (pre-PONR), so its message must be absent.
-            Assert.That(result.Warnings, Has.None.Contains("should-not-throw-because-pre-PONR"));
-        });
+            await Assert.That(result.Warnings).DoesNotContain(x => x.Contains("should-not-throw-because-pre-PONR"));
+        }
     }
 
     [Test]
@@ -129,8 +126,8 @@ public class RollbackOrderingTests
         await executor.ExecuteAsync(new TestContextBuilder().Build(), progress: null, CancellationToken.None);
 
         // skip-me's exec must not have run; its rollback must not have run either.
-        Assert.That(log, Does.Not.Contain("skip-me:exec"));
-        Assert.That(log, Does.Not.Contain("skip-me:rollback"));
+        await Assert.That(log).DoesNotContain("skip-me:exec");
+        await Assert.That(log).DoesNotContain("skip-me:rollback");
     }
 
     // ----- Test fakes -----

@@ -1,5 +1,4 @@
 using Instella.Installer.Runtime.UI;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.UI;
 
@@ -8,30 +7,28 @@ namespace Instella.Installer.Runtime.Tests.UI;
 /// Platform-specific host banner tests live under <c>UI/Windows/</c>,
 /// <c>UI/Linux/</c>, and <c>UI/MacOS/</c>.
 /// </summary>
-[TestFixture]
 public sealed class PreviewMarkerTests
 {
     [Test]
-    public void DecorateTitle_appendsSuffix_whenPreview()
-        => Assert.That(PreviewMarker.DecorateTitle("Installer", isPreview: true),
-            Is.EqualTo("Installer" + PreviewMarker.TitleSuffix));
+    public async Task DecorateTitle_appendsSuffix_whenPreview()
+        => await Assert.That(PreviewMarker.DecorateTitle("Installer", isPreview: true)).IsEqualTo("Installer" + PreviewMarker.TitleSuffix);
 
     [Test]
-    public void DecorateTitle_returnsInput_whenNotPreview()
-        => Assert.That(PreviewMarker.DecorateTitle("Installer", isPreview: false),
-            Is.EqualTo("Installer"));
+    public async Task DecorateTitle_returnsInput_whenNotPreview()
+        => await Assert.That(PreviewMarker.DecorateTitle("Installer", isPreview: false)).IsEqualTo("Installer");
 
     [Test]
-    public void BannerText_isHumanReadable()
+    public async Task BannerText_isHumanReadable()
     {
-        Assert.That(PreviewMarker.BannerText, Does.Contain("Preview"));
-        Assert.That(PreviewMarker.BannerText, Does.Contain("no changes"));
+        await Assert.That(PreviewMarker.BannerText).Contains("Preview");
+        await Assert.That(PreviewMarker.BannerText).Contains("no changes");
     }
 
     [Test]
-    public void BannerHeight_isSmallEnough_toNotObscureContent()
+    public async Task BannerHeight_isSmallEnough_toNotObscureContent()
     {
-        Assert.That(PreviewMarker.BannerHeight, Is.GreaterThan(0));
-        Assert.That(PreviewMarker.BannerHeight, Is.LessThanOrEqualTo(48));
+        int bannerHeight = PreviewMarker.BannerHeight;
+        await Assert.That(bannerHeight).IsGreaterThan(0);
+        await Assert.That(bannerHeight).IsLessThanOrEqualTo(48);
     }
 }

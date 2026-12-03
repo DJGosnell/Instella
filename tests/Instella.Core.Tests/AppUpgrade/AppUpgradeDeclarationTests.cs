@@ -1,7 +1,7 @@
 using System.Text;
 using Instella.Core.Installation;
 using Instella.Core.Platform;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Core.Tests.AppUpgrade;
 
@@ -9,23 +9,22 @@ namespace Instella.Core.Tests.AppUpgrade;
 /// <c>instella-upgrade.json</c>: what a valid declaration reads as, and every declaration a reader
 /// must refuse (the operation then fails and rolls back rather than skipping the app's upgrade).
 /// </summary>
-[TestFixture]
 public class AppUpgradeDeclarationTests
 {
     private static AppUpgradeDeclarationRead Parse(string json, TargetPlatform platform = TargetPlatform.Windows) =>
         AppUpgradeDeclarations.Parse(Encoding.UTF8.GetBytes(json), platform);
 
-    private static string Refusal(string json, TargetPlatform platform = TargetPlatform.Windows)
+    private static async Task<string> Refusal(string json, TargetPlatform platform = TargetPlatform.Windows)
     {
         var read = Parse(json, platform);
-        Assert.That(read, Is.InstanceOf<AppUpgradeDeclarationRead.Refused>(), $"expected a refusal of {json}");
+        await Assert.That(read).IsAssignableTo<AppUpgradeDeclarationRead.Refused>().Because($"expected a refusal of {json}");
         var reason = ((AppUpgradeDeclarationRead.Refused)read).Reason;
-        Assert.That(reason, Does.StartWith("instella-upgrade.json "), "the message names the file");
+        await Assert.That(reason).StartsWith("instella-upgrade.json ").Because("the message names the file");
         return reason;
     }
 
     [Test]
-    public void AFullDeclaration_ReadsEveryField()
+    public async Task AFullDeclaration_ReadsEveryField()
     {
         var read = Parse("""
             {
@@ -38,31 +37,31 @@ public class AppUpgradeDeclarationTests
             """);
 
         var valid = (AppUpgradeDeclarationRead.Valid)read;
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(valid.ProgramRelativePath, Is.EqualTo("tools/App.Upgrade.exe"));
-            Assert.That(valid.Declaration.ContractVersion, Is.EqualTo(1));
-            Assert.That(valid.Declaration.Program, Is.EqualTo("tools/App.Upgrade.exe"));
-            Assert.That(valid.Declaration.Arguments, Is.EqualTo(new[] { "--verbose", "a b" }));
-            Assert.That(valid.Declaration.TimeoutMinutes, Is.EqualTo(90));
-            Assert.That(valid.Declaration.HandlesUninstall, Is.True);
-        });
+            await Assert.That(valid.ProgramRelativePath).IsEqualTo("tools/App.Upgrade.exe");
+            await Assert.That(valid.Declaration.ContractVersion).IsEqualTo(1);
+            await Assert.That(valid.Declaration.Program).IsEqualTo("tools/App.Upgrade.exe");
+            await Assert.That(valid.Declaration.Arguments).IsEquivalentTo(new[] { "--verbose", "a b" }, CollectionOrdering.Matching);
+            await Assert.That(valid.Declaration.TimeoutMinutes).IsEqualTo(90);
+            await Assert.That(valid.Declaration.HandlesUninstall).IsTrue();
+        }
     }
 
     [Test]
-    public void OptionalFields_TakeTheirDefaults()
+    public async Task OptionalFields_TakeTheirDefaults()
     {
         var valid = (AppUpgradeDeclarationRead.Valid)Parse("""{"contractVersion":1,"program":"App.Upgrade"}""");
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(valid.Declaration.Arguments, Is.Empty);
-            Assert.That(valid.Declaration.TimeoutMinutes, Is.EqualTo(30));
-            Assert.That(valid.Declaration.HandlesUninstall, Is.False);
-        });
+            await Assert.That(valid.Declaration.Arguments).IsEmpty();
+            await Assert.That(valid.Declaration.TimeoutMinutes).IsEqualTo(30);
+            await Assert.That(valid.Declaration.HandlesUninstall).IsFalse();
+        }
     }
 
     [Test]
-    public void UnknownFields_CommentsAndTrailingCommas_AreAccepted()
+    public async Task UnknownFields_CommentsAndTrailingCommas_AreAccepted()
     {
         var read = Parse("""
             {
@@ -72,90 +71,92 @@ public class AppUpgradeDeclarationTests
               "somethingNew": { "x": 1 },
             }
             """);
-        Assert.That(read, Is.InstanceOf<AppUpgradeDeclarationRead.Valid>());
+        await Assert.That(read).IsAssignableTo<AppUpgradeDeclarationRead.Valid>();
     }
 
-    [TestCase("App.Upgrade", TargetPlatform.Windows, "App.Upgrade.exe")]
-    [TestCase("App.Upgrade.exe", TargetPlatform.Windows, "App.Upgrade.exe")]
-    [TestCase("App.Upgrade.EXE", TargetPlatform.Windows, "App.Upgrade.EXE")]
-    [TestCase("App.Upgrade", TargetPlatform.Linux, "App.Upgrade")]
-    [TestCase("App.Upgrade.exe", TargetPlatform.Linux, "App.Upgrade")]
-    [TestCase("App.Upgrade.exe", TargetPlatform.MacOS, "App.Upgrade")]
-    [TestCase(@"tools\App.Upgrade", TargetPlatform.Windows, "tools/App.Upgrade.exe")]
-    public void TheProgramName_FollowsThePlatform(string program, TargetPlatform platform, string expected)
+    [Test]
+    [Arguments("App.Upgrade", TargetPlatform.Windows, "App.Upgrade.exe")]
+    [Arguments("App.Upgrade.exe", TargetPlatform.Windows, "App.Upgrade.exe")]
+    [Arguments("App.Upgrade.EXE", TargetPlatform.Windows, "App.Upgrade.EXE")]
+    [Arguments("App.Upgrade", TargetPlatform.Linux, "App.Upgrade")]
+    [Arguments("App.Upgrade.exe", TargetPlatform.Linux, "App.Upgrade")]
+    [Arguments("App.Upgrade.exe", TargetPlatform.MacOS, "App.Upgrade")]
+    [Arguments(@"tools\App.Upgrade", TargetPlatform.Windows, "tools/App.Upgrade.exe")]
+    public async Task TheProgramName_FollowsThePlatform(string program, TargetPlatform platform, string expected)
     {
         var valid = (AppUpgradeDeclarationRead.Valid)Parse($$"""{"contractVersion":1,"program":{{System.Text.Json.JsonSerializer.Serialize(program)}}}""", platform);
-        Assert.That(valid.ProgramRelativePath, Is.EqualTo(expected));
+        await Assert.That(valid.ProgramRelativePath).IsEqualTo(expected);
     }
 
     [Test]
-    public void NotJson_IsRefused() => Assert.That(Refusal("not json"), Does.Contain("is not valid"));
+    public async Task NotJson_IsRefused() => await Assert.That(await Refusal("not json")).Contains("is not valid");
 
     [Test]
-    public void AnArray_IsRefused() => Assert.That(Refusal("[1,2]"), Does.Contain("is not valid"));
+    public async Task AnArray_IsRefused() => await Assert.That(await Refusal("[1,2]")).Contains("is not valid");
 
     [Test]
-    public void Null_IsRefused() => Assert.That(Refusal("null"), Does.Contain("is not a JSON object"));
+    public async Task Null_IsRefused() => await Assert.That(await Refusal("null")).Contains("is not a JSON object");
 
     [Test]
-    public void AFieldOfTheWrongType_IsRefused() =>
-        Assert.That(Refusal("""{"contractVersion":1,"program":"a","timeoutMinutes":"soon"}"""), Does.Contain("is not valid"));
+    public async Task AFieldOfTheWrongType_IsRefused() =>
+        await Assert.That(await Refusal("""{"contractVersion":1,"program":"a","timeoutMinutes":"soon"}""")).Contains("is not valid");
 
     [Test]
-    public void AMissingContractVersion_IsRefused() =>
-        Assert.That(Refusal("""{"program":"App.Upgrade"}"""), Does.Contain("has no contractVersion"));
-
-    [TestCase(0)]
-    [TestCase(-1)]
-    public void AContractVersionBelowOne_IsRefused(int version) =>
-        Assert.That(Refusal($$"""{"contractVersion":{{version}},"program":"App.Upgrade"}"""), Does.Contain("does not exist"));
+    public async Task AMissingContractVersion_IsRefused() =>
+        await Assert.That(await Refusal("""{"program":"App.Upgrade"}""")).Contains("has no contractVersion");
 
     [Test]
-    public void ANewerContractVersion_IsRefused_AndPointsAtTheLatestInstaller()
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task AContractVersionBelowOne_IsRefused(int version) =>
+        await Assert.That(await Refusal($$"""{"contractVersion":{{version}},"program":"App.Upgrade"}""")).Contains("does not exist");
+
+    [Test]
+    public async Task ANewerContractVersion_IsRefused_AndPointsAtTheLatestInstaller()
     {
-        var reason = Refusal("""{"contractVersion":2,"program":"App.Upgrade"}""");
-        Assert.That(reason, Does.Contain("contract version 2").And.Contain("supports up to 1").And.Contain("latest installer"));
+        var reason = await Refusal("""{"contractVersion":2,"program":"App.Upgrade"}""");
+        await Assert.That(reason).Contains("contract version 2").And.Contains("supports up to 1").And.Contains("latest installer");
     }
 
-    [TestCase("""{"contractVersion":1}""", "names no program")]
-    [TestCase("""{"contractVersion":1,"program":""}""", "names no program")]
-    [TestCase("""{"contractVersion":1,"program":"   "}""", "names no program")]
-    [TestCase("""{"contractVersion":1,"program":"C:\\tools\\up.exe"}""", "is absolute")]
-    [TestCase("""{"contractVersion":1,"program":"/usr/bin/up"}""", "is absolute")]
-    [TestCase("""{"contractVersion":1,"program":"../up.exe"}""", "illegal segment")]
-    [TestCase("""{"contractVersion":1,"program":"tools/../../up.exe"}""", "illegal segment")]
-    [TestCase("""{"contractVersion":1,"program":".instella/up.exe"}""", "belongs to Instella")]
-    [TestCase("""{"contractVersion":1,"program":"instella.exe"}""", "belongs to Instella")]
-    [TestCase("""{"contractVersion":1,"program":"instella"}""", "belongs to Instella")]
-    [TestCase("""{"contractVersion":1,"program":".instella-manifest.json"}""", "belongs to Instella")]
-    public void AnUnusableProgram_IsRefused(string json, string expected) =>
-        Assert.That(Refusal(json), Does.Contain(expected));
+    [Test]
+    [Arguments("""{"contractVersion":1}""", "names no program")]
+    [Arguments("""{"contractVersion":1,"program":""}""", "names no program")]
+    [Arguments("""{"contractVersion":1,"program":"   "}""", "names no program")]
+    [Arguments("""{"contractVersion":1,"program":"C:\\tools\\up.exe"}""", "is absolute")]
+    [Arguments("""{"contractVersion":1,"program":"/usr/bin/up"}""", "is absolute")]
+    [Arguments("""{"contractVersion":1,"program":"../up.exe"}""", "illegal segment")]
+    [Arguments("""{"contractVersion":1,"program":"tools/../../up.exe"}""", "illegal segment")]
+    [Arguments("""{"contractVersion":1,"program":".instella/up.exe"}""", "belongs to Instella")]
+    [Arguments("""{"contractVersion":1,"program":"instella.exe"}""", "belongs to Instella")]
+    [Arguments("""{"contractVersion":1,"program":"instella"}""", "belongs to Instella")]
+    [Arguments("""{"contractVersion":1,"program":".instella-manifest.json"}""", "belongs to Instella")]
+    public async Task AnUnusableProgram_IsRefused(string json, string expected) =>
+        await Assert.That(await Refusal(json)).Contains(expected);
 
     [Test]
-    public void AProgramThatIsOnlyAnExeExtension_IsRefusedWhereTheExtensionIsDropped() =>
-        Assert.That(Refusal("""{"contractVersion":1,"program":"tools/.exe"}""", TargetPlatform.Linux),
-            Does.Contain("not a usable file name"));
+    public async Task AProgramThatIsOnlyAnExeExtension_IsRefusedWhereTheExtensionIsDropped() =>
+        await Assert.That(await Refusal("""{"contractVersion":1,"program":"tools/.exe"}""", TargetPlatform.Linux)).Contains("not a usable file name");
 
     [Test]
-    public void ANullArgument_IsRefused() =>
-        Assert.That(Refusal("""{"contractVersion":1,"program":"a","arguments":["x",null]}"""), Does.Contain("null entry"));
+    public async Task ANullArgument_IsRefused() =>
+        await Assert.That(await Refusal("""{"contractVersion":1,"program":"a","arguments":["x",null]}""")).Contains("null entry");
 
     [Test]
-    public void AnArgumentWithNul_IsRefused() =>
-        Assert.That(Refusal("""{"contractVersion":1,"program":"a","arguments":["x\u0000y"]}"""), Does.Contain("NUL"));
+    public async Task AnArgumentWithNul_IsRefused() =>
+        await Assert.That(await Refusal("""{"contractVersion":1,"program":"a","arguments":["x\u0000y"]}""")).Contains("NUL");
 
-    [TestCase(0)]
-    [TestCase(1441)]
-    [TestCase(-5)]
-    public void ATimeoutOutOfRange_IsRefused(int minutes) =>
-        Assert.That(Refusal($$"""{"contractVersion":1,"program":"a","timeoutMinutes":{{minutes}}}"""),
-            Does.Contain("from 1 to 1440"));
+    [Test]
+    [Arguments(0)]
+    [Arguments(1441)]
+    [Arguments(-5)]
+    public async Task ATimeoutOutOfRange_IsRefused(int minutes) =>
+        await Assert.That(await Refusal($$"""{"contractVersion":1,"program":"a","timeoutMinutes":{{minutes}}}""")).Contains("from 1 to 1440");
 
-    [TestCase(1)]
-    [TestCase(1440)]
-    public void TheTimeoutLimits_AreAccepted(int minutes) =>
-        Assert.That(((AppUpgradeDeclarationRead.Valid)Parse($$"""{"contractVersion":1,"program":"a","timeoutMinutes":{{minutes}}}""")).Declaration.TimeoutMinutes,
-            Is.EqualTo(minutes));
+    [Test]
+    [Arguments(1)]
+    [Arguments(1440)]
+    public async Task TheTimeoutLimits_AreAccepted(int minutes) =>
+        await Assert.That(((AppUpgradeDeclarationRead.Valid)Parse($$"""{"contractVersion":1,"program":"a","timeoutMinutes":{{minutes}}}""")).Declaration.TimeoutMinutes).IsEqualTo(minutes);
 
     [Test]
     public async Task ReadAsync_WithoutAFile_IsAbsent()
@@ -164,11 +165,11 @@ public class AppUpgradeDeclarationTests
         try
         {
             var read = await AppUpgradeDeclarations.ReadAsync(Instella.Core.FileSystem.RealFileSystem.Instance, root, TargetPlatform.Windows, CancellationToken.None);
-            Assert.That(read, Is.InstanceOf<AppUpgradeDeclarationRead.Absent>());
+            await Assert.That(read).IsAssignableTo<AppUpgradeDeclarationRead.Absent>();
 
             await File.WriteAllTextAsync(Path.Combine(root, "instella-upgrade.json"), """{"contractVersion":1,"program":"App.Upgrade"}""");
             read = await AppUpgradeDeclarations.ReadAsync(Instella.Core.FileSystem.RealFileSystem.Instance, root, TargetPlatform.Windows, CancellationToken.None);
-            Assert.That(((AppUpgradeDeclarationRead.Valid)read).ProgramRelativePath, Is.EqualTo("App.Upgrade.exe"));
+            await Assert.That(((AppUpgradeDeclarationRead.Valid)read).ProgramRelativePath).IsEqualTo("App.Upgrade.exe");
         }
         finally
         {

@@ -4,7 +4,6 @@ using Instella.Server.Data;
 using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -13,7 +12,6 @@ namespace Instella.Server.Tests.Integration;
 /// masonry grid, whose cards are inline-block, so its <c>column-span: all</c> never applied and
 /// the card was one column wide. It is now a full-width row after the grid.
 /// </summary>
-[TestFixture]
 public sealed class SettingsLayoutTests
 {
     [Test]
@@ -36,8 +34,8 @@ public sealed class SettingsLayoutTests
         var cut = ctx.Render<Settings>();
 
         var security = cut.WaitForElement(".wide-card");
-        Assert.That(security.QuerySelector("h2")?.TextContent, Is.EqualTo("Security"));
-        Assert.That(security.Closest(".settings-grid"), Is.Null);
-        Assert.That(cut.FindAll(".settings-grid .card"), Is.Not.Empty, "the other cards stay in the grid");
+        await Assert.That(security.QuerySelector("h2")?.TextContent).IsEqualTo("Security");
+        await Assert.That(security.Closest(".settings-grid")).IsNull();
+        await Assert.That(cut.FindAll(".settings-grid .card")).IsNotEmpty().Because("the other cards stay in the grid");
     }
 }

@@ -8,7 +8,6 @@ using Instella.Server.Tests.Infrastructure;
 using Instella.Server.Tests.Integration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
@@ -16,14 +15,13 @@ namespace Instella.Server.Tests.Services;
 /// Deleting and uploading the same content at the same time never loses its blob.
 /// Runs over a SQLite file, so the purge and the upload use separate connections, as in production.
 /// </summary>
-[TestFixture]
 public sealed class ContentRaceTests
 {
     private string _dbPath = null!;
     private DbContextOptions<AppDbContext> _options = null!;
     private TestStorageProvider _storage = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dbPath = Path.Combine(Path.GetTempPath(), $"instella-race-{Guid.NewGuid():N}.db");
@@ -35,7 +33,7 @@ public sealed class ContentRaceTests
         _storage = new TestStorageProvider();
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _storage.Clear();
@@ -43,6 +41,7 @@ public sealed class ContentRaceTests
     }
 
     [Test]
+    [NotInParallel] // reads the process-wide ContentLocks.Shared, which every upload and purge in the assembly takes
     public async Task AnUploadDuringAPurgeOfTheSameContent_KeepsTheBlob()
     {
         var content = Encoding.UTF8.GetBytes("shared content");
@@ -58,13 +57,13 @@ public sealed class ContentRaceTests
         };
 
         await using (var db = new AppDbContext(_options))
-            Assert.That(await Packages(db).DeleteVersionAsync(versionId), Is.True);
+            await Assert.That(await Packages(db).DeleteVersionAsync(versionId)).IsTrue();
         await racingUpload!;
 
-        Assert.That(_storage.Files.Keys, Does.Contain(blob), "the new build's content is still in storage");
+        await Assert.That(_storage.Files.Keys).Contains(blob).Because("the new build's content is still in storage");
         await using var check = new AppDbContext(_options);
-        Assert.That((await check.StoredFiles.SingleAsync()).ReferenceCount, Is.EqualTo(1));
-        Assert.That(ContentLocks.Shared.ActiveCount, Is.Zero, "every lock was released");
+        await Assert.That((await check.StoredFiles.SingleAsync()).ReferenceCount).IsEqualTo(1);
+        await Assert.That(ContentLocks.Shared.ActiveCount).IsZero().Because("every lock was released");
     }
 
     [Test]
@@ -76,7 +75,7 @@ public sealed class ContentRaceTests
 
         await PublishAsync("1.1.0", content);
 
-        Assert.That(_storage.Files.Keys, Does.Contain(BlobPath(content)));
+        await Assert.That(_storage.Files.Keys).Contains(BlobPath(content));
     }
 
     [Test]
@@ -107,11 +106,11 @@ public sealed class ContentRaceTests
                     await upload.UploadFileAsync(session.Id, "app.exe", hash, new MemoryStream(content));
                 });
 
-            Assert.That(removed, Is.Zero);
+            await Assert.That(removed).IsZero();
         }
-        Assert.That(_storage.Files.Keys, Does.Contain(BlobPath(content)));
+        await Assert.That(_storage.Files.Keys).Contains(BlobPath(content));
         await using var check = new AppDbContext(_options);
-        Assert.That(await check.StoredFiles.AnyAsync(f => f.ContentHash == hash), Is.True);
+        await Assert.That(await check.StoredFiles.AnyAsync(f => f.ContentHash == hash)).IsTrue();
     }
 
     [Test]
@@ -121,12 +120,12 @@ public sealed class ContentRaceTests
         var first = await locks.AcquireAsync(["b", "a"]);
         var second = locks.AcquireAsync(["a", "c"]);
         await Task.Delay(50);
-        Assert.That(second.IsCompleted, Is.False, "'a' is held");
+        await Assert.That(second.IsCompleted).IsFalse().Because("'a' is held");
 
         await first.DisposeAsync();
         await (await second).DisposeAsync();
 
-        Assert.That(locks.ActiveCount, Is.Zero);
+        await Assert.That(locks.ActiveCount).IsZero();
     }
 
     private async Task<long> PublishAsync(string version, byte[] content)

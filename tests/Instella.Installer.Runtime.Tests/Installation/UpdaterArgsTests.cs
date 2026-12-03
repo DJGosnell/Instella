@@ -4,12 +4,10 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Instella.Core.Platform.Windows;
 using Instella.Core.Update;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
 /// <summary>The updater's command line round-trips, including across the process boundary.</summary>
-[TestFixture]
 public partial class UpdaterArgsTests
 {
     private static readonly string[] Tricky =
@@ -19,36 +17,38 @@ public partial class UpdaterArgsTests
     ];
 
     [Test]
-    public void Parse_OfToArgumentList_IsIdentity([Range(0, 199)] int seed)
+    [MatrixDataSource]
+    public async Task Parse_OfToArgumentList_IsIdentity([MatrixRange<int>(0, 199)] int seed)
     {
         var original = RandomWithServiceUpdate(seed);
         var parsed = UpdaterArgs.Parse(original.ToArgumentList());
-        Assert.That(parsed, Is.EqualTo(original), $"seed {seed}");
+        await Assert.That(parsed).IsEqualTo(original).Because($"seed {seed}");
     }
 
     [Test]
-    public void RoundTrip_AcrossTheWindowsProcessBoundary([Range(0, 49)] int seed)
+    [MatrixDataSource]
+    public async Task RoundTrip_AcrossTheWindowsProcessBoundary([MatrixRange<int>(0, 49)] int seed)
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("CommandLineToArgvW is Windows-only");
+        if (!OperatingSystem.IsWindows()) Skip.Test("CommandLineToArgvW is Windows-only");
         var original = RandomWithServiceUpdate(seed);
 
         var commandLine = "instella.exe " + WindowsCommandLine.Join(original.ToArgumentList());
         var parsed = UpdaterArgs.Parse(SplitWithShell32(commandLine).Skip(1).ToArray());
 
-        Assert.That(parsed, Is.EqualTo(original), $"seed {seed}");
+        await Assert.That(parsed).IsEqualTo(original).Because($"seed {seed}");
     }
 
     [Test]
-    public void ToArgumentList_StartsWithUpdate_AndCarriesNoServerOrPackage()
+    public async Task ToArgumentList_StartsWithUpdate_AndCarriesNoServerOrPackage()
     {
         var args = Random(1).ToArgumentList();
-        Assert.That(args[0], Is.EqualTo("--update"));
-        Assert.That(args, Does.Not.Contain("--server-url").And.Not.Contain("--package-id"));
-        Assert.That(args, Does.Contain("--restart").Or.Contain("--no-restart"), "restart is always explicit");
+        await Assert.That(args[0]).IsEqualTo("--update");
+        await Assert.That(args).DoesNotContain("--server-url").And.DoesNotContain("--package-id");
+        await Assert.That(args).Contains("--restart").Or.Contains("--no-restart").Because("restart is always explicit");
     }
 
     [Test]
-    public void Parse_IgnoresOptionsItDoesNotKnow()
+    public async Task Parse_IgnoresOptionsItDoesNotKnow()
     {
         // A newer SDK may add options; a 1.0 stub must still run the update (compatibility.md).
         var args = Random(3) with { ExtraArgs = ["--app-path", "not-this"] };
@@ -56,11 +56,11 @@ public partial class UpdaterArgsTests
         var extra = list.IndexOf("--extra-args");
         list.InsertRange(extra, ["--future-flag", "3", "--another", "--x=y"]);
 
-        Assert.That(UpdaterArgs.Parse(list), Is.EqualTo(args));
+        await Assert.That(UpdaterArgs.Parse(list)).IsEqualTo(args);
     }
 
     [Test]
-    public void Parse_ServiceUpdateFlag_RoundTrips()
+    public async Task Parse_ServiceUpdateFlag_RoundTrips()
     {
         // The SDK's StartServiceUpdateAsync sends --service-update (docs/compatibility.md): the
         // shared parser must read it and the emitter write it back, before --extra-args.
@@ -70,21 +70,21 @@ public partial class UpdaterArgsTests
 
         var parsed = UpdaterArgs.Parse(list);
 
-        Assert.That(parsed, Is.Not.Null);
+        await Assert.That(parsed).IsNotNull();
         var emitted = parsed!.ToArgumentList().ToList();
-        Assert.That(emitted, Does.Contain("--service-update"), "the flag survives Parse -> ToArgumentList");
+        await Assert.That(emitted).Contains("--service-update").Because("the flag survives Parse -> ToArgumentList");
         var emittedExtra = emitted.IndexOf("--extra-args");
         if (emittedExtra >= 0)
-            Assert.That(emitted.IndexOf("--service-update"), Is.LessThan(emittedExtra), "the flag is the updater's, not the app's");
-        Assert.That(UpdaterArgs.Parse(emitted), Is.EqualTo(parsed));
-        Assert.That(Random(5).ToArgumentList(), Does.Not.Contain("--service-update"), "absent unless set");
+            await Assert.That(emitted.IndexOf("--service-update")).IsLessThan(emittedExtra).Because("the flag is the updater's, not the app's");
+        await Assert.That(UpdaterArgs.Parse(emitted)).IsEqualTo(parsed);
+        await Assert.That(Random(5).ToArgumentList()).DoesNotContain("--service-update").Because("absent unless set");
     }
 
     [Test]
-    public void Parse_RejectsMissingOrMalformedRequiredValues()
+    public async Task Parse_RejectsMissingOrMalformedRequiredValues()
     {
-        Assert.That(UpdaterArgs.Parse(["--update", "--app-path", "x", "--app-exe", "a.exe", "--from-version", "1.0"]), Is.Null);
-        Assert.That(UpdaterArgs.Parse(["--app-path", "x", "--app-exe", "a", "--from-version", "one", "--to-version", "2.0"]), Is.Null);
+        await Assert.That(UpdaterArgs.Parse(["--update", "--app-path", "x", "--app-exe", "a.exe", "--from-version", "1.0"])).IsNull();
+        await Assert.That(UpdaterArgs.Parse(["--app-path", "x", "--app-exe", "a", "--from-version", "one", "--to-version", "2.0"])).IsNull();
     }
 
     /// <summary>

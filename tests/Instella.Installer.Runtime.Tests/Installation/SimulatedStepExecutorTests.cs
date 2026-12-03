@@ -13,7 +13,7 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -23,7 +23,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// ~150 ms end-to-end; tests stay responsive without sacrificing the
 /// interpolated-progress shape.
 /// </summary>
-[TestFixture]
 public sealed class SimulatedStepExecutorTests
 {
     private static IInstallStepExecution Step(string name, InstallStage stage = InstallStage.Register, int weight = 1)
@@ -72,9 +71,9 @@ public sealed class SimulatedStepExecutorTests
 
         var result = await executor.ExecuteAsync(BuildContext(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.True);
-        Assert.That(result.Steps.Select(s => s.Name), Is.EqualTo(new[] { "a", "b", "c" }));
-        Assert.That(result.Steps.All(s => s.Outcome == StepOutcome.Succeeded), Is.True);
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Steps.Select(s => s.Name)).IsEquivalentTo(new[] { "a", "b", "c" }, CollectionOrdering.Matching);
+        await Assert.That(result.Steps.All(s => s.Outcome == StepOutcome.Succeeded)).IsTrue();
     }
 
     [Test]
@@ -84,7 +83,7 @@ public sealed class SimulatedStepExecutorTests
         var executor = new SimulatedStepExecutor(steps, PreviewSpeed.Fast, failAtStep: null);
         var reports = new List<double>();
         // Deliberately NOT Progress<T>: it marshals the callback to the captured
-        // SynchronizationContext (the thread pool, under NUnit), so reports can
+        // SynchronizationContext (the thread pool, under TUnit), so reports can
         // still be in flight when ExecuteAsync returns and the assertions below
         // race the final tick. An inline IProgress makes the sequence complete.
         var progress = new InlineProgress<OverallProgress>(p => reports.Add(p.Fraction));
@@ -94,9 +93,9 @@ public sealed class SimulatedStepExecutorTests
         // Several reports flow from the 5-tick-per-step interpolation plus the
         // post-step boundary report. At least one strictly-intermediate fraction
         // must land between 0 and 1 exclusive to prove we didn't just jump.
-        Assert.That(reports, Is.Not.Empty);
-        Assert.That(reports.Any(r => r > 0 && r < 1), Is.True);
-        Assert.That(reports[^1], Is.EqualTo(1.0).Within(0.0001));
+        await Assert.That(reports).IsNotEmpty();
+        await Assert.That(reports.Any(r => r > 0 && r < 1)).IsTrue();
+        await Assert.That(reports[^1]).IsEqualTo(1.0).Within(0.0001);
     }
 
     [Test]
@@ -107,23 +106,23 @@ public sealed class SimulatedStepExecutorTests
 
         var result = await executor.ExecuteAsync(BuildContext(), progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Does.Contain("target"));
-        Assert.That(result.Steps, Has.Count.EqualTo(2));
-        Assert.That(result.Steps[0].Outcome, Is.EqualTo(StepOutcome.Succeeded));
-        Assert.That(result.Steps[1].Outcome, Is.EqualTo(StepOutcome.Failed));
-        Assert.That(result.Steps[1].Name, Is.EqualTo("target"));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).Contains("target");
+        await Assert.That(result.Steps).Count().IsEqualTo(2);
+        await Assert.That(result.Steps[0].Outcome).IsEqualTo(StepOutcome.Succeeded);
+        await Assert.That(result.Steps[1].Outcome).IsEqualTo(StepOutcome.Failed);
+        await Assert.That(result.Steps[1].Name).IsEqualTo("target");
     }
 
     [Test]
-    public void Construct_unknownFailStep_throwsAtConstruction()
+    public async Task Construct_unknownFailStep_throwsAtConstruction()
     {
         var steps = new[] { Step("a"), Step("b") };
-        var ex = Assert.Throws<InvalidOperationException>(
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(
             () => new SimulatedStepExecutor(steps, PreviewSpeed.Fast, failAtStep: "nope"));
-        Assert.That(ex!.Message, Does.Contain("nope"));
-        Assert.That(ex.Message, Does.Contain("a"));
-        Assert.That(ex.Message, Does.Contain("b"));
+        await Assert.That(ex!.Message).Contains("nope");
+        await Assert.That(ex.Message).Contains("a");
+        await Assert.That(ex.Message).Contains("b");
     }
 
     [Test]
@@ -135,8 +134,8 @@ public sealed class SimulatedStepExecutorTests
 
         var result = await executor.ExecuteAsync(BuildContext(), progress: null, cts.Token);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Does.Contain("cancel").IgnoreCase);
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).Contains("cancel").IgnoringCase();
     }
 
     [Test]
@@ -144,8 +143,8 @@ public sealed class SimulatedStepExecutorTests
     {
         var executor = new SimulatedStepExecutor([], PreviewSpeed.Fast, failAtStep: null);
         var result = await executor.ExecuteAsync(BuildContext(), progress: null, CancellationToken.None);
-        Assert.That(result.Success, Is.True);
-        Assert.That(result.Steps, Is.Empty);
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(result.Steps).IsEmpty();
     }
 
     private sealed class FakeStep : IInstallStepExecution

@@ -5,7 +5,6 @@ using Instella.Core.Installation;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Installation.Builders;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -14,22 +13,21 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// preserved as a weak constraint, user <c>Before</c>/<c>After</c> hints move
 /// specs, and cycles throw.
 /// </summary>
-[TestFixture]
 public sealed class StepOrderingTests
 {
     [Test]
-    public void BuildOrderedSteps_preservesBuiltInOrder_whenNoUserSteps()
+    public async Task BuildOrderedSteps_preservesBuiltInOrder_whenNoUserSteps()
     {
         var builtIn = OfflineInstallRunner.BuildDefaultSteps();
         var ordered = StepOrdering.BuildOrderedSteps(builtIn, Array.Empty<StepSpec>());
 
-        Assert.That(ordered.Count, Is.EqualTo(builtIn.Count));
+        await Assert.That(ordered.Count).IsEqualTo(builtIn.Count);
         for (var i = 0; i < builtIn.Count; i++)
-            Assert.That(ordered[i].Name, Is.EqualTo(builtIn[i].Name), $"position {i}");
+            await Assert.That(ordered[i].Name).IsEqualTo(builtIn[i].Name).Because($"position {i}");
     }
 
     [Test]
-    public void BuildOrderedSteps_preservesStageUninstallerStub_beforeRegisterUninstallEntry()
+    public async Task BuildOrderedSteps_preservesStageUninstallerStub_beforeRegisterUninstallEntry()
     {
         var user = StepBuilder.Create("my-register-step")
             .InStage(InstallStage.Register)
@@ -43,13 +41,13 @@ public sealed class StepOrderingTests
 
         var stubIndex = IndexOf(ordered, "stage-uninstaller-stub");
         var arpIndex = IndexOf(ordered, "register-uninstall-entry");
-        Assert.That(stubIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(arpIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(stubIndex, Is.LessThan(arpIndex), "stub must precede ARP registration");
+        await Assert.That(stubIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(arpIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(stubIndex).IsLessThan(arpIndex).Because("stub must precede ARP registration");
     }
 
     [Test]
-    public void BuildOrderedSteps_honorsAfterHint_movingUserStepBehindBuiltIn()
+    public async Task BuildOrderedSteps_honorsAfterHint_movingUserStepBehindBuiltIn()
     {
         var user = StepBuilder.Create("after-path")
             .InStage(InstallStage.Register)
@@ -64,12 +62,12 @@ public sealed class StepOrderingTests
 
         var pathIndex = IndexOf(ordered, "add-to-path");
         var userIndex = IndexOf(ordered, "after-path");
-        Assert.That(pathIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(userIndex, Is.GreaterThan(pathIndex), "After-hint target should precede the hinting step");
+        await Assert.That(pathIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(userIndex).IsGreaterThan(pathIndex).Because("After-hint target should precede the hinting step");
     }
 
     [Test]
-    public void BuildOrderedSteps_honorsBeforeHint_movingUserStepAheadOfBuiltIn()
+    public async Task BuildOrderedSteps_honorsBeforeHint_movingUserStepAheadOfBuiltIn()
     {
         var user = StepBuilder.Create("before-path")
             .InStage(InstallStage.Register)
@@ -84,13 +82,13 @@ public sealed class StepOrderingTests
 
         var pathIndex = IndexOf(ordered, "add-to-path");
         var userIndex = IndexOf(ordered, "before-path");
-        Assert.That(userIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(pathIndex, Is.GreaterThanOrEqualTo(0));
-        Assert.That(userIndex, Is.LessThan(pathIndex), "Before-hint step should precede its target");
+        await Assert.That(userIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(pathIndex).IsGreaterThanOrEqualTo(0);
+        await Assert.That(userIndex).IsLessThan(pathIndex).Because("Before-hint step should precede its target");
     }
 
     [Test]
-    public void BuildOrderedSteps_groupsByStage()
+    public async Task BuildOrderedSteps_groupsByStage()
     {
         var finalizeStep = StepBuilder.Create("late-step")
             .InStage(InstallStage.Finalize)
@@ -112,7 +110,7 @@ public sealed class StepOrderingTests
             .Where(t => t.Stage == InstallStage.Finalize)
             .Min(t => t.i);
 
-        Assert.That(maxRegisterIdx, Is.LessThan(minFinalizeIdx));
+        await Assert.That(maxRegisterIdx).IsLessThan(minFinalizeIdx);
     }
 
     [Test]
@@ -131,7 +129,7 @@ public sealed class StepOrderingTests
             .After("a")
             .Build();
 
-        Assert.Throws<InvalidOperationException>(() => StepOrdering.BuildOrderedSteps(
+        Assert.ThrowsExactly<InvalidOperationException>(() => StepOrdering.BuildOrderedSteps(
             Array.Empty<IInstallStepExecution>(),
             new[] { a, b }));
     }

@@ -3,7 +3,6 @@ using Instella.Server.Components.Shared;
 using Instella.Server.Data.Entities;
 using Instella.Server.Services;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -12,11 +11,10 @@ namespace Instella.Server.Tests.Integration;
 /// installers arrive through the documented API / <c>instella upload</c>, so "Add Build" is gone.
 /// Deprecation stays, as the "Mark as deprecated" checkbox.
 /// </summary>
-[TestFixture]
 public sealed class VersionPropertiesTests
 {
     [Test]
-    public void VersionPanel_HasNoAddBuildButton_ButCanDeprecate()
+    public async Task VersionPanel_HasNoAddBuildButton_ButCanDeprecate()
     {
         using var fixture = new ServerTestFixture();
         using var ctx = new BunitContext();
@@ -29,8 +27,8 @@ public sealed class VersionPropertiesTests
             .Add(x => x.Version, version));
 
         var buttons = cut.FindAll("button").Select(b => b.TextContent.Trim()).ToList();
-        Assert.That(buttons, Does.Not.Contain("Add Build"));
-        Assert.That(buttons, Does.Contain("Delete"));
-        Assert.That(cut.Markup, Does.Contain("Mark as deprecated"));
+        await Assert.That(buttons).DoesNotContain("Add Build");
+        await Assert.That(buttons).Contains("Delete");
+        await Assert.That(cut.Markup).Contains("Mark as deprecated");
     }
 }

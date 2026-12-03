@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Instella.Core.Platform;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -13,7 +12,7 @@ public partial class ServiceInstallTests
     [Test]
     public async Task Upgrade_RestartsAnotherAppsServiceThatDependsOnOurs_WhichStopServicesStoppedWithIt()
     {
-        Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", _ => { }))), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", _ => { })))).IsEqualTo(0);
 
         IServiceManager scm = Scm;
         var created = await scm.CreateAsync(new ServiceConfiguration
@@ -24,13 +23,12 @@ public partial class ServiceInstallTests
             StartType = ServiceStartType.Automatic,
             Dependencies = ["App.Svc"],
         }, null, CancellationToken.None);
-        Assert.That(created.Outcome.Success, Is.True);
-        Assert.That((await scm.StartAsync("Other.Svc", TimeSpan.FromSeconds(5), CancellationToken.None)).Outcome.Success, Is.True);
+        await Assert.That(created.Outcome.Success).IsTrue();
+        await Assert.That((await scm.StartAsync("Other.Svc", TimeSpan.FromSeconds(5), CancellationToken.None)).Outcome.Success).IsTrue();
 
-        Assert.That(await Install(Installer("2.0", w => w.AddService("App.Svc", _ => { }))), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("2.0", w => w.AddService("App.Svc", _ => { })))).IsEqualTo(0);
 
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
-        Assert.That(Scm.Find("Other.Svc")!.State, Is.EqualTo(FakeServiceState.Running),
-            "stopping App.Svc for the upgrade stopped its running dependent; the upgrade must start it again");
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
+        await Assert.That(Scm.Find("Other.Svc")!.State).IsEqualTo(FakeServiceState.Running).Because("stopping App.Svc for the upgrade stopped its running dependent; the upgrade must start it again");
     }
 }

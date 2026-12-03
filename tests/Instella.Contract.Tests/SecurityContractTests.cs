@@ -9,24 +9,27 @@ using Instella.Server.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Contract.Tests;
 
 /// <summary>
 /// Known attacks on the server, each replayed against the real server; every one must fail.
 /// </summary>
-[TestFixture]
+/// <remarks>
+/// One server for the class, and some tests ban the address every client connects from: the tests
+/// run one at a time.
+/// </remarks>
+[NotInParallel("SecurityContractServer")]
 public partial class SecurityContractTests
 {
     private const string PackageId = "com.instella.security";
 
-    private ContractServer _server = null!;
-    private string _fullKey = null!;
-    private long _adminId;
+    private static ContractServer _server = null!;
+    private static string _fullKey = null!;
+    private static long _adminId;
 
-    [OneTimeSetUp]
-    public async Task SetUp()
+    [Before(Class)]
+    public static async Task SetUp()
     {
         _server = new ContractServer();
         _fullKey = await _server.SeedPackageAndKeyAsync(PackageId);
@@ -34,12 +37,12 @@ public partial class SecurityContractTests
         _adminId = (await scope.ServiceProvider.GetRequiredService<AuthService>().CreateAdminUserAsync("admin", "correct horse battery")).Id;
     }
 
-    [SetUp]
+    [Before(Test)]
     public void ClearBackoff() =>
         _server.Services.GetRequiredService<IRateLimitService>().ClearAllTemporaryBlocks();   // failed uploads back off per key
 
-    [OneTimeTearDown]
-    public void TearDown() => _server.Dispose();
+    [After(Class)]
+    public static void TearDown() => _server.Dispose();
 
     private HttpClient Browser() =>
         _server.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
@@ -65,10 +68,10 @@ public partial class SecurityContractTests
             ["code"] = "123456",
         }));
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Redirect), await response.Content.ReadAsStringAsync());
-        Assert.That(response.Headers.Location?.OriginalString, Is.EqualTo("/login?error=expired"));
-        Assert.That(response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
-            Has.None.StartsWith(".AspNetCore.Cookies").And.None.StartsWith("Instella.Admin"));
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Redirect).Because(await response.Content.ReadAsStringAsync());
+        await Assert.That(response.Headers.Location?.OriginalString).IsEqualTo("/login?error=expired");
+        await Assert.That(response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [])
+            .All(c => !c.StartsWith(".AspNetCore.Cookies", StringComparison.Ordinal) && !c.StartsWith("Instella.Admin", StringComparison.Ordinal));
     }
 
     [Test]
@@ -81,7 +84,7 @@ public partial class SecurityContractTests
             ["password"] = "correct horse battery",
         }));
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await response.Content.ReadAsStringAsync());
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest).Because(await response.Content.ReadAsStringAsync());
     }
 
     [Test]
@@ -96,8 +99,7 @@ public partial class SecurityContractTests
             using var response = await client.PostAsJsonAsync($"{ApiRoutes.Prefix}/{ApiRoutes.UploadStart}",
                 new StartUploadRequest { PackageId = PackageId, Version = "9.9.9", Os = "windows", Arch = "x64" });
 
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden),
-                " X-Forwarded-For from an untrusted peer must not replace the connection address (10.3)");
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Forbidden).Because(" X-Forwarded-For from an untrusted peer must not replace the connection address (10.3)");
         }
         finally
         {
@@ -109,7 +111,7 @@ public partial class SecurityContractTests
     public async Task ABan_CoversEveryEndpoint_ButNotTheHealthCheck()
     {
         using (var before = await Browser().GetAsync("/login"))
-            Assert.That(before.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            await Assert.That(before.StatusCode).IsEqualTo(HttpStatusCode.OK);
         await BanTestClientAsync();
         try
         {
@@ -117,10 +119,10 @@ public partial class SecurityContractTests
             foreach (var path in new[] { $"/{ApiRoutes.Prefix}/{ApiRoutes.Packages}", $"/{ApiRoutes.Prefix}/packages/{PackageId}/versions", "/login" })
             {
                 using var response = await anonymous.GetAsync(path);
-                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), path);
+                await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Forbidden).Because(path);
             }
             using var health = await anonymous.GetAsync("/healthz");
-            Assert.That(health.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            await Assert.That(health.StatusCode).IsEqualTo(HttpStatusCode.OK);
         }
         finally
         {
@@ -129,16 +131,16 @@ public partial class SecurityContractTests
     }
 
     [Test]
-    public void ConfigDirectory_AndKeys_AreOwnerOnly()
+    public async Task ConfigDirectory_AndKeys_AreOwnerOnly()
     {
         if (OperatingSystem.IsWindows())
         {
-            Assert.Ignore("POSIX permissions; Windows keeps the inherited ACL and DPAPI-protects the keys");
+            Skip.Test("POSIX permissions; Windows keeps the inherited ACL and DPAPI-protects the keys");
             return;
         }
         const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        Assert.That(File.GetUnixFileMode(_server.ConfigDir), Is.EqualTo(ownerOnly));
-        Assert.That(File.GetUnixFileMode(Path.Combine(_server.ConfigDir, "keys")), Is.EqualTo(ownerOnly));
+        await Assert.That(File.GetUnixFileMode(_server.ConfigDir)).IsEqualTo(ownerOnly);
+        await Assert.That(File.GetUnixFileMode(Path.Combine(_server.ConfigDir, "keys"))).IsEqualTo(ownerOnly);
     }
 
     /// <summary>Bans the address the test host's clients connect from, as the admin UI would.</summary>
@@ -178,25 +180,25 @@ public partial class SecurityContractTests
         {
             // Without valid credentials a private package is indistinguishable from an unknown one.
             using var noKey = await anonymous.GetAsync(uri.PathAndQuery);
-            Assert.That(noKey.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), uri.ToString());
-            Assert.That(await noKey.Content.ReadAsStringAsync(), Is.EqualTo(unknownBody), uri.ToString());
+            await Assert.That(noKey.StatusCode).IsEqualTo(HttpStatusCode.NotFound).Because(uri.ToString());
+            await Assert.That(await noKey.Content.ReadAsStringAsync()).IsEqualTo(unknownBody).Because(uri.ToString());
             using var bogusToken = await Api("idt_" + new string('A', 43)).GetAsync(uri.PathAndQuery);
-            Assert.That(bogusToken.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "a bogus token too: " + uri);
+            await Assert.That(bogusToken.StatusCode).IsEqualTo(HttpStatusCode.NotFound).Because("a bogus token too: " + uri);
             using var bogusKey = await Api("not-a-key").GetAsync(uri.PathAndQuery);
-            Assert.That(bogusKey.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "an invalid API key too: " + uri);
+            await Assert.That(bogusKey.StatusCode).IsEqualTo(HttpStatusCode.NotFound).Because("an invalid API key too: " + uri);
             using var noPermission = await Api(uploadOnly).GetAsync(uri.PathAndQuery);
-            Assert.That(noPermission.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), uri.ToString());
+            await Assert.That(noPermission.StatusCode).IsEqualTo(HttpStatusCode.Forbidden).Because(uri.ToString());
             using var allowed = await Api(_fullKey).GetAsync(uri.PathAndQuery);
-            Assert.That(allowed.StatusCode, Is.EqualTo(HttpStatusCode.OK), uri.ToString());
+            await Assert.That(allowed.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(uri.ToString());
         }
 
         var summary = await Api(_fullKey).GetFromJsonAsync<PackageSummary>(ApiRoutes.ForPackage(server, privateId).PathAndQuery);
-        Assert.That(summary!.PackageId, Is.EqualTo(privateId));
+        await Assert.That(summary!.PackageId).IsEqualTo(privateId);
         var listed = await anonymous.GetFromJsonAsync<PackageSummary[]>(ApiRoutes.ForPackages(server).PathAndQuery);
-        Assert.That(listed!.Select(p => p.PackageId), Does.Not.Contain(privateId), "private package ids are never listed");
+        await Assert.That(listed!.Select(p => p.PackageId)).DoesNotContain(privateId).Because("private package ids are never listed");
 
         using var missing = await anonymous.GetAsync(ApiRoutes.ForPackage(server, "com.instella.none").PathAndQuery);
-        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        await Assert.That(missing.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
     }
 
     [Test]
@@ -207,8 +209,8 @@ public partial class SecurityContractTests
 
         using var response = await Api(downloadOnly).DeleteAsync($"{ApiRoutes.Prefix}/packages/{PackageId}/versions/{version}");
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-        Assert.That(await _server.QueryAsync(db => db.PackageVersions.AnyAsync(v => v.VersionString == version)), Is.True);
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
+        await Assert.That(await _server.QueryAsync(db => db.PackageVersions.AnyAsync(v => v.VersionString == version))).IsTrue();
     }
 
     [Test]
@@ -218,8 +220,8 @@ public partial class SecurityContractTests
 
         using var response = await Api(_fullKey).DeleteAsync($"{ApiRoutes.Prefix}/packages/{PackageId}/versions/{version}");
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
-        Assert.That(await _server.QueryAsync(db => db.PackageVersions.AnyAsync(v => v.VersionString == version)), Is.False);
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await response.Content.ReadAsStringAsync());
+        await Assert.That(await _server.QueryAsync(db => db.PackageVersions.AnyAsync(v => v.VersionString == version))).IsFalse();
     }
 
     [Test]
@@ -233,15 +235,16 @@ public partial class SecurityContractTests
         using var edit = await Api(uploadOnly).PutAsJsonAsync($"{ApiRoutes.Prefix}/packages/{PackageId}/versions/{version}",
             new UpdateVersionRequest { IsDeprecated = true });
 
-        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-        Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
-        Assert.That(await _server.QueryAsync(db => db.PackageVersions.AnyAsync(v => v.VersionString == version && !v.IsDeprecated)), Is.True);
+        await Assert.That(delete.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
+        await Assert.That(edit.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
+        await Assert.That(await _server.QueryAsync(db => db.PackageVersions.AnyAsync(v => v.VersionString == version && !v.IsDeprecated))).IsTrue();
     }
 
-    [TestCase("../evil.dll")]
-    [TestCase("lib/../../evil.dll")]
-    [TestCase("C:/Windows/evil.dll")]
-    [TestCase("/etc/evil")]
+    [Test]
+    [Arguments("../evil.dll")]
+    [Arguments("lib/../../evil.dll")]
+    [Arguments("C:/Windows/evil.dll")]
+    [Arguments("/etc/evil")]
     public async Task Upload_OfATraversingPath_IsRejected(string path)
     {
         using var client = Api(_fullKey);
@@ -252,28 +255,29 @@ public partial class SecurityContractTests
             $"{ApiRoutes.Prefix}/upload/{session}/file?path={Uri.EscapeDataString(path)}&sha256={Sha(content)}",
             new ByteArrayContent(content));
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
         await client.DeleteAsync($"{ApiRoutes.Prefix}/upload/{session}");
     }
 
-    [TestCase("/api-keys")]
-    [TestCase("/packages")]
-    [TestCase("/settings")]
+    [Test]
+    [Arguments("/api-keys")]
+    [Arguments("/packages")]
+    [Arguments("/settings")]
     public async Task AdminPage_Anonymous_RedirectsToLogin(string page)
     {
         using var browser = Browser();
 
         using var response = await browser.GetAsync(page);
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Redirect));
-        Assert.That(response.Headers.Location?.ToString(), Does.Contain("/login"));
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Redirect);
+        await Assert.That(response.Headers.Location?.ToString()).Contains("/login");
     }
 
     [Test]
     public async Task HealthEndpoint_IsAnonymous()
     {
         using var response = await Browser().GetAsync("/healthz");
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
     }
 
     private async Task<string> UploadVersionAsync(string version)
@@ -283,9 +287,9 @@ public partial class SecurityContractTests
         var content = RandomNumberGenerator.GetBytes(256);
         using (var file = await client.PostAsync(
                    $"{ApiRoutes.Prefix}/upload/{session}/file?path=App.exe&sha256={Sha(content)}", new ByteArrayContent(content)))
-            Assert.That(file.StatusCode, Is.EqualTo(HttpStatusCode.OK), await file.Content.ReadAsStringAsync());
+            await Assert.That(file.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await file.Content.ReadAsStringAsync());
         using (var complete = await client.PostAsJsonAsync($"{ApiRoutes.Prefix}/upload/{session}/complete", new { }))
-            Assert.That(complete.StatusCode, Is.EqualTo(HttpStatusCode.OK), await complete.Content.ReadAsStringAsync());
+            await Assert.That(complete.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await complete.Content.ReadAsStringAsync());
         return version;
     }
 
@@ -293,7 +297,7 @@ public partial class SecurityContractTests
     {
         using var response = await client.PostAsJsonAsync($"{ApiRoutes.Prefix}/{ApiRoutes.UploadStart}",
             new StartUploadRequest { PackageId = PackageId, Version = version, Os = "windows", Arch = "x64" });
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<StartUploadResponse>())!.SessionId;
     }
 
@@ -310,7 +314,7 @@ public partial class SecurityContractTests
         using var page = await browser.GetAsync("/login");
         var html = await page.Content.ReadAsStringAsync();
         var match = TokenInput().Match(html);
-        Assert.That(match.Success, Is.True, "the login page renders an antiforgery token");
+        await Assert.That(match.Success).IsTrue().Because("the login page renders an antiforgery token");
         return WebUtility.HtmlDecode(match.Groups[1].Value);
     }
 

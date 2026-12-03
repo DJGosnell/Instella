@@ -4,50 +4,48 @@ using Instella.Core.Platform;
 using Instella.Core.Update;
 using Instella.Sdk;
 using Instella.Sdk.Internal;
-using NUnit.Framework;
 
 namespace Instella.Sdk.Tests;
 
 /// <summary>Installation info from the installed manifest, updater launch args, post-update flags.</summary>
-[TestFixture]
 public class SdkContractTests
 {
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _root = Directory.CreateTempSubdirectory("instella-sdk-").FullName;
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => Directory.Delete(_root, recursive: true);
 
     [Test]
-    public void ManifestLoader_WalksUpFromAPayloadSubdirectory()
+    public async Task ManifestLoader_WalksUpFromAPayloadSubdirectory()
     {
         WriteManifest(_root, channel: "beta", perUser: false);
         var appDir = Directory.CreateDirectory(Path.Combine(_root, "app", "bin")).FullName;
 
         var info = ManifestLoader.TryLoad(appDir, out var reason);
 
-        Assert.That(info, Is.Not.Null, reason);
-        Assert.That(info!.InstallRoot, Is.EqualTo(Path.GetFullPath(_root).TrimEnd(Path.DirectorySeparatorChar)));
-        Assert.That(info.Channel, Is.EqualTo("beta"), "the channel comes from the manifest, not a default");
-        Assert.That(info.IsPerUser, Is.False);
-        Assert.That(info.Architecture, Is.EqualTo(Architecture.ARM64));
-        Assert.That(info.ExecutableName, Is.EqualTo("bin/QuickNotes.exe"));
+        await Assert.That(info).IsNotNull().Because(reason ?? string.Empty);
+        await Assert.That(info!.InstallRoot).IsEqualTo(Path.GetFullPath(_root).TrimEnd(Path.DirectorySeparatorChar));
+        await Assert.That(info.Channel).IsEqualTo("beta").Because("the channel comes from the manifest, not a default");
+        await Assert.That(info.IsPerUser).IsFalse();
+        await Assert.That(info.Architecture).IsEqualTo(Architecture.ARM64);
+        await Assert.That(info.ExecutableName).IsEqualTo("bin/QuickNotes.exe");
     }
 
     [Test]
-    public void ManifestLoader_StopsAfterThreeLevels_AndExplainsWhy()
+    public async Task ManifestLoader_StopsAfterThreeLevels_AndExplainsWhy()
     {
         WriteManifest(_root, "stable", true);
         var deep = Directory.CreateDirectory(Path.Combine(_root, "a", "b", "c", "d")).FullName;
 
-        Assert.That(ManifestLoader.TryLoad(deep, out var reason), Is.Null);
-        Assert.That(reason, Does.Contain("not installed by Instella"));
+        await Assert.That(ManifestLoader.TryLoad(deep, out var reason)).IsNull();
+        await Assert.That(reason).Contains("not installed by Instella");
     }
 
     [Test]
-    public void UpdaterArgs_FromTheSdk_CarryParentPidAndPatchHash_AndNoServer()
+    public async Task UpdaterArgs_FromTheSdk_CarryParentPidAndPatchHash_AndNoServer()
     {
         var info = new InstellaInfo
         {
@@ -62,10 +60,10 @@ public class SdkContractTests
         var args = UpdaterLauncher.BuildArgs(update, new UpdateOptions { AdditionalArgs = ["--open", "x y"] }, info, parentPid: 4242);
         var list = args.ToArgumentList();
 
-        Assert.That(args.ParentPid, Is.EqualTo(4242));
-        Assert.That(args.PatchSha256, Is.EqualTo(update.PatchSha256));
-        Assert.That(list, Does.Not.Contain("--server-url"));
-        Assert.That(UpdaterArgs.Parse(list), Is.EqualTo(args));
+        await Assert.That(args.ParentPid).IsEqualTo(4242);
+        await Assert.That(args.PatchSha256).IsEqualTo(update.PatchSha256);
+        await Assert.That(list).DoesNotContain("--server-url");
+        await Assert.That(UpdaterArgs.Parse(list)).IsEqualTo(args);
     }
 
     private static void WriteManifest(string root, string channel, bool perUser)

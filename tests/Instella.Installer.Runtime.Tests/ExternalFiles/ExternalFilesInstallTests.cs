@@ -16,7 +16,7 @@ using Instella.Installer.Runtime.Installation.BuiltIn;
 using Instella.Installer.Runtime.Installation.ExternalFiles;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.ExternalFiles;
 
@@ -25,7 +25,7 @@ namespace Instella.Installer.Runtime.Tests.ExternalFiles;
 /// verification failures, refused locations, upgrade/repair skip rules, the swap and its rollback, crash
 /// recovery at both crash points, and dropped entries.
 /// </summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public class ExternalFilesInstallTests
 {
     private const string Url = "https://downloads.example.test/llm.gguf";
@@ -39,7 +39,7 @@ public class ExternalFilesInstallTests
     private FakePlatformServices _platform = null!;
     private readonly List<InstellaTestHarness> _harnesses = [];
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -47,7 +47,7 @@ public class ExternalFilesInstallTests
             : OperatingSystem.IsMacOS() ? Instella.Core.Platform.TargetPlatform.MacOS : Instella.Core.Platform.TargetPlatform.Linux);
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown()
     {
         foreach (var h in _harnesses) await h.DisposeAsync();
@@ -120,10 +120,10 @@ public class ExternalFilesInstallTests
 
     private static string Log(InstellaTestHarness h) => string.Join("\n", h.LogSink.Entries.Select(e => $"{e.Level} {e.Message}"));
 
-    private void AssertNoSiblings(string final)
+    private async Task AssertNoSiblings(string final)
     {
-        Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(final)), Is.False, "no partial file remains");
-        Assert.That(_fs.Exists(ExternalFilePaths.OldOf(final)), Is.False, "no previous copy remains");
+        await Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(final))).IsFalse().Because("no partial file remains");
+        await Assert.That(_fs.Exists(ExternalFilePaths.OldOf(final))).IsFalse().Because("no previous copy remains");
     }
 
     private bool JournalExists() => _fs.Exists(ExternalFilesJournal.PathOf(InstallPath));
@@ -148,41 +148,42 @@ public class ExternalFilesInstallTests
         var h = Harness("1.0", Declaration(new Ext(ModelPath, model, Name: "Example LLM")));
         h.AnswerDownload(Url, DownloadAnswer.Bytes(model));
 
-        Assert.That(await Install(h), Is.Zero, Log(h));
+        await Assert.That(await Install(h)).IsZero().Because(Log(h));
 
-        Assert.That(Live(Target()), Is.EqualTo(model));
-        AssertNoSiblings(Target());
-        Assert.That(JournalExists(), Is.False, "the journal goes with the install");
-        Assert.That(h.Downloads.Select(u => u.AbsoluteUri), Is.EqualTo(new[] { Url }));
+        await Assert.That(Live(Target())).IsEquivalentTo(model, CollectionOrdering.Matching);
+        await AssertNoSiblings(Target());
+        await Assert.That(JournalExists()).IsFalse().Because("the journal goes with the install");
+        await Assert.That(h.Downloads.Select(u => u.AbsoluteUri)).IsEquivalentTo(new[] { Url }, CollectionOrdering.Matching);
         var manifest = await Manifest();
-        Assert.That(manifest!.ManifestVersion, Is.EqualTo(4));
-        Assert.That(manifest.ExternalFiles, Is.EqualTo(new[]
+        await Assert.That(manifest!.ManifestVersion).IsEqualTo(4);
+        await Assert.That(manifest.ExternalFiles).IsEquivalentTo(new[]
         {
             new ManifestExternalFile("Example LLM", "LocalAppData", ModelPath, Sha(model), model.Length, false),
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task WithoutADeclaration_NothingIsDownloaded_AndNothingRecorded()
     {
         var h = Harness("1.0", declaration: null);
-        Assert.That(await Install(h), Is.Zero, Log(h));
-        Assert.That(h.Downloads, Is.Empty);
-        Assert.That((await Manifest())!.ExternalFiles, Is.Null);
+        await Assert.That(await Install(h)).IsZero().Because(Log(h));
+        await Assert.That(h.Downloads).IsEmpty();
+        await Assert.That((await Manifest())!.ExternalFiles).IsNull();
     }
 
     [Test]
     public async Task ARefusedDeclaration_FailsTheInstall_Exit10()
     {
         var h = Harness("1.0", """{"contractVersion":2,"files":[]}""");
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(Log(h), Does.Contain("Install the latest installer of the app"));
-        Assert.That(await Manifest(), Is.Null);
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(Log(h)).Contains("Install the latest installer of the app");
+        await Assert.That(await Manifest()).IsNull();
     }
 
-    [TestCase("hash")]
-    [TestCase("larger")]
-    [TestCase("shorter")]
+    [Test]
+    [Arguments("hash")]
+    [Arguments("larger")]
+    [Arguments("shorter")]
     public async Task ADownloadThatDoesNotMatch_FailsWithExit10_AndRollsBack(string kind)
     {
         var model = Bytes("model v1");
@@ -195,21 +196,21 @@ public class ExternalFilesInstallTests
         var h = Harness("1.0", Declaration(new Ext(ModelPath, model, Name: "Example LLM")));
         h.AnswerDownload(Url, DownloadAnswer.Bytes(served));
 
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
 
         var log = Log(h);
-        Assert.That(log, Does.Contain($"external file 'Example LLM' (LocalAppData/{ModelPath})"));
-        Assert.That(log, Does.Contain(kind switch
+        await Assert.That(log).Contains($"external file 'Example LLM' (LocalAppData/{ModelPath})");
+        await Assert.That(log).Contains(kind switch
         {
             "hash" => "its SHA-256 is",
             "larger" => "larger than the declared size",
             _ => "ended after 5 of the declared 8 bytes",
-        }));
-        Assert.That(_fs.Exists(Target()), Is.False, "nothing under the final name");
-        AssertNoSiblings(Target());
-        Assert.That(_fs.Exists(Path.Combine(InstallPath, "ExampleApp.exe")), Is.False, "the install is rolled back");
-        Assert.That(await Manifest(), Is.Null);
-        Assert.That(_fs.DirectoryExists(Path.GetDirectoryName(Target())!), Is.False, "the folders it created are removed");
+        });
+        await Assert.That(_fs.Exists(Target())).IsFalse().Because("nothing under the final name");
+        await AssertNoSiblings(Target());
+        await Assert.That(_fs.Exists(Path.Combine(InstallPath, "ExampleApp.exe"))).IsFalse().Because("the install is rolled back");
+        await Assert.That(await Manifest()).IsNull();
+        await Assert.That(_fs.DirectoryExists(Path.GetDirectoryName(Target())!)).IsFalse().Because("the folders it created are removed");
     }
 
     [Test]
@@ -221,10 +222,10 @@ public class ExternalFilesInstallTests
         {
             var h = Harness("1.0", Declaration(new Ext(ModelPath, model)));
             if (answer is not null) h.AnswerDownload(Url, answer);
-            Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-            Assert.That(Log(h), Does.Contain(expected).And.Contain(ModelPath));
-            Assert.That(_fs.Exists(Target()), Is.False);
-            AssertNoSiblings(Target());
+            await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+            await Assert.That(Log(h)).Contains(expected).And.Contains(ModelPath);
+            await Assert.That(_fs.Exists(Target())).IsFalse();
+            await AssertNoSiblings(Target());
         }
     }
 
@@ -234,20 +235,21 @@ public class ExternalFilesInstallTests
         var h = Harness("1.0", Declaration(new Ext(ModelPath, Bytes("m"))));
         h.AnswerDownload(Url, DownloadAnswer.Stall());
         h.DownloadStallTimeout = TimeSpan.FromMilliseconds(100);
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(Log(h), Does.Contain("no data arrived for 0.1 seconds"));
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(Log(h)).Contains("no data arrived for 0.1 seconds");
     }
 
     // ---- refused locations -----------------------------------------------------------------
 
-    [TestCase("LocalAppData")]
-    [TestCase("RoamingAppData")]
+    [Test]
+    [Arguments("LocalAppData")]
+    [Arguments("RoamingAppData")]
     public async Task AMachineWideInstall_RefusesAPerUserFolder(string folder)
     {
         var h = Harness("1.0", Declaration(new Ext(ModelPath, Bytes("m"), Folder: folder)), elevation: ElevationMode.SystemWide, elevated: true);
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure), Log(h));
-        Assert.That(Log(h), Does.Contain(KnownFolderResolver.UnavailableReason(Enum.Parse<KnownFolder>(folder), InstallationScope.SystemWide)));
-        Assert.That(h.Downloads, Is.Empty, "refused before anything is downloaded");
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure).Because(Log(h));
+        await Assert.That(Log(h)).Contains(KnownFolderResolver.UnavailableReason(Enum.Parse<KnownFolder>(folder), InstallationScope.SystemWide)!);
+        await Assert.That(h.Downloads).IsEmpty().Because("refused before anything is downloaded");
     }
 
     [Test]
@@ -256,8 +258,8 @@ public class ExternalFilesInstallTests
         var model = Bytes("m");
         var h = Harness("1.0", Declaration(new Ext(ModelPath, model, Folder: "ProgramData")), elevation: ElevationMode.SystemWide, elevated: true);
         h.AnswerDownload(Url, DownloadAnswer.Bytes(model));
-        Assert.That(await Install(h), Is.Zero, Log(h));
-        Assert.That(Live(Path.Combine(Known(KnownFolder.ProgramData, InstallationScope.SystemWide), "ExampleCorp", "models", "llm.gguf")), Is.EqualTo(model));
+        await Assert.That(await Install(h)).IsZero().Because(Log(h));
+        await Assert.That(Live(Path.Combine(Known(KnownFolder.ProgramData, InstallationScope.SystemWide), "ExampleCorp", "models", "llm.gguf"))).IsEquivalentTo(model, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -267,8 +269,8 @@ public class ExternalFilesInstallTests
         var installPath = Path.Combine(Known(KnownFolder.LocalAppData), "ExampleApp");
         var h = Harness("1.0", Declaration(new Ext("ExampleApp/models/llm.gguf", Bytes("m"))));
         var exit = await h.RunFullWithArgsAsync(["--install", "--silent", "--path", installPath]);
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(Log(h), Does.Contain("is the folder being installed, or inside it"));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(Log(h)).Contains("is the folder being installed, or inside it");
     }
 
     [Test]
@@ -276,8 +278,8 @@ public class ExternalFilesInstallTests
     {
         _fs.AddFile(Path.Combine(Known(KnownFolder.LocalAppData), "Other", InstellaOwnedPaths.InstalledManifest), Bytes("{}"));
         var h = Harness("1.0", Declaration(new Ext("Other/models/llm.gguf", Bytes("m"))));
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(Log(h), Does.Contain("Instella installation"));
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(Log(h)).Contains("Instella installation");
     }
 
     [Test]
@@ -285,16 +287,16 @@ public class ExternalFilesInstallTests
     {
         _fs.AddLink(Path.Combine(Known(KnownFolder.LocalAppData), "ExampleCorp"));
         var h = Harness("1.0", Declaration(new Ext(ModelPath, Bytes("m"))));
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(Log(h), Does.Contain("symbolic link or junction"));
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(Log(h)).Contains("symbolic link or junction");
     }
 
     [Test]
     public async Task AKnownFolderRootsSharedSubfolder_IsRefused()
     {
         var h = Harness("1.0", Declaration(new Ext("Microsoft/llm.gguf", Bytes("m"))));
-        Assert.That(await Install(h), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(h.Downloads, Is.Empty);
+        await Assert.That(await Install(h)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(h.Downloads).IsEmpty();
     }
 
     // ---- upgrade and repair ----------------------------------------------------------------
@@ -305,13 +307,13 @@ public class ExternalFilesInstallTests
         var model = Bytes("model v1");
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, model)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(model));
-        Assert.That(await Install(v1), Is.Zero, Log(v1));
+        await Assert.That(await Install(v1)).IsZero().Because(Log(v1));
 
         var v2 = Harness("2.0", Declaration(new Ext(ModelPath, model)));
-        Assert.That(await Install(v2), Is.Zero, Log(v2));
-        Assert.That(v2.Downloads, Is.Empty);
-        Assert.That(Live(Target()), Is.EqualTo(model));
-        Assert.That((await Manifest())!.ExternalFiles!.Single().Sha256, Is.EqualTo(Sha(model)));
+        await Assert.That(await Install(v2)).IsZero().Because(Log(v2));
+        await Assert.That(v2.Downloads).IsEmpty();
+        await Assert.That(Live(Target())).IsEquivalentTo(model, CollectionOrdering.Matching);
+        await Assert.That((await Manifest())!.ExternalFiles!.Single().Sha256).IsEqualTo(Sha(model));
     }
 
     [Test]
@@ -320,19 +322,19 @@ public class ExternalFilesInstallTests
         var model = Bytes("model v1");
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, model)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(model));
-        Assert.That(await Install(v1), Is.Zero, Log(v1));
+        await Assert.That(await Install(v1)).IsZero().Because(Log(v1));
 
         var intact = Harness("1.0", Declaration(new Ext(ModelPath, model)));
-        Assert.That(await Install(intact), Is.Zero, Log(intact));
-        Assert.That(intact.Downloads, Is.Empty, "an intact file is not downloaded again");
+        await Assert.That(await Install(intact)).IsZero().Because(Log(intact));
+        await Assert.That(intact.Downloads).IsEmpty().Because("an intact file is not downloaded again");
 
         _fs.AddFile(Target(), Bytes("model XX"));   // same size, other bytes
         var damaged = Harness("1.0", Declaration(new Ext(ModelPath, model)));
         damaged.AnswerDownload(Url, DownloadAnswer.Bytes(model));
-        Assert.That(await Install(damaged), Is.Zero, Log(damaged));
-        Assert.That(damaged.Downloads, Has.Count.EqualTo(1));
-        Assert.That(Live(Target()), Is.EqualTo(model));
-        AssertNoSiblings(Target());
+        await Assert.That(await Install(damaged)).IsZero().Because(Log(damaged));
+        await Assert.That(damaged.Downloads).Count().IsEqualTo(1);
+        await Assert.That(Live(Target())).IsEquivalentTo(model, CollectionOrdering.Matching);
+        await AssertNoSiblings(Target());
     }
 
     [Test]
@@ -341,7 +343,7 @@ public class ExternalFilesInstallTests
         var (old, @new) = (Bytes("model v1"), Bytes("model v2 bigger"));
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(old));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
 
         byte[]? oldDuringRun = null;
         var v2 = Harness("2.0", Declaration(new Ext(ModelPath, @new)), b => b.AddStep("observe", s => s.InStage(InstallStage.Register)
@@ -351,12 +353,12 @@ public class ExternalFilesInstallTests
                 return Task.FromResult(StepResult.Ok);
             }).NoRollbackNeeded("t")));
         v2.AnswerDownload(Url, DownloadAnswer.Bytes(@new));
-        Assert.That(await Install(v2), Is.Zero, Log(v2));
+        await Assert.That(await Install(v2)).IsZero().Because(Log(v2));
 
-        Assert.That(oldDuringRun, Is.EqualTo(old), "the previous file is kept aside until the install is final");
-        Assert.That(Live(Target()), Is.EqualTo(@new));
-        AssertNoSiblings(Target());
-        Assert.That((await Manifest())!.ExternalFiles!.Single().Sha256, Is.EqualTo(Sha(@new)));
+        await Assert.That(oldDuringRun).IsEquivalentTo(old, CollectionOrdering.Matching).Because("the previous file is kept aside until the install is final");
+        await Assert.That(Live(Target())).IsEquivalentTo(@new, CollectionOrdering.Matching);
+        await AssertNoSiblings(Target());
+        await Assert.That((await Manifest())!.ExternalFiles!.Single().Sha256).IsEqualTo(Sha(@new));
     }
 
     [Test]
@@ -365,17 +367,17 @@ public class ExternalFilesInstallTests
         var (old, @new) = (Bytes("model v1"), Bytes("model v2"));
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(old));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
 
         var v2 = Harness("2.0", Declaration(new Ext(ModelPath, @new)), b => b.AddStep("fail", s => s.InStage(InstallStage.Finalize)
             .Execute((_, _, _) => Task.FromResult(StepResult.Fail("boom"))).NoRollbackNeeded("t")));
         v2.AnswerDownload(Url, DownloadAnswer.Bytes(@new));
-        Assert.That(await Install(v2), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
+        await Assert.That(await Install(v2)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
 
-        Assert.That(Live(Target()), Is.EqualTo(old));
-        AssertNoSiblings(Target());
-        Assert.That(JournalExists(), Is.False);
-        Assert.That((await Manifest())!.Version, Is.EqualTo(new Version(1, 0, 0)));
+        await Assert.That(Live(Target())).IsEquivalentTo(old, CollectionOrdering.Matching);
+        await AssertNoSiblings(Target());
+        await Assert.That(JournalExists()).IsFalse();
+        await Assert.That((await Manifest())!.Version).IsEqualTo(new Version(1, 0, 0));
     }
 
     [Test]
@@ -384,16 +386,16 @@ public class ExternalFilesInstallTests
         var (old, @new) = (Bytes("model v1"), Bytes("model v2"));
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(old));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
 
         var v2 = Harness("2.0", Declaration(new Ext(ModelPath, @new)), upgradeProgram: true);
         v2.AnswerDownload(Url, DownloadAnswer.Bytes(@new));
         v2.WhenProgramRuns(_ => ProgramOutcome.Exit(1));
-        Assert.That(await Install(v2), Is.EqualTo((int)InstellaExitCode.InstallAppUpgradeFailed));
+        await Assert.That(await Install(v2)).IsEqualTo((int)InstellaExitCode.InstallAppUpgradeFailed);
 
-        Assert.That(Live(Target()), Is.EqualTo(old));
-        AssertNoSiblings(Target());
-        Assert.That((await Manifest())!.ExternalFiles!.Single().Sha256, Is.EqualTo(Sha(old)));
+        await Assert.That(Live(Target())).IsEquivalentTo(old, CollectionOrdering.Matching);
+        await AssertNoSiblings(Target());
+        await Assert.That((await Manifest())!.ExternalFiles!.Single().Sha256).IsEqualTo(Sha(old));
     }
 
     // ---- crash recovery --------------------------------------------------------------------
@@ -404,7 +406,7 @@ public class ExternalFilesInstallTests
         var (old, @new) = (Bytes("model v1"), Bytes("model v2"));
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(old));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
 
         InMemoryFileSystem? crash = null;
         var v2 = Harness("2.0", Declaration(new Ext(ModelPath, @new)), b => b.AddStep("crash", s => s.InStage(InstallStage.Register)
@@ -414,14 +416,14 @@ public class ExternalFilesInstallTests
                 return Task.FromResult(StepResult.Ok);
             }).NoRollbackNeeded("t")));
         v2.AnswerDownload(Url, DownloadAnswer.Bytes(@new));
-        Assert.That(await Install(v2), Is.Zero);
-        Assert.That(crash!.Exists(ExternalFilePaths.OldOf(Target())), Is.True, "the image is after the swap");
+        await Assert.That(await Install(v2)).IsZero();
+        await Assert.That(crash!.Exists(ExternalFilePaths.OldOf(Target()))).IsTrue().Because("the image is after the swap");
 
         await RecoverAsync(crash);
 
-        Assert.That(crash.Snapshot()[Path.GetFullPath(Target())], Is.EqualTo(old));
-        Assert.That(crash.Exists(ExternalFilePaths.OldOf(Target())), Is.False);
-        Assert.That(crash.Exists(ExternalFilesJournal.PathOf(InstallPath)), Is.False);
+        await Assert.That(crash.Snapshot()[Path.GetFullPath(Target())]).IsEquivalentTo(old, CollectionOrdering.Matching);
+        await Assert.That(crash.Exists(ExternalFilePaths.OldOf(Target()))).IsFalse();
+        await Assert.That(crash.Exists(ExternalFilesJournal.PathOf(InstallPath))).IsFalse();
     }
 
     [Test]
@@ -430,7 +432,7 @@ public class ExternalFilesInstallTests
         var (old, @new) = (Bytes("model v1"), Bytes("model v2"));
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(old));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
 
         InMemoryFileSystem? crash = null;
         var v2 = Harness("2.0", Declaration(new Ext(ModelPath, @new)), b => b.AddStep("crash", s => s.InStage(InstallStage.Finalize)
@@ -440,14 +442,14 @@ public class ExternalFilesInstallTests
                 return Task.FromResult(StepResult.Ok);
             }).NoRollbackNeeded("t")));
         v2.AnswerDownload(Url, DownloadAnswer.Bytes(@new));
-        Assert.That(await Install(v2), Is.Zero);
-        Assert.That(crash!.Exists(ExternalFilePaths.OldOf(Target())), Is.True, "the image is before the clean-up");
+        await Assert.That(await Install(v2)).IsZero();
+        await Assert.That(crash!.Exists(ExternalFilePaths.OldOf(Target()))).IsTrue().Because("the image is before the clean-up");
 
         await RecoverAsync(crash);
 
-        Assert.That(crash.Snapshot()[Path.GetFullPath(Target())], Is.EqualTo(@new));
-        Assert.That(crash.Exists(ExternalFilePaths.OldOf(Target())), Is.False);
-        Assert.That(crash.Exists(ExternalFilesJournal.PathOf(InstallPath)), Is.False);
+        await Assert.That(crash.Snapshot()[Path.GetFullPath(Target())]).IsEquivalentTo(@new, CollectionOrdering.Matching);
+        await Assert.That(crash.Exists(ExternalFilePaths.OldOf(Target()))).IsFalse();
+        await Assert.That(crash.Exists(ExternalFilesJournal.PathOf(InstallPath))).IsFalse();
     }
 
     [Test]
@@ -462,12 +464,12 @@ public class ExternalFilesInstallTests
                 return Task.FromResult(StepResult.Ok);
             }).NoRollbackNeeded("t")));
         h.AnswerDownload(Url, DownloadAnswer.Bytes(model));
-        Assert.That(await Install(h), Is.Zero);
+        await Assert.That(await Install(h)).IsZero();
 
         await RecoverAsync(crash!);
 
-        Assert.That(crash!.Exists(Target()), Is.False);
-        Assert.That(crash.DirectoryExists(Path.Combine(Known(KnownFolder.LocalAppData), "ExampleCorp")), Is.False, "the folders it created go");
+        await Assert.That(crash!.Exists(Target())).IsFalse();
+        await Assert.That(crash.DirectoryExists(Path.Combine(Known(KnownFolder.LocalAppData), "ExampleCorp"))).IsFalse().Because("the folders it created go");
     }
 
     [Test]
@@ -476,7 +478,7 @@ public class ExternalFilesInstallTests
         var (old, @new) = (Bytes("model v1"), Bytes("model v2"));
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(old));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
 
         // A crashed v2 run: the new file swapped in, the journal written, the manifest still v1.
         _fs.AddFile(ExternalFilePaths.OldOf(Target()), old);
@@ -486,10 +488,10 @@ public class ExternalFilesInstallTests
 
         // Another repair of v1 runs recovery first.
         var repair = Harness("1.0", Declaration(new Ext(ModelPath, old)));
-        Assert.That(await Install(repair), Is.Zero, Log(repair));
-        Assert.That(Live(Target()), Is.EqualTo(old));
-        AssertNoSiblings(Target());
-        Assert.That(repair.Downloads, Is.Empty);
+        await Assert.That(await Install(repair)).IsZero().Because(Log(repair));
+        await Assert.That(Live(Target())).IsEquivalentTo(old, CollectionOrdering.Matching);
+        await AssertNoSiblings(Target());
+        await Assert.That(repair.Downloads).IsEmpty();
     }
 
     [Test]
@@ -498,7 +500,7 @@ public class ExternalFilesInstallTests
         var old = Bytes("model v1");
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(old));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
         _fs.AddFile(ExternalFilePaths.OldOf(Target()), old);
         _fs.AddFile(Target(), Bytes("model v2"));
         await ExternalFilesJournal.WriteAsync(_fs, ExternalFilesJournal.Create(InstallPath, new Version(2, 0),
@@ -506,8 +508,8 @@ public class ExternalFilesInstallTests
 
         var h = Harness("1.0", Declaration(new Ext(ModelPath, old)));
         await h.RunFullWithArgsAsync(["--recover", "--path", InstallPath, "--silent"]);
-        Assert.That(Live(Target()), Is.EqualTo(old), Log(h));
-        Assert.That(JournalExists(), Is.False);
+        await Assert.That(Live(Target())).IsEquivalentTo(old, CollectionOrdering.Matching).Because(Log(h));
+        await Assert.That(JournalExists()).IsFalse();
     }
 
     // ---- dropped entries -------------------------------------------------------------------
@@ -520,18 +522,18 @@ public class ExternalFilesInstallTests
         var v1 = Harness("1.0", Declaration(new Ext("ExampleCorp/models/deep/a.bin", a), new Ext("Shared/b.bin", b, Url: urlB, Shared: true)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(a));
         v1.AnswerDownload(urlB, DownloadAnswer.Bytes(b));
-        Assert.That(await Install(v1), Is.Zero, Log(v1));
+        await Assert.That(await Install(v1)).IsZero().Because(Log(v1));
         _fs.AddFile(Target("ExampleCorp/keep.txt"), Bytes("not ours"));
 
         var v2 = Harness("2.0", Declaration());
-        Assert.That(await Install(v2), Is.Zero, Log(v2));
+        await Assert.That(await Install(v2)).IsZero().Because(Log(v2));
 
-        Assert.That(_fs.Exists(Target("ExampleCorp/models/deep/a.bin")), Is.False);
-        Assert.That(_fs.DirectoryExists(Path.Combine(Known(KnownFolder.LocalAppData), "ExampleCorp", "models")), Is.False, "empty parents go");
-        Assert.That(_fs.Exists(Target("ExampleCorp/keep.txt")), Is.True, "a folder with other files stays");
-        Assert.That(Live(Target("Shared/b.bin")), Is.EqualTo(b), "a shared file is kept");
-        Assert.That(_fs.DirectoryExists(Known(KnownFolder.LocalAppData)), Is.True, "never the known folder");
-        Assert.That((await Manifest())!.ExternalFiles, Is.Null);
+        await Assert.That(_fs.Exists(Target("ExampleCorp/models/deep/a.bin"))).IsFalse();
+        await Assert.That(_fs.DirectoryExists(Path.Combine(Known(KnownFolder.LocalAppData), "ExampleCorp", "models"))).IsFalse().Because("empty parents go");
+        await Assert.That(_fs.Exists(Target("ExampleCorp/keep.txt"))).IsTrue().Because("a folder with other files stays");
+        await Assert.That(Live(Target("Shared/b.bin"))).IsEquivalentTo(b, CollectionOrdering.Matching).Because("a shared file is kept");
+        await Assert.That(_fs.DirectoryExists(Known(KnownFolder.LocalAppData))).IsTrue().Because("never the known folder");
+        await Assert.That((await Manifest())!.ExternalFiles).IsNull();
     }
 
     [Test]
@@ -540,31 +542,31 @@ public class ExternalFilesInstallTests
         var a = Bytes("model a");
         var v1 = Harness("1.0", Declaration(new Ext(ModelPath, a)));
         v1.AnswerDownload(Url, DownloadAnswer.Bytes(a));
-        Assert.That(await Install(v1), Is.Zero);
+        await Assert.That(await Install(v1)).IsZero();
 
         var v2 = Harness("2.0", declaration: null, b => b.AddStep("fail", s => s.InStage(InstallStage.Finalize)
             .Execute((_, _, _) => Task.FromResult(StepResult.Fail("boom"))).NoRollbackNeeded("t")));
-        Assert.That(await Install(v2), Is.Not.Zero);
-        Assert.That(Live(Target()), Is.EqualTo(a));
-        Assert.That((await Manifest())!.ExternalFiles, Has.Count.EqualTo(1));
+        await Assert.That(await Install(v2)).IsNotZero();
+        await Assert.That(Live(Target())).IsEquivalentTo(a, CollectionOrdering.Matching);
+        await Assert.That((await Manifest())!.ExternalFiles).Count().IsEqualTo(1);
     }
 
     // ---- preview and wizard ----------------------------------------------------------------
 
     [Test]
-    public void TheStep_RunsRightAfterExtractPayload_AndPreviewListsIt()
+    public async Task TheStep_RunsRightAfterExtractPayload_AndPreviewListsIt()
     {
         var names = OfflineInstallRunner.BuildDefaultSteps().Select(s => s.Name).ToList();
-        Assert.That(names.IndexOf(ExternalFilesStep.StepName), Is.EqualTo(names.IndexOf("extract-payload") + 1));
+        await Assert.That(names.IndexOf(ExternalFilesStep.StepName)).IsEqualTo(names.IndexOf("extract-payload") + 1);
 
         var config = ((InstellaInstallerImpl)InstellaInstaller.Create().WithApp("A", "com.a", new Version(1, 0))
             .WithExecutableName("A.exe").Build()).ConfigForTests;
         var preview = global::Instella.Installer.Runtime.Runners.PreviewStepLists.Build(config, InstallerMode.FirstInstall).Select(s => s.Name);
-        Assert.That(preview, Does.Contain(ExternalFilesStep.StepName));
+        await Assert.That(preview).Contains(ExternalFilesStep.StepName);
     }
 
     [Test]
-    public void TheWizard_ShowsDownloadingTheFile_WithByteProgress()
+    public async Task TheWizard_ShowsDownloadingTheFile_WithByteProgress()
     {
         var entry = new ExternalFileEntry
         {
@@ -572,11 +574,11 @@ public class ExternalFilesInstallTests
             Folder = "LocalAppData", Path = ModelPath,
         };
         var status = ExternalFilesStep.Status(entry, 1024L * 1024 * 1024);
-        Assert.That(status, Is.EqualTo("Downloading Example LLM… (1.0 GB of 4.0 GB)"));
+        await Assert.That(status).IsEqualTo("Downloading Example LLM… (1.0 GB of 4.0 GB)");
         var shown = global::Instella.Installer.Runtime.Runners.InteractiveInstallRunner.HostProgressSink.Format(
             new OverallProgress(0.3, InstallStage.Extract, ExternalFilesStep.StepName, status),
             StepDisplayNames.Map(OfflineInstallRunner.BuildDefaultSteps()));
-        Assert.That(shown, Is.EqualTo(status));
-        Assert.That(StepDisplayNames.Map(OfflineInstallRunner.BuildDefaultSteps())[ExternalFilesStep.StepName], Is.EqualTo("Downloading files"));
+        await Assert.That(shown).IsEqualTo(status);
+        await Assert.That(StepDisplayNames.Map(OfflineInstallRunner.BuildDefaultSteps())[ExternalFilesStep.StepName]).IsEqualTo("Downloading files");
     }
 }

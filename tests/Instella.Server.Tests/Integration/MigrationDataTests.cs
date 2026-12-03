@@ -4,12 +4,11 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Integration;
 
 /// <summary>Migrations keep the data of an existing server: rows written by an older schema mean the same afterwards.</summary>
-[TestFixture]
 public class MigrationDataTests
 {
     [Test]
@@ -34,9 +33,9 @@ public class MigrationDataTests
         await migrator.MigrateAsync();
 
         var states = await db.VersionBuilds.OrderBy(b => b.Id).Select(b => b.State).ToListAsync();
-        Assert.That(states, Is.EqualTo(new[] { BuildState.Published, BuildState.Draft }));
+        await Assert.That(states).IsEquivalentTo(new[] { BuildState.Published, BuildState.Draft }, CollectionOrdering.Matching);
         var package = await db.Packages.SingleAsync();
-        Assert.That(package.ReleaseApproval, Is.EqualTo(ReleaseApproval.Automatic), "existing packages keep publishing at once");
-        Assert.That(package.ReleaseDelayMinutes, Is.EqualTo(1440));
+        await Assert.That(package.ReleaseApproval).IsEqualTo(ReleaseApproval.Automatic).Because("existing packages keep publishing at once");
+        await Assert.That(package.ReleaseDelayMinutes).IsEqualTo(1440);
     }
 }

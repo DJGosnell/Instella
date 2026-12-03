@@ -8,103 +8,105 @@ using Instella.Installer.Runtime.UI;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Runtime.UI.Windows;
 using Instella.Installer.Runtime.UI.Windows.Widgets;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Core.Executors;
 
 namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 
 /// <summary>The Instella logo: embedded resources, the fallback window icon and the Welcome brand image.</summary>
-[TestFixture]
 public sealed class InstellaBrandingTests
 {
     [Test]
-    public void TheIconAndLogo_AreEmbedded()
+    public async Task TheIconAndLogo_AreEmbedded()
     {
-        Assert.That(InstellaBranding.ReadIcon(), Is.Not.Null.And.Not.Empty);
+        await Assert.That(InstellaBranding.ReadIcon()).IsNotNull().And.IsNotEmpty();
         using var logo = typeof(InstellaBranding).Assembly.GetManifestResourceStream(InstellaBranding.LogoResource);
-        Assert.That(logo, Is.Not.Null);
+        await Assert.That(logo).IsNotNull();
     }
 
-    [TestCase(16, 16)]
-    [TestCase(30, 32)]
-    [TestCase(32, 32)]
-    [TestCase(200, 256)]
-    [TestCase(512, 256)]
-    public void SelectImage_PicksTheSmallestAtLeastAsBig_ElseTheBiggest(int size, int expected)
+    [Test]
+    [Arguments(16, 16)]
+    [Arguments(30, 32)]
+    [Arguments(32, 32)]
+    [Arguments(200, 256)]
+    [Arguments(512, 256)]
+    public async Task SelectImage_PicksTheSmallestAtLeastAsBig_ElseTheBiggest(int size, int expected)
     {
         var ico = InstellaBranding.ReadIcon()!;
 
         var image = Win32Branding.SelectImage(ico, size);
 
-        Assert.That(image, Is.Not.Null);
+        await Assert.That(image).IsNotNull();
         var entry = Enumerable.Range(0, BitConverter.ToUInt16(ico, 4))
             .Select(i => (Width: ico[6 + (16 * i)] == 0 ? 256 : ico[6 + (16 * i)], Offset: BitConverter.ToInt32(ico, 6 + (16 * i) + 12)))
             .Single(e => e.Offset == image!.Value.Offset);
-        Assert.That(entry.Width, Is.EqualTo(expected));
+        await Assert.That(entry.Width).IsEqualTo(expected);
     }
 
     [Test]
-    public void SelectImage_RefusesAMalformedFile()
+    public async Task SelectImage_RefusesAMalformedFile()
     {
-        Assert.That(Win32Branding.SelectImage([], 32), Is.Null);
-        Assert.That(Win32Branding.SelectImage([0, 0, 2, 0, 1, 0], 32), Is.Null, "a cursor, not an icon");
+        await Assert.That(Win32Branding.SelectImage([], 32)).IsNull();
+        await Assert.That(Win32Branding.SelectImage([0, 0, 2, 0, 1, 0], 32)).IsNull().Because("a cursor, not an icon");
         var truncated = InstellaBranding.ReadIcon()!.AsSpan(0, 200).ToArray();
-        Assert.That(Win32Branding.SelectImage(truncated, 32), Is.Null, "an image beyond the end of the file");
+        await Assert.That(Win32Branding.SelectImage(truncated, 32)).IsNull().Because("an image beyond the end of the file");
     }
 
     [Test]
-    [Platform("Win")]
+    [RunOn(OS.Windows)]
     [SupportedOSPlatform("windows")]
-    public void FallbackIcon_IsCreated()
+    public async Task FallbackIcon_IsCreated()
     {
         var icon = Win32Branding.CreateFallbackIcon(32);
 
-        Assert.That(icon, Is.Not.EqualTo((nint)0));
+        await Assert.That(icon).IsNotEqualTo((nint)0);
         Win32.DestroyIcon(icon);
     }
 
-    [TestCase(256, 256, 64, 64, 64, 64)]
-    [TestCase(200, 100, 64, 64, 64, 32)]
-    [TestCase(32, 32, 64, 64, 32, 32)]
-    [TestCase(256, 256, 0, 0, 256, 256)]
-    public void FitWithin_ScalesDownOnly_KeepingTheAspectRatio(int w, int h, int maxW, int maxH, int expectedW, int expectedH)
+    [Test]
+    [Arguments(256, 256, 64, 64, 64, 64)]
+    [Arguments(200, 100, 64, 64, 64, 32)]
+    [Arguments(32, 32, 64, 64, 32, 32)]
+    [Arguments(256, 256, 0, 0, 256, 256)]
+    public async Task FitWithin_ScalesDownOnly_KeepingTheAspectRatio(int w, int h, int maxW, int maxH, int expectedW, int expectedH)
     {
-        Assert.That(GdiPlusImageLoader.FitWithin(w, h, maxW, maxH), Is.EqualTo((expectedW, expectedH)));
+        await Assert.That(GdiPlusImageLoader.FitWithin(w, h, maxW, maxH)).IsEqualTo((expectedW, expectedH));
     }
 
     [Test]
-    [Platform("Win")]
-    [Apartment(ApartmentState.STA)]
+    [RunOn(OS.Windows)]
+    [STAThreadExecutor]
     [SupportedOSPlatform("windows")]
-    public void Logo_LoadsScaledToTheSlot()
+    public async Task Logo_LoadsScaledToTheSlot()
     {
         // A STATIC control crops an image bigger than its slot: the 256 px logo must be scaled.
         using var bitmap = GdiPlusImageLoader.Load(InstellaBranding.Logo, 500, 64, Win32Branding.DialogBackgroundArgb());
 
-        Assert.That(bitmap, Is.Not.Null);
-        Assert.That((bitmap!.Width, bitmap.Height), Is.EqualTo((64, 64)));
+        await Assert.That(bitmap).IsNotNull();
+        await Assert.That((bitmap!.Width, bitmap.Height)).IsEqualTo((64, 64));
     }
 
     [Test]
-    public void WelcomePage_ShowsTheInstellaLogo_ByDefault()
+    public async Task WelcomePage_ShowsTheInstellaLogo_ByDefault()
     {
         var page = InteractivePages.BuildWelcomePage(Config(b => { }));
 
         var image = page.Widgets.OfType<BrandImage>().Single();
-        Assert.That(page.Widgets[0], Is.SameAs(image), "the logo is at the top");
-        Assert.That(image.Source, Is.SameAs(InstellaBranding.Logo));
-        Assert.That(image.MaxHeight, Is.EqualTo(InteractivePages.WelcomeBrandImageHeight));
+        await Assert.That(page.Widgets[0]).IsSameReferenceAs(image).Because("the logo is at the top");
+        await Assert.That(image.Source).IsSameReferenceAs(InstellaBranding.Logo);
+        await Assert.That(image.MaxHeight).IsEqualTo(InteractivePages.WelcomeBrandImageHeight);
     }
 
     [Test]
-    public void WelcomePage_ShowsTheAuthorsImage_OrNone()
+    public async Task WelcomePage_ShowsTheAuthorsImage_OrNone()
     {
         var own = ImageSource.FromBytes([1, 2, 3]);
 
         var custom = InteractivePages.BuildWelcomePage(Config(b => b.WithBrandImage(own)));
         var none = InteractivePages.BuildWelcomePage(Config(b => b.WithBrandImage(null)));
 
-        Assert.That(custom.Widgets.OfType<BrandImage>().Single().Source, Is.SameAs(own));
-        Assert.That(none.Widgets.OfType<BrandImage>(), Is.Empty);
+        await Assert.That(custom.Widgets.OfType<BrandImage>().Single().Source).IsSameReferenceAs(own);
+        await Assert.That(none.Widgets.OfType<BrandImage>()).IsEmpty();
     }
 
     private static FrozenConfig Config(Action<InstallerBuilder> configure)

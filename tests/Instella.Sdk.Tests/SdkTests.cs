@@ -1,19 +1,17 @@
 using Instella.Core.Update;
 using Instella.Sdk;
-using NUnit.Framework;
 
 namespace Instella.Sdk.Tests;
 
 /// <summary>
 /// Tests for the Instella SDK public API.
 /// </summary>
-[TestFixture]
 public class SdkTests
 {
     #region InstellaInfo Tests
 
     [Test]
-    public void InstellaInfo_CanBeCreated()
+    public async Task InstellaInfo_CanBeCreated()
     {
         var info = new InstellaInfo
         {
@@ -25,19 +23,19 @@ public class SdkTests
             Channel = "stable"
         };
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(info.AppName, Is.EqualTo("TestApp"));
-            Assert.That(info.AppId, Is.EqualTo("com.test.app"));
-            Assert.That(info.Version, Is.EqualTo(new Version(1, 0, 0)));
-            Assert.That(info.InstallRoot, Is.EqualTo("/path/to/app"));
-            Assert.That(info.ServerUrl, Is.EqualTo("https://example.com"));
-            Assert.That(info.Channel, Is.EqualTo("stable"));
-        });
+            await Assert.That(info.AppName).IsEqualTo("TestApp");
+            await Assert.That(info.AppId).IsEqualTo("com.test.app");
+            await Assert.That(info.Version).IsEqualTo(new Version(1, 0, 0));
+            await Assert.That(info.InstallRoot).IsEqualTo("/path/to/app");
+            await Assert.That(info.ServerUrl).IsEqualTo("https://example.com");
+            await Assert.That(info.Channel).IsEqualTo("stable");
+        }
     }
 
     [Test]
-    public void InstellaInfo_ChannelDefaultsToStable()
+    public async Task InstellaInfo_ChannelDefaultsToStable()
     {
         var info = new InstellaInfo
         {
@@ -48,7 +46,7 @@ public class SdkTests
             ServerUrl = "https://example.com"
         };
 
-        Assert.That(info.Channel, Is.EqualTo("stable"));
+        await Assert.That(info.Channel).IsEqualTo("stable");
     }
 
     #endregion
@@ -56,23 +54,23 @@ public class SdkTests
     #region UpdateOptions Tests
 
     [Test]
-    public void UpdateOptions_HasCorrectDefaults()
+    public async Task UpdateOptions_HasCorrectDefaults()
     {
         var options = new UpdateOptions();
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(options.AllowForceClose, Is.True);
-            Assert.That(options.GracefulCloseTimeout, Is.EqualTo(TimeSpan.FromSeconds(30)));
-            Assert.That(options.RestartAfterUpdate, Is.True);
-            Assert.That(options.Silent, Is.False);
-            Assert.That(options.PreferPatch, Is.True);
-            Assert.That(options.AdditionalArgs, Is.Null);
-        });
+            await Assert.That(options.AllowForceClose).IsTrue();
+            await Assert.That(options.GracefulCloseTimeout).IsEqualTo(TimeSpan.FromSeconds(30));
+            await Assert.That(options.RestartAfterUpdate).IsTrue();
+            await Assert.That(options.Silent).IsFalse();
+            await Assert.That(options.PreferPatch).IsTrue();
+            await Assert.That(options.AdditionalArgs).IsNull();
+        }
     }
 
     [Test]
-    public void UpdateOptions_CanBeCustomized()
+    public async Task UpdateOptions_CanBeCustomized()
     {
         var options = new UpdateOptions
         {
@@ -84,15 +82,15 @@ public class SdkTests
             AdditionalArgs = ["--updated", "--silent"]
         };
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(options.AllowForceClose, Is.False);
-            Assert.That(options.GracefulCloseTimeout, Is.EqualTo(TimeSpan.FromMinutes(2)));
-            Assert.That(options.RestartAfterUpdate, Is.False);
-            Assert.That(options.Silent, Is.True);
-            Assert.That(options.PreferPatch, Is.False);
-            Assert.That(options.AdditionalArgs, Is.EquivalentTo(new[] { "--updated", "--silent" }));
-        });
+            await Assert.That(options.AllowForceClose).IsFalse();
+            await Assert.That(options.GracefulCloseTimeout).IsEqualTo(TimeSpan.FromMinutes(2));
+            await Assert.That(options.RestartAfterUpdate).IsFalse();
+            await Assert.That(options.Silent).IsTrue();
+            await Assert.That(options.PreferPatch).IsFalse();
+            await Assert.That(options.AdditionalArgs).IsEquivalentTo(new[] { "--updated", "--silent" });
+        }
     }
 
     #endregion
@@ -100,7 +98,7 @@ public class SdkTests
     #region UpdateInfo Tests
 
     [Test]
-    public void UpdateInfo_CanBeCreated()
+    public async Task UpdateInfo_CanBeCreated()
     {
         var info = new UpdateInfo
         {
@@ -110,17 +108,17 @@ public class SdkTests
             Channel = "stable"
         };
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(info.Version, Is.EqualTo(new Version(2, 0, 0)));
-            Assert.That(info.Changelog, Is.EqualTo("New features!"));
-            Assert.That(info.FullSize, Is.EqualTo(50_000_000));
-            Assert.That(info.Channel, Is.EqualTo("stable"));
-        });
+            await Assert.That(info.Version).IsEqualTo(new Version(2, 0, 0));
+            await Assert.That(info.Changelog).IsEqualTo("New features!");
+            await Assert.That(info.FullSize).IsEqualTo(50_000_000);
+            await Assert.That(info.Channel).IsEqualTo("stable");
+        }
     }
 
     [Test]
-    public void UpdateInfo_PatchFieldsOptional()
+    public async Task UpdateInfo_PatchFieldsOptional()
     {
         var info = new UpdateInfo
         {
@@ -129,17 +127,17 @@ public class SdkTests
             FullSize = 50_000_000,
         };
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(info.PatchAvailable, Is.False);
-            Assert.That(info.PatchSize, Is.Null);
-            Assert.That(info.PatchSha256, Is.Null);
-            Assert.That(info.Mandatory, Is.False);
-        });
+            await Assert.That(info.PatchAvailable).IsFalse();
+            await Assert.That(info.PatchSize).IsNull();
+            await Assert.That(info.PatchSha256).IsNull();
+            await Assert.That(info.Mandatory).IsFalse();
+        }
     }
 
     [Test]
-    public void UpdateInfo_PatchAvailableWhenSizeProvided()
+    public async Task UpdateInfo_PatchAvailableWhenSizeProvided()
     {
         var info = new UpdateInfo
         {
@@ -151,16 +149,16 @@ public class SdkTests
             PatchSha256 = "def456"
         };
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(info.PatchAvailable, Is.True);
-            Assert.That(info.PatchSize, Is.EqualTo(1_000_000));
-            Assert.That(info.PatchSha256, Is.EqualTo("def456"));
-        });
+            await Assert.That(info.PatchAvailable).IsTrue();
+            await Assert.That(info.PatchSize).IsEqualTo(1_000_000);
+            await Assert.That(info.PatchSha256).IsEqualTo("def456");
+        }
     }
 
     [Test]
-    public void UpdateInfo_ChannelDefaultsToStable()
+    public async Task UpdateInfo_ChannelDefaultsToStable()
     {
         var info = new UpdateInfo
         {
@@ -169,7 +167,7 @@ public class SdkTests
             FullSize = 1000,
         };
 
-        Assert.That(info.Channel, Is.EqualTo("stable"));
+        await Assert.That(info.Channel).IsEqualTo("stable");
     }
 
     #endregion
@@ -177,20 +175,20 @@ public class SdkTests
     #region UpdateCheckResult Tests
 
     [Test]
-    public void UpdateCheckResult_NoUpdateAvailable()
+    public async Task UpdateCheckResult_NoUpdateAvailable()
     {
         var result = new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, null);
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.UpdateAvailable, Is.False);
-            Assert.That(result.Update, Is.Null);
-            Assert.That(result.Error, Is.Null);
-        });
+            await Assert.That(result.UpdateAvailable).IsFalse();
+            await Assert.That(result.Update).IsNull();
+            await Assert.That(result.Error).IsNull();
+        }
     }
 
     [Test]
-    public void UpdateCheckResult_UpdateAvailable()
+    public async Task UpdateCheckResult_UpdateAvailable()
     {
         var updateInfo = new UpdateInfo
         {
@@ -201,26 +199,26 @@ public class SdkTests
 
         var result = new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, updateInfo, null);
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.UpdateAvailable, Is.True);
-            Assert.That(result.Update, Is.Not.Null);
-            Assert.That(result.Update!.Version, Is.EqualTo(new Version(2, 0, 0)));
-            Assert.That(result.Error, Is.Null);
-        });
+            await Assert.That(result.UpdateAvailable).IsTrue();
+            await Assert.That(result.Update).IsNotNull();
+            await Assert.That(result.Update!.Version).IsEqualTo(new Version(2, 0, 0));
+            await Assert.That(result.Error).IsNull();
+        }
     }
 
     [Test]
-    public void UpdateCheckResult_ErrorState()
+    public async Task UpdateCheckResult_ErrorState()
     {
         var result = new UpdateCheckResult(UpdateCheckStatus.Failed, null, "Network error");
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(result.UpdateAvailable, Is.False);
-            Assert.That(result.Update, Is.Null);
-            Assert.That(result.Error, Is.EqualTo("Network error"));
-        });
+            await Assert.That(result.UpdateAvailable).IsFalse();
+            await Assert.That(result.Update).IsNull();
+            await Assert.That(result.Error).IsEqualTo("Network error");
+        }
     }
 
     #endregion

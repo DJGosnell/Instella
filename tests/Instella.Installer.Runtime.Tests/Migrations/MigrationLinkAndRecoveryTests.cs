@@ -13,17 +13,17 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Migrations;
 
 /// <summary>Symbolic links and junctions are never followed; BeforeCommit undo survives a crash.</summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public class MigrationLinkAndRecoveryTests
 {
     private MigrationTestBed _bed = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _bed = new MigrationTestBed();
@@ -43,7 +43,7 @@ public class MigrationLinkAndRecoveryTests
     {
         _bed.FileSystem.AddLink(P("Linked"));
         var result = await Run(t => t.DeleteFilesAsync(t.Folder(KnownFolder.LocalAppData, "Linked"), ["x.exe"], default));
-        Assert.That(result.Reason, Does.Contain("symbolic link or junction"));
+        await Assert.That(result.Reason).Contains("symbolic link or junction");
     }
 
     [Test]
@@ -52,8 +52,8 @@ public class MigrationLinkAndRecoveryTests
         _bed.FileSystem.AddLink(P("Vendor"));
         _bed.AddFile(KnownFolder.LocalAppData, "Vendor/App/x.exe");
         var result = await Run(t => t.DeleteFilesAsync(t.Folder(KnownFolder.LocalAppData, "Vendor/App"), ["x.exe"], default));
-        Assert.That(result.Reason, Does.Contain("symbolic link or junction"));
-        Assert.That(_bed.FileSystem.Exists(P("Vendor/App/x.exe")), Is.True);
+        await Assert.That(result.Reason).Contains("symbolic link or junction");
+        await Assert.That(_bed.FileSystem.Exists(P("Vendor/App/x.exe"))).IsTrue();
     }
 
     [Test]
@@ -62,9 +62,9 @@ public class MigrationLinkAndRecoveryTests
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/plugins/old.dll");
         _bed.FileSystem.AddLink(P("ExampleApp/plugins"));
         var result = await Run(t => t.DeleteFilesAsync(t.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe", "plugins/old.dll"], default));
-        Assert.That(result.Reason, Does.Contain("goes through the link"));
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe")), Is.True, "checked before the first delete");
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/plugins/old.dll")), Is.True);
+        await Assert.That(result.Reason).Contains("goes through the link");
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe"))).IsTrue().Because("checked before the first delete");
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/plugins/old.dll"))).IsTrue();
     }
 
     [Test]
@@ -85,10 +85,10 @@ public class MigrationLinkAndRecoveryTests
             await t.DeleteFilesAsync(old, ["ExampleApp.exe"], default);
         });
 
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed), result.Reason);
-        Assert.That(_bed.Processes.IsRunning(P("ExampleApp/shared/Other.exe")), Is.True, "not closed through the link");
-        Assert.That(_bed.Processes.IsRunning(P("ExampleApp/ExampleApp.exe")), Is.False);
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe")), Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed).Because(result.Reason ?? string.Empty);
+        await Assert.That(_bed.Processes.IsRunning(P("ExampleApp/shared/Other.exe"))).IsTrue().Because("not closed through the link");
+        await Assert.That(_bed.Processes.IsRunning(P("ExampleApp/ExampleApp.exe"))).IsFalse();
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe"))).IsFalse();
     }
 
     // ---- Crash recovery --------------------------------------------------------------------
@@ -104,8 +104,8 @@ public class MigrationLinkAndRecoveryTests
             await t.DeleteFilesAsync(old, ["ExampleApp.exe", "ExampleApp.pdb"], default);
             await t.DeleteFolderIfEmptyAsync(old, default);
         }, MigrationTiming.BeforeCommit);
-        Assert.That(result.Outcome, Is.EqualTo(MigrationRunOutcome.Completed), result.Reason);
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe")), Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationRunOutcome.Completed).Because(result.Reason ?? string.Empty);
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe"))).IsFalse();
         // Nothing else runs: no commit, no rollback, no completion clean-up.
         return Path.Combine(_bed.Root, "undo", "m");
     }
@@ -135,11 +135,11 @@ public class MigrationLinkAndRecoveryTests
         var journal = JsonSerializer.Deserialize(
             (await _bed.FileSystem.ReadAllBytesAsync(Path.Combine(dir, "undo.json"), CancellationToken.None)).Value!,
             UndoJournalJsonContext.Default.UndoJournalFile)!;
-        Assert.That(journal.MigrationId, Is.EqualTo("m"));
-        Assert.That(journal.InstallPath, Is.EqualTo(_bed.InstallPath));
-        Assert.That(journal.TargetVersion, Is.EqualTo("2.0.0"));
-        Assert.That(journal.Entries.Select(e => e.Kind), Is.EqualTo(new[] { "run-value", "file", "file", "folder" }));
-        Assert.That(journal.Entries[0].Value, Is.EqualTo($"\"{P("ExampleApp/ExampleApp.exe")}\" --tray"), "the original, to write back");
+        await Assert.That(journal.MigrationId).IsEqualTo("m");
+        await Assert.That(journal.InstallPath).IsEqualTo(_bed.InstallPath);
+        await Assert.That(journal.TargetVersion).IsEquivalentTo("2.0.0", CollectionOrdering.Matching);
+        await Assert.That(journal.Entries.Select(e => e.Kind)).IsEquivalentTo(new[] { "run-value", "file", "file", "folder" }, CollectionOrdering.Matching);
+        await Assert.That(journal.Entries[0].Value).IsEqualTo($"\"{P("ExampleApp/ExampleApp.exe")}\" --tray").Because("the original, to write back");
     }
 
     [Test]
@@ -148,12 +148,12 @@ public class MigrationLinkAndRecoveryTests
         var dir = await CrashAfterMigrationAsync();
         await RecoverAsync();
 
-        Assert.That(Encoding.UTF8.GetString(_bed.FileSystem.Snapshot()[P("ExampleApp/ExampleApp.exe")]), Is.EqualTo("old exe"));
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.pdb")), Is.True);
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{P("ExampleApp/ExampleApp.exe")}\" --tray"));
-        Assert.That(_bed.FileSystem.DirectoryExists(dir), Is.False, "copies and journal gone");
-        Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo")), Is.False, "the run's folder too");
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("an earlier install stopped before it completed"));
+        await Assert.That(Encoding.UTF8.GetString(_bed.FileSystem.Snapshot()[P("ExampleApp/ExampleApp.exe")])).IsEqualTo("old exe");
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.pdb"))).IsTrue();
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{P("ExampleApp/ExampleApp.exe")}\" --tray");
+        await Assert.That(_bed.FileSystem.DirectoryExists(dir)).IsFalse().Because("copies and journal gone");
+        await Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo"))).IsFalse().Because("the run's folder too");
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("an earlier install stopped before it completed", StringComparison.Ordinal));
     }
 
     [Test]
@@ -162,7 +162,7 @@ public class MigrationLinkAndRecoveryTests
         await WriteInstalledManifestAsync(new Version(1, 0, 0), DateTime.UtcNow.AddDays(-30));
         await CrashAfterMigrationAsync();
         await RecoverAsync();
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe")), Is.True);
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe"))).IsTrue();
     }
 
     [Test]
@@ -172,9 +172,9 @@ public class MigrationLinkAndRecoveryTests
         await WriteInstalledManifestAsync(new Version(2, 0, 0), DateTime.UtcNow.AddSeconds(1));   // the commit happened
         await RecoverAsync();
 
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe")), Is.False);
-        Assert.That(_bed.RunValue("ExampleApp"), Does.Contain(_bed.InstallPath));
-        Assert.That(_bed.FileSystem.DirectoryExists(dir), Is.False);
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe"))).IsFalse();
+        await Assert.That(_bed.RunValue("ExampleApp")).Contains(_bed.InstallPath);
+        await Assert.That(_bed.FileSystem.DirectoryExists(dir)).IsFalse();
     }
 
     [Test]
@@ -183,7 +183,7 @@ public class MigrationLinkAndRecoveryTests
         await WriteInstalledManifestAsync(new Version(2, 0, 0), DateTime.UtcNow.AddDays(-1));   // an older install of 2.0.0
         await CrashAfterMigrationAsync();
         await RecoverAsync();
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe")), Is.True);
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe"))).IsTrue();
     }
 
     [Test]
@@ -192,8 +192,8 @@ public class MigrationLinkAndRecoveryTests
         var dir = await CrashAfterMigrationAsync();
         _bed.InstallPath = P("Programs/Other");
         await RecoverAsync();
-        Assert.That(_bed.FileSystem.DirectoryExists(dir), Is.True);
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe")), Is.False);
+        await Assert.That(_bed.FileSystem.DirectoryExists(dir)).IsTrue();
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.exe"))).IsFalse();
     }
 
     [Test]
@@ -203,15 +203,15 @@ public class MigrationLinkAndRecoveryTests
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe", "a new file in the way");
         await RecoverAsync();
 
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("exists again"));
-        Assert.That(_bed.FileSystem.Exists(Path.Combine(dir, "undo.json")), Is.True, "what is left to undo stays journaled");
-        Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.pdb")), Is.True, "the rest was restored");
-        Assert.That(Encoding.UTF8.GetString(_bed.FileSystem.Snapshot()[P("ExampleApp/ExampleApp.exe")]), Is.EqualTo("a new file in the way"), "never overwritten");
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("exists again", StringComparison.Ordinal));
+        await Assert.That(_bed.FileSystem.Exists(Path.Combine(dir, "undo.json"))).IsTrue().Because("what is left to undo stays journaled");
+        await Assert.That(_bed.FileSystem.Exists(P("ExampleApp/ExampleApp.pdb"))).IsTrue().Because("the rest was restored");
+        await Assert.That(Encoding.UTF8.GetString(_bed.FileSystem.Snapshot()[P("ExampleApp/ExampleApp.exe")])).IsEqualTo("a new file in the way").Because("never overwritten");
 
         await _bed.FileSystem.DeleteFileAsync(P("ExampleApp/ExampleApp.exe"), CancellationToken.None);
         await RecoverAsync();
-        Assert.That(Encoding.UTF8.GetString(_bed.FileSystem.Snapshot()[P("ExampleApp/ExampleApp.exe")]), Is.EqualTo("old exe"));
-        Assert.That(_bed.FileSystem.DirectoryExists(dir), Is.False);
+        await Assert.That(Encoding.UTF8.GetString(_bed.FileSystem.Snapshot()[P("ExampleApp/ExampleApp.exe")])).IsEqualTo("old exe");
+        await Assert.That(_bed.FileSystem.DirectoryExists(dir)).IsFalse();
     }
 
     [Test]
@@ -223,12 +223,12 @@ public class MigrationLinkAndRecoveryTests
             _bed.Platform.DenyRegistryWrites(RegistryHive.CurrentUser, RunCommand.RunKey);
             throw new InvalidOperationException("custom code failed");
         }, MigrationTiming.BeforeCommit, WithRunValue());
-        Assert.That(run.Outcome, Is.EqualTo(MigrationRunOutcome.RolledBack));
-        Assert.That(_bed.RunValue("ExampleApp"), Does.Contain(_bed.InstallPath), "dangling for now");
+        await Assert.That(run.Outcome).IsEqualTo(MigrationRunOutcome.RolledBack);
+        await Assert.That(_bed.RunValue("ExampleApp")).Contains(_bed.InstallPath).Because("dangling for now");
 
         _bed.Platform = new FakePlatformServices(_bed.Platform.Registry);   // access restored
         await RecoverAsync();
-        Assert.That(_bed.RunValue("ExampleApp"), Is.EqualTo($"\"{P("ExampleApp/ExampleApp.exe")}\""));
+        await Assert.That(_bed.RunValue("ExampleApp")).IsEqualTo($"\"{P("ExampleApp/ExampleApp.exe")}\"");
     }
 
     private InstallContext WithRunValue()
@@ -243,8 +243,8 @@ public class MigrationLinkAndRecoveryTests
         var journal = Path.Combine(_bed.Root, "crashed", "m", "undo.json");
         _bed.FileSystem.AddFile(journal, Encoding.UTF8.GetBytes("{ not json"));
         await RecoverAsync();
-        Assert.That(_bed.FileSystem.Exists(journal), Is.True);
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("not an undo journal this installer can read"));
+        await Assert.That(_bed.FileSystem.Exists(journal)).IsTrue();
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("not an undo journal this installer can read", StringComparison.Ordinal));
     }
 
     [Test]
@@ -266,8 +266,8 @@ public class MigrationLinkAndRecoveryTests
         fs.AddFile(Path.Combine(Path.GetDirectoryName(backup)!, "undo.json"),
             JsonSerializer.SerializeToUtf8Bytes(journal, UndoJournalJsonContext.Default.UndoJournalFile));
 
-        Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", installPath]), Is.EqualTo(0));
-        Assert.That(fs.Exists(original), Is.True, "the interrupted install's migration was undone");
-        Assert.That(fs.Exists(backup), Is.False);
+        await Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", installPath])).IsEqualTo(0);
+        await Assert.That(fs.Exists(original)).IsTrue().Because("the interrupted install's migration was undone");
+        await Assert.That(fs.Exists(backup)).IsFalse();
     }
 }

@@ -9,7 +9,9 @@
     Stages (run in this order by -Stage All; the run stops at the first FAIL):
 
       Build       dotnet build of the solution; warnings are errors
-      Test        dotnet test of the solution, excluding Category=E2E
+      Test        dotnet test of the solution (TUnit on Microsoft.Testing.Platform),
+                  excluding the E2E, Docker and Signing categories; each test
+                  assembly's HTML report goes to TestResults/
       Migrations  the server's EF model has no changes missing a migration
       Audit       dotnet list package --vulnerable --include-transitive
       Pack        pack to a local feed, assert version + licence, then publish
@@ -26,6 +28,9 @@
                   leak check (Windows; installs into the user profile)
       Docker      build the server image, run it with empty volumes, /healthz,
                   upload, restart, verify persistence (needs Docker)
+
+    Every test run (Test, Signing, E2E, Docker) writes its TUnit reports
+    (<assembly>-<os>-<tfm>-report.html) to TestResults/ at the repository root.
 
     A stage whose tooling is missing (MSVC linker, Docker, signtool) reports
     SKIP and names the missing prerequisite. SKIP is never PASS: a release
@@ -85,7 +90,16 @@ function Write-Stage {
     Write-Host "=== $Title ===" -ForegroundColor Cyan
 }
 
-# Runs a command, streaming output to the host while capturing it for parsing.
+# Test runs. global.json selects Microsoft.Testing.Platform, so dotnet test takes --solution or
+# --project, --treenode-filter instead of --filter, and rejects -nodeReuse:false (it would reach
+# the test app): MSBUILDDISABLENODEREUSE=1 does the same for the build dotnet test runs.
+# TUnit writes an HTML report per test assembly into the results directory by default.
+$testResultsDir = Join-Path $repoRoot 'TestResults'
+$testOutputArgs = @('--results-directory', $testResultsDir,
+    '--output', 'Detailed', '--show-test-results', 'failed,skipped', '--show-stdout', 'Failed',
+    '--show-stderr', 'Failed', '--show-slowest-tests', '20')
+
+# Runs the command, streaming output to the host while capturing it for parsing.
 function Invoke-Capture {
     param(
         [Parameter(Mandatory)][string]$FilePath,
@@ -102,6 +116,43 @@ function Invoke-Capture {
     }
     finally {
         Pop-Location
+    }
+}
+
+# dotnet test with a tree-node filter (TUnit categories: /*/*/*/*[Category=X]), the shared
+# report flags, and MSBuild node reuse off. $Target is --solution <sln> or --project <dir>.
+function Invoke-DotnetTest {
+    param(
+        [Parameter(Mandatory)][string[]]$Target,
+        [Parameter(Mandatory)][string]$Filter
+    )
+    $previous = $env:MSBUILDDISABLENODEREUSE
+    $env:MSBUILDDISABLENODEREUSE = '1'
+    try {
+        return Invoke-Capture 'dotnet' (@('test') + $Target + @('-c', $Configuration, '--treenode-filter', $Filter) + $testOutputArgs)
+    }
+    finally {
+        if ($null -eq $previous) { Remove-Item Env:\MSBUILDDISABLENODEREUSE -ErrorAction SilentlyContinue }
+        else { $env:MSBUILDDISABLENODEREUSE = $previous }
+    }
+}
+
+# The run summary Microsoft.Testing.Platform prints once per dotnet test invocation:
+#   Test run summary: Passed!
+#     total: 2810
+#     failed: 0
+#     succeeded: 2790
+#     skipped: 20
+# Returns $null when the output has none (nothing ran, or the build failed).
+function Get-TestSummary {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Output)
+    $plain = $Output -replace '\x1b\[[0-9;?]*[A-Za-z]', ''
+    $all = [regex]::Matches($plain, 'total:\s*(\d+)\s+failed:\s*(\d+)\s+succeeded:\s*(\d+)\s+skipped:\s*(\d+)')
+    if ($all.Count -eq 0) { return $null }
+    $m = $all[$all.Count - 1]
+    return [pscustomobject]@{
+        Total = [int]$m.Groups[1].Value; Failed = [int]$m.Groups[2].Value
+        Passed = [int]$m.Groups[3].Value; Skipped = [int]$m.Groups[4].Value
     }
 }
 
@@ -221,6 +272,7 @@ $env:CI = 'true'
 #
 # -nodeReuse:false is REQUIRED on builds: persistent MSBuild nodes keep a lock
 # on Instella.Installer.Build.dll and the next build fails MSB3027/MSB3021.
+# dotnet test gets the same through MSBUILDDISABLENODEREUSE=1 (Invoke-DotnetTest).
 # ----------------------------------------------------------------------
 
 function Invoke-BuildStage {
@@ -239,19 +291,13 @@ function Invoke-BuildStage {
 function Invoke-TestStage {
     # No fixed expected counts: they broke on every added test and added no
     # safety. The gate is "tests ran and none failed".
-    $test = Invoke-Capture 'dotnet' @('test', $solution, '-c', $Configuration, '-nodeReuse:false',
-        '--filter', 'TestCategory!=E2E&TestCategory!=Docker&TestCategory!=Signing')
-    $passed = 0; $failed = 0; $skipped = 0
-    $summaries = [regex]::Matches($test.Output, 'Failed:\s+(\d+),\s+Passed:\s+(\d+),\s+Skipped:\s+(\d+),\s+Total:\s+(\d+)')
-    foreach ($m in $summaries) {
-        $failed += [int]$m.Groups[1].Value
-        $passed += [int]$m.Groups[2].Value
-        $skipped += [int]$m.Groups[3].Value
-    }
-    $counts = "$passed passed, $failed failed, $skipped skipped across $($summaries.Count) assemblies"
-    if ($summaries.Count -eq 0) { Add-Result 'Test' 'FAIL' 'could not parse any test summary - did any tests run?' }
-    elseif ($test.ExitCode -ne 0 -or $failed -gt 0) { Add-Result 'Test' 'FAIL' $counts }
-    elseif ($passed -eq 0) { Add-Result 'Test' 'FAIL' 'no tests passed' }
+    $test = Invoke-DotnetTest -Target @('--solution', $solution) `
+        -Filter '/*/*/*/*[(Category!=E2E)&(Category!=Docker)&(Category!=Signing)]'
+    $s = Get-TestSummary $test.Output
+    if (-not $s) { Add-Result 'Test' 'FAIL' "could not parse the test run summary (dotnet test exited $($test.ExitCode)) - did any tests run?"; return }
+    $counts = "$($s.Passed) passed, $($s.Failed) failed, $($s.Skipped) skipped of $($s.Total); reports in TestResults/"
+    if ($test.ExitCode -ne 0 -or $s.Failed -gt 0) { Add-Result 'Test' 'FAIL' $counts }
+    elseif ($s.Passed -eq 0) { Add-Result 'Test' 'FAIL' 'no tests passed' }
     else { Add-Result 'Test' 'PASS' $counts }
 }
 
@@ -560,12 +606,12 @@ function Invoke-SigningStage {
         $env:INSTELLA_SIGNTOOL = $signtool
         $env:INSTELLA_SIGN_CERT_A = $cert.Thumbprint
         $env:INSTELLA_SIGN_CERT_B = $certB.Thumbprint
-        $auth = Invoke-Capture 'dotnet' @('test', (Join-Path $repoRoot 'tests\Instella.Installer.Runtime.Tests'), '-c', $Configuration,
-            '-nodeReuse:false', '--filter', 'TestCategory=Signing')
+        $auth = Invoke-DotnetTest -Target @('--project', (Join-Path $repoRoot 'tests\Instella.Installer.Runtime.Tests')) `
+            -Filter '/*/*/*/*[Category=Signing]'
         Remove-Item Env:\INSTELLA_SIGNTOOL, Env:\INSTELLA_SIGN_CERT_A, Env:\INSTELLA_SIGN_CERT_B -ErrorAction SilentlyContinue
-        $m = [regex]::Match($auth.Output, 'Failed:\s+(\d+),\s+Passed:\s+(\d+)')
-        if ($auth.ExitCode -ne 0 -or -not $m.Success -or [int]$m.Groups[1].Value -gt 0 -or [int]$m.Groups[2].Value -eq 0) {
-            Add-Result 'Signing' 'FAIL' 'the Authenticode reader tests (TestCategory=Signing) failed or did not run'
+        $s = Get-TestSummary $auth.Output
+        if ($auth.ExitCode -ne 0 -or -not $s -or $s.Failed -gt 0 -or $s.Passed -eq 0) {
+            Add-Result 'Signing' 'FAIL' 'the Authenticode reader tests (Category=Signing) failed or did not run'
             return
         }
 
@@ -622,14 +668,14 @@ function Invoke-SigningStage {
 # Runs the tests of one category from the E2E project; returns (passed, failed, skipped, exit).
 function Invoke-CategoryTests {
     param([Parameter(Mandatory)][string]$Category)
-    $run = Invoke-Capture 'dotnet' @('test', (Join-Path $repoRoot 'tests\Instella.E2E.Tests'), '-c', $Configuration,
-        '-nodeReuse:false', '--filter', "TestCategory=$Category")
-    $m = [regex]::Match($run.Output, 'Failed:\s+(\d+),\s+Passed:\s+(\d+),\s+Skipped:\s+(\d+)')
-    if (-not $m.Success) { return [pscustomobject]@{ Passed = 0; Failed = 0; Skipped = 0; Exit = $run.ExitCode; Parsed = $false } }
-    return [pscustomobject]@{
-        Passed = [int]$m.Groups[2].Value; Failed = [int]$m.Groups[1].Value; Skipped = [int]$m.Groups[3].Value
-        Exit = $run.ExitCode; Parsed = $true
-    }
+    $run = Invoke-DotnetTest -Target @('--project', (Join-Path $repoRoot 'tests\Instella.E2E.Tests')) `
+        -Filter "/*/*/*/*[Category=$Category]"
+    $s = Get-TestSummary $run.Output
+    if (-not $s) { return [pscustomobject]@{ Passed = 0; Failed = 0; Skipped = 0; Exit = $run.ExitCode; Parsed = $false } }
+    # Exit code 8 is Microsoft.Testing.Platform's "zero tests ran": every test skipped itself
+    # (Docker without a daemon). The passed count decides that case.
+    $exit = if ($run.ExitCode -eq 8 -and $s.Failed -eq 0) { 0 } else { $run.ExitCode }
+    return [pscustomobject]@{ Passed = $s.Passed; Failed = $s.Failed; Skipped = $s.Skipped; Exit = $exit; Parsed = $true }
 }
 
 # The end-to-end lifecycle.

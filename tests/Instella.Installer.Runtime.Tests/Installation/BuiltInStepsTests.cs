@@ -7,7 +7,8 @@ using Instella.Core.Manifest;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Installation;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -17,7 +18,7 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// installer has custom steps. Without custom steps <see cref="StepOrdering"/> keeps the list as it
 /// is, so the position in it is the position the step runs at.
 /// </summary>
-[TestFixture, Platform("Win")]
+[RunOn(OS.Windows)]
 public sealed class BuiltInStepsTests
 {
     private static FrozenConfig Config(bool userStep)
@@ -41,34 +42,34 @@ public sealed class BuiltInStepsTests
         StepOrdering.BuildOrderedSteps(BuiltInSteps.For(config, existing: null), config.UserSteps, config.MigrationsOrEmpty)
             .Select(s => s.Name).ToList();
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public void RegistryWritesAndServiceRegistration_RunBeforeTheManifestAndTheCommit(bool userStep)
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RegistryWritesAndServiceRegistration_RunBeforeTheManifestAndTheCommit(bool userStep)
     {
         var names = Ordered(Config(userStep));
         int At(string name) => names.IndexOf(name);
 
-        Assert.That(At("write-registry-specs"), Is.GreaterThan(At("register-uninstall-entry")));
-        Assert.That(At("write-registry-specs"), Is.LessThan(At("write-manifest")));
-        Assert.That(At("register-services"), Is.GreaterThan(At("write-registry-specs")));
-        Assert.That(At("register-services"), Is.LessThan(At("write-manifest")));
-        Assert.That(At("remove-dropped-services"), Is.EqualTo(At("register-services") + 1));
-        Assert.That(At("stop-services"), Is.EqualTo(At("commit-transaction") - 1));
-        Assert.That(At("start-services"), Is.EqualTo(At("app-upgrade") + 1));
+        await Assert.That(At("write-registry-specs")).IsGreaterThan(At("register-uninstall-entry"));
+        await Assert.That(At("write-registry-specs")).IsLessThan(At("write-manifest"));
+        await Assert.That(At("register-services")).IsGreaterThan(At("write-registry-specs"));
+        await Assert.That(At("register-services")).IsLessThan(At("write-manifest"));
+        await Assert.That(At("remove-dropped-services")).IsEqualTo(At("register-services") + 1);
+        await Assert.That(At("stop-services")).IsEqualTo(At("commit-transaction") - 1);
+        await Assert.That(At("start-services")).IsEqualTo(At("app-upgrade") + 1);
     }
 
     [Test]
-    public void TheUnconditionalBuiltIns_KeepTheirOrder()
+    public async Task TheUnconditionalBuiltIns_KeepTheirOrder()
     {
         var plain = ((InstellaInstallerImpl)InstellaInstaller.Create()
             .WithApp("App", "com.example.app", new Version(1, 0)).Build()).ConfigForTests;
 
-        Assert.That(BuiltInSteps.For(plain, existing: null).Select(s => s.Name),
-            Is.EqualTo(OfflineInstallRunner.BuildDefaultSteps().Select(s => s.Name)));
+        await Assert.That(BuiltInSteps.For(plain, existing: null).Select(s => s.Name)).IsEquivalentTo(OfflineInstallRunner.BuildDefaultSteps().Select(s => s.Name), CollectionOrdering.Matching);
     }
 
     [Test]
-    public void AnInstallationThatRecordsServices_GetsTheServiceSteps_EvenWhenNoneAreDeclared()
+    public async Task AnInstallationThatRecordsServices_GetsTheServiceSteps_EvenWhenNoneAreDeclared()
     {
         var plain = ((InstellaInstallerImpl)InstellaInstaller.Create()
             .WithApp("App", "com.example.app", new Version(2, 0)).Build()).ConfigForTests;
@@ -84,7 +85,6 @@ public sealed class BuiltInStepsTests
             Services = [new ManifestService("App.Old", "App.exe", null, ManifestService.Automatic, true)],
         };
 
-        Assert.That(BuiltInSteps.For(plain, existing).Select(s => s.Name),
-            Does.Contain("remove-dropped-services").And.Contain("stop-services"));
+        await Assert.That(BuiltInSteps.For(plain, existing).Select(s => s.Name)).Contains("remove-dropped-services").And.Contains("stop-services");
     }
 }

@@ -2,22 +2,20 @@ using Instella.Server.Data;
 using Instella.Server.Data.Entities;
 using Instella.Server.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
-[TestFixture]
 public sealed class PatchJobWorkerTests
 {
     private DatabaseFixture _dbFixture = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dbFixture = new DatabaseFixture();
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _dbFixture.Dispose();
@@ -41,8 +39,8 @@ public sealed class PatchJobWorkerTests
             .Where(j => j.Status == PatchJobStatus.Pending && j.NextAttemptAt <= now)
             .ToListAsync();
 
-        Assert.That(pendingJobs, Has.Count.EqualTo(1));
-        Assert.That(pendingJobs[0].ToBuildId, Is.EqualTo(build.Id));
+        await Assert.That(pendingJobs).Count().IsEqualTo(1);
+        await Assert.That(pendingJobs[0].ToBuildId).IsEqualTo(build.Id);
     }
 
     [Test]
@@ -64,7 +62,7 @@ public sealed class PatchJobWorkerTests
             .Where(j => j.Status == PatchJobStatus.Pending)
             .ToListAsync();
 
-        Assert.That(pendingJobs, Is.Empty);
+        await Assert.That(pendingJobs).IsEmpty();
     }
 
     [Test]
@@ -88,7 +86,7 @@ public sealed class PatchJobWorkerTests
             .Where(j => j.Attempts < 3)
             .ToListAsync();
 
-        Assert.That(pendingJobs, Is.Empty);
+        await Assert.That(pendingJobs).IsEmpty();
     }
 
     [Test]
@@ -115,7 +113,7 @@ public sealed class PatchJobWorkerTests
                         && j.Attempts < 3)
             .ToListAsync();
 
-        Assert.That(pendingJobs, Has.Count.EqualTo(1));
+        await Assert.That(pendingJobs).Count().IsEqualTo(1);
     }
 
     [Test]
@@ -141,7 +139,7 @@ public sealed class PatchJobWorkerTests
                         && j.Attempts < 3)
             .ToListAsync();
 
-        Assert.That(pendingJobs, Is.Empty);
+        await Assert.That(pendingJobs).IsEmpty();
     }
 
     [Test]
@@ -162,7 +160,7 @@ public sealed class PatchJobWorkerTests
         await db.SaveChangesAsync();
 
         var job = await db.PendingPatchJobs.FirstAsync();
-        Assert.That(job.FromBuildId, Is.EqualTo(build1.Id));
-        Assert.That(job.ToBuildId, Is.EqualTo(build2.Id));
+        await Assert.That(job.FromBuildId).IsEqualTo(build1.Id);
+        await Assert.That(job.ToBuildId).IsEqualTo(build2.Id);
     }
 }

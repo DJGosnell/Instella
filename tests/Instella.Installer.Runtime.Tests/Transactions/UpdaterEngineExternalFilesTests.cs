@@ -16,7 +16,7 @@ using Instella.Installer.Runtime.Installation.ExternalFiles;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Runtime.Tests.Migrations;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
@@ -97,11 +97,11 @@ public partial class UpdaterEngineTests
 
     private byte[]? Live(string path) => _fs.Exists(path) ? _fs.Snapshot()[Path.GetFullPath(path)] : null;
 
-    private void AssertNoSiblings(string final)
+    private async Task AssertNoSiblings(string final)
     {
-        Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(final)), Is.False, "no partial file remains");
-        Assert.That(_fs.Exists(ExternalFilePaths.OldOf(final)), Is.False, "no previous copy remains");
-        Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(_root)), Is.False, "the journal is gone");
+        await Assert.That(_fs.Exists(ExternalFilePaths.PartialOf(final))).IsFalse().Because("no partial file remains");
+        await Assert.That(_fs.Exists(ExternalFilePaths.OldOf(final))).IsFalse().Because("no previous copy remains");
+        await Assert.That(_fs.Exists(ExternalFilesJournal.PathOf(_root))).IsFalse().Because("the journal is gone");
     }
 
     // ---- the update ----------------------------------------------------------------------
@@ -122,17 +122,16 @@ public partial class UpdaterEngineTests
 
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Live(Model()), Is.EqualTo(y.Bytes));
-        AssertNoSiblings(Model());
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Live(Model())).IsEquivalentTo(y.Bytes, CollectionOrdering.Matching);
+        await AssertNoSiblings(Model());
         var manifest = await ReadManifest();
-        Assert.That(manifest.ExternalFiles, Is.EqualTo(new[] { Record(y) }));
-        Assert.That(external.Requests, Is.EqualTo(new[] { ExtUrl }));
-        Assert.That(server.Downloaded.Count(p => p == ExternalFilesDeclarations.FileName), Is.EqualTo(1),
-            "the declaration is fetched once and staged from memory");
-        Assert.That(progress.Any(p => p.State == UpdaterState.Downloading
-            && p.StatusText!.StartsWith("Downloading Example LLM…", StringComparison.Ordinal)), Is.True);
-        Assert.That(log, Has.Some.Contains("'Example LLM' (LocalAppData/ExampleCorp/models/llm.gguf): downloaded (15 bytes)"));
+        await Assert.That(manifest.ExternalFiles).IsEquivalentTo(new[] { Record(y) }, CollectionOrdering.Matching);
+        await Assert.That(external.Requests).IsEquivalentTo(new[] { ExtUrl }, CollectionOrdering.Matching);
+        await Assert.That(server.Downloaded.Count(p => p == ExternalFilesDeclarations.FileName)).IsEqualTo(1).Because("the declaration is fetched once and staged from memory");
+        await Assert.That(progress.Any(p => p.State == UpdaterState.Downloading
+            && p.StatusText!.StartsWith("Downloading Example LLM…", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(log).Contains(x => x.Contains("'Example LLM' (LocalAppData/ExampleCorp/models/llm.gguf): downloaded (15 bytes)", StringComparison.Ordinal));
     }
 
     [Test]
@@ -149,10 +148,10 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external).RunAsync(CancellationToken.None);
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateGeneralFailure));
-        Assert.That(external.Requests, Is.Empty);
-        Assert.That(Live(Model()), Is.EqualTo(x.Bytes));
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateGeneralFailure);
+        await Assert.That(external.Requests).IsEmpty();
+        await Assert.That(Live(Model())).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
     }
 
     [Test]
@@ -166,9 +165,9 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(external.Requests, Is.EqualTo(new[] { ExtUrl }));
-        Assert.That(Live(Model()), Is.EqualTo(y.Bytes));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(external.Requests).IsEquivalentTo(new[] { ExtUrl }, CollectionOrdering.Matching);
+        await Assert.That(Live(Model())).IsEquivalentTo(y.Bytes, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -181,9 +180,9 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Live(Model()), Is.EqualTo(y.Bytes));
-        Assert.That((await ReadManifest()).ExternalFiles, Is.EqualTo(new[] { Record(y) }));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Live(Model())).IsEquivalentTo(y.Bytes, CollectionOrdering.Matching);
+        await Assert.That((await ReadManifest()).ExternalFiles).IsEquivalentTo(new[] { Record(y) }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -205,12 +204,12 @@ public partial class UpdaterEngineTests
 
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(finder.Seen, Is.Not.Empty, "the app was closed");
-        Assert.That(finder.Seen[0].Requests, Is.EqualTo(1), "downloaded before the app is closed");
-        Assert.That(finder.Seen[0].Model, Is.EqualTo(x.Bytes), "not swapped while the app may run");
-        Assert.That(atCommit?.Model, Is.EqualTo(y.Bytes), "swapped before the commit");
-        Assert.That(atCommit?.Version, Is.EqualTo(V1));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(finder.Seen).IsNotEmpty().Because("the app was closed");
+        await Assert.That(finder.Seen[0].Requests).IsEqualTo(1).Because("downloaded before the app is closed");
+        await Assert.That(finder.Seen[0].Model).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching).Because("not swapped while the app may run");
+        await Assert.That(atCommit?.Model).IsEquivalentTo(y.Bytes, CollectionOrdering.Matching).Because("swapped before the commit");
+        await Assert.That(atCommit?.Version).IsEqualTo(V1);
     }
 
     [Test]
@@ -223,29 +222,30 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external).RunAsync(CancellationToken.None);
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateGeneralFailure));
-        Assert.That(result.Error, Does.Contain("Install the latest installer of the app"));
-        Assert.That(external.Requests, Is.Empty);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That(Live(Model()), Is.EqualTo(x.Bytes));
-        Assert.That((await ReadManifest()).Version, Is.EqualTo(V1));
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateGeneralFailure);
+        await Assert.That(result.Error).Contains("Install the latest installer of the app");
+        await Assert.That(external.Requests).IsEmpty();
+        await Assert.That(Text("App.exe")).IsEquivalentTo("app-v1", CollectionOrdering.Matching);
+        await Assert.That(Live(Model())).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching);
+        await Assert.That((await ReadManifest()).Version).IsEqualTo(V1);
     }
 
-    private static IEnumerable<TestCaseData> TransferFailures()
+    public static IEnumerable<TestDataRow<(Func<Stream>, InstellaExitCode)>> TransferFailures()
     {
-        yield return new TestCaseData((Func<Stream>)(() => throw new HttpRequestException("connection refused")), InstellaExitCode.UpdateServerUnreachable)
-            .SetName("External_ConnectionRefused_Exit21");
-        yield return new TestCaseData((Func<Stream>)(() => throw new ExternalDownloadException("the server answered 503 Service Unavailable")),
-            InstellaExitCode.UpdateServerUnreachable).SetName("External_ServerError_Exit21");
-        yield return new TestCaseData((Func<Stream>)(() => new BrokenStream(B("mod"))), InstellaExitCode.UpdateServerUnreachable)
-            .SetName("External_ConnectionLostMidway_Exit21");
-        yield return new TestCaseData((Func<Stream>)(() => new MemoryStream(B("model Y and more"))), InstellaExitCode.UpdateGeneralFailure)
-            .SetName("External_SizeMismatch_Exit20");
-        yield return new TestCaseData((Func<Stream>)(() => new MemoryStream(B("model Z"))), InstellaExitCode.UpdateGeneralFailure)
-            .SetName("External_HashMismatch_Exit20");
+        yield return new(((Func<Stream>)(() => throw new HttpRequestException("connection refused")), InstellaExitCode.UpdateServerUnreachable),
+            DisplayName: "External_ConnectionRefused_Exit21");
+        yield return new(((Func<Stream>)(() => throw new ExternalDownloadException("the server answered 503 Service Unavailable")),
+            InstellaExitCode.UpdateServerUnreachable), DisplayName: "External_ServerError_Exit21");
+        yield return new(((Func<Stream>)(() => new BrokenStream(B("mod"))), InstellaExitCode.UpdateServerUnreachable),
+            DisplayName: "External_ConnectionLostMidway_Exit21");
+        yield return new(((Func<Stream>)(() => new MemoryStream(B("model Y and more"))), InstellaExitCode.UpdateGeneralFailure),
+            DisplayName: "External_SizeMismatch_Exit20");
+        yield return new(((Func<Stream>)(() => new MemoryStream(B("model Z"))), InstellaExitCode.UpdateGeneralFailure),
+            DisplayName: "External_HashMismatch_Exit20");
     }
 
-    [TestCaseSource(nameof(TransferFailures))]
+    [Test]
+    [MethodDataSource(nameof(TransferFailures))]
     public async Task External_DownloadFailure_LeavesEverythingAsItWas(Func<Stream> answer, InstellaExitCode expected)
     {
         var x = new Ext(B("model X"));
@@ -259,13 +259,13 @@ public partial class UpdaterEngineTests
 
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.ExitCode, Is.EqualTo(expected), result.Error);
-        Assert.That(Text("App.exe"), Is.EqualTo("app-v1"));
-        Assert.That((await ReadManifest()).Version, Is.EqualTo(V1));
-        Assert.That((await ReadManifest()).ExternalFiles, Is.EqualTo(new[] { Record(x) }));
-        Assert.That(Live(Model()), Is.EqualTo(x.Bytes));
-        AssertNoSiblings(Model());
-        Assert.That(log, Has.Some.Contains("(LocalAppData/ExampleCorp/models/llm.gguf): failed:"));
+        await Assert.That(result.ExitCode).IsEqualTo(expected).Because(result.Error ?? string.Empty);
+        await Assert.That(Text("App.exe")).IsEqualTo("app-v1");
+        await Assert.That((await ReadManifest()).Version).IsEqualTo(V1);
+        await Assert.That((await ReadManifest()).ExternalFiles).IsEquivalentTo(new[] { Record(x) }, CollectionOrdering.Matching);
+        await Assert.That(Live(Model())).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching);
+        await AssertNoSiblings(Model());
+        await Assert.That(log).Contains(x => x.Contains("(LocalAppData/ExampleCorp/models/llm.gguf): failed:", StringComparison.Ordinal));
     }
 
     [Test]
@@ -277,9 +277,9 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external).RunAsync(CancellationToken.None);
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateServerUnreachable));
-        Assert.That(_fs.DirectoryExists(Path.Combine(Profile, "Local", "ExampleCorp")), Is.False);
-        AssertNoSiblings(Model());
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateServerUnreachable);
+        await Assert.That(_fs.DirectoryExists(Path.Combine(Profile, "Local", "ExampleCorp"))).IsFalse();
+        await AssertNoSiblings(Model());
     }
 
     [Test]
@@ -294,10 +294,10 @@ public partial class UpdaterEngineTests
         var result = await ExtEngine(server, external, fs: new FailMoveIntoFileSystem(_fs, Path.Combine(_root, "b.dll")))
             .RunAsync(CancellationToken.None);
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateRolledBack), result.Error);
-        Assert.That(Live(Model()), Is.EqualTo(x.Bytes));
-        AssertNoSiblings(Model());
-        Assert.That((await ReadManifest()).ExternalFiles, Is.EqualTo(new[] { Record(x) }));
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateRolledBack).Because(result.Error ?? string.Empty);
+        await Assert.That(Live(Model())).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching);
+        await AssertNoSiblings(Model());
+        await Assert.That((await ReadManifest()).ExternalFiles).IsEquivalentTo(new[] { Record(x) }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -317,10 +317,10 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external, programs: programs).RunAsync(CancellationToken.None);
 
-        Assert.That(result.ExitCode, Is.EqualTo(InstellaExitCode.UpdateAppUpgradeFailed), result.Error);
-        Assert.That(seenByProgram, Is.EqualTo(y.Bytes), "the upgrade program runs with the new model in place");
-        Assert.That(Live(Model()), Is.EqualTo(x.Bytes));
-        AssertNoSiblings(Model());
+        await Assert.That(result.ExitCode).IsEqualTo(InstellaExitCode.UpdateAppUpgradeFailed).Because(result.Error ?? string.Empty);
+        await Assert.That(seenByProgram).IsEquivalentTo(y.Bytes, CollectionOrdering.Matching).Because("the upgrade program runs with the new model in place");
+        await Assert.That(Live(Model())).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching);
+        await AssertNoSiblings(Model());
     }
 
     [Test]
@@ -336,15 +336,16 @@ public partial class UpdaterEngineTests
 
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.WasCancelled, Is.True, result.Error);
-        Assert.That(Live(Model()), Is.EqualTo(x.Bytes));
-        AssertNoSiblings(Model());
+        await Assert.That(result.WasCancelled).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Live(Model())).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching);
+        await AssertNoSiblings(Model());
     }
 
     // ---- crash between the swap and completion -------------------------------------------
 
-    [TestCase(false)]
-    [TestCase(true)]
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
     public async Task External_CrashAfterTheSwap_IsRecovered(bool committed)
     {
         // Before the commit (Finalizing) or after CompleteAsync, before the clean-up (Completed).
@@ -362,17 +363,17 @@ public partial class UpdaterEngineTests
             image = new InMemoryFileSystem();
             foreach (var (path, bytes) in _fs.Snapshot()) image.AddFile(path, bytes);
         };
-        Assert.That((await engine.RunAsync(CancellationToken.None)).Success, Is.True);
-        Assert.That(image, Is.Not.Null);
-        Assert.That(image!.Exists(ExternalFilesJournal.PathOf(_root)), Is.True, "the crash left the journal");
+        await Assert.That((await engine.RunAsync(CancellationToken.None)).Success).IsTrue();
+        await Assert.That(image).IsNotNull();
+        await Assert.That(image!.Exists(ExternalFilesJournal.PathOf(_root))).IsTrue().Because("the crash left the journal");
 
         await ServiceRecovery.RecoverAsync(image, _root, declared: null, manager: null,
             new RecordingLogger(new RecordingSink()), CancellationToken.None);
 
         var model = image.Snapshot()[Path.GetFullPath(Model())];
-        Assert.That(model, Is.EqualTo(committed ? y.Bytes : x.Bytes));
-        Assert.That(image.Exists(ExternalFilePaths.OldOf(Model())), Is.False);
-        Assert.That(image.Exists(ExternalFilesJournal.PathOf(_root)), Is.False);
+        await Assert.That(model).IsEquivalentTo(committed ? y.Bytes : x.Bytes, CollectionOrdering.Matching);
+        await Assert.That(image.Exists(ExternalFilePaths.OldOf(Model()))).IsFalse();
+        await Assert.That(image.Exists(ExternalFilesJournal.PathOf(_root))).IsFalse();
     }
 
     // ---- dropped entries -----------------------------------------------------------------
@@ -388,12 +389,12 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(_fs.Exists(Model(gone.Path)), Is.False);
-        Assert.That(_fs.DirectoryExists(Path.Combine(Profile, "Local", "ExampleCorp")), Is.False, "its empty folders go too");
-        Assert.That(Live(Model(shared.Path)), Is.EqualTo(shared.Bytes));
-        Assert.That((await ReadManifest()).ExternalFiles, Is.Null);
-        Assert.That(external.Requests, Is.Empty);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(_fs.Exists(Model(gone.Path))).IsFalse();
+        await Assert.That(_fs.DirectoryExists(Path.Combine(Profile, "Local", "ExampleCorp"))).IsFalse().Because("its empty folders go too");
+        await Assert.That(Live(Model(shared.Path))).IsEquivalentTo(shared.Bytes, CollectionOrdering.Matching);
+        await Assert.That((await ReadManifest()).ExternalFiles).IsNull();
+        await Assert.That(external.Requests).IsEmpty();
     }
 
     [Test]
@@ -408,10 +409,10 @@ public partial class UpdaterEngineTests
 
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(Live(Model(gone.Path)), Is.EqualTo(gone.Bytes));
-        Assert.That((await ReadManifest()).ExternalFiles, Is.Null, "it leaves the record either way");
-        Assert.That(log, Has.Some.StartsWith("Warning: could not delete external file"));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(Live(Model(gone.Path))).IsEquivalentTo(gone.Bytes, CollectionOrdering.Matching);
+        await Assert.That((await ReadManifest()).ExternalFiles).IsNull().Because("it leaves the record either way");
+        await Assert.That(log).Contains(x => x.StartsWith("Warning: could not delete external file", StringComparison.Ordinal));
     }
 
     // ---- skip rules ----------------------------------------------------------------------
@@ -430,15 +431,16 @@ public partial class UpdaterEngineTests
 
         var result = await engine.RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(external.Requests, Is.Empty);
-        Assert.That(log, Has.Some.Contains("(LocalAppData/ExampleCorp/models/llm.gguf): skipped"));
-        Assert.That((await ReadManifest()).ExternalFiles, Is.EqualTo(new[] { Record(x) }));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(external.Requests).IsEmpty();
+        await Assert.That(log).Contains(x => x.Contains("(LocalAppData/ExampleCorp/models/llm.gguf): skipped", StringComparison.Ordinal));
+        await Assert.That((await ReadManifest()).ExternalFiles).IsEquivalentTo(new[] { Record(x) }, CollectionOrdering.Matching);
     }
 
-    [TestCase("intact", 0)]
-    [TestCase("corrupt", 1)]
-    [TestCase("deleted", 1)]
+    [Test]
+    [Arguments("intact", 0)]
+    [Arguments("corrupt", 1)]
+    [Arguments("deleted", 1)]
     public async Task External_Repair_RehashesAndDownloadsOnlyOnMismatch(string state, int downloads)
     {
         var x = new Ext(B("model X"));
@@ -451,10 +453,10 @@ public partial class UpdaterEngineTests
 
         var result = await ExtEngine(server, external, repair: true).RunAsync(CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(external.Requests, Has.Count.EqualTo(downloads));
-        Assert.That(Live(Model()), Is.EqualTo(x.Bytes));
-        AssertNoSiblings(Model());
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(external.Requests).Count().IsEqualTo(downloads);
+        await Assert.That(Live(Model())).IsEquivalentTo(x.Bytes, CollectionOrdering.Matching);
+        await AssertNoSiblings(Model());
     }
 
     // ---- fakes ---------------------------------------------------------------------------

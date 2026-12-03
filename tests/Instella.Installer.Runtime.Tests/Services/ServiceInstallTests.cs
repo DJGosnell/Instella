@@ -11,7 +11,8 @@ using Instella.Core.Manifest;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -21,8 +22,8 @@ namespace Instella.Installer.Runtime.Tests.Services;
 /// failures and their rollback, <c>StartFailureIsWarning</c>, a foreign service of the same name, a
 /// missing executable and an install folder non-administrators can write.
 /// </summary>
-[TestFixture, Platform("Win")]
-[NonParallelizable]
+[RunOn(OS.Windows)]
+[NotInParallel(new[] { "Environment", "Statics" })]
 public partial class ServiceInstallTests
 {
     private const string AppId = "com.example.app";
@@ -32,7 +33,7 @@ public partial class ServiceInstallTests
     private string _root = null!;
     private string _installPath = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -41,7 +42,7 @@ public partial class ServiceInstallTests
         _installPath = Path.Combine(_root, "App");
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown()
     {
         foreach (var h in _harnesses) await h.DisposeAsync();
@@ -108,25 +109,25 @@ public partial class ServiceInstallTests
     {
         var exit = await Install(Installer("1.0", SimpleService));
 
-        Assert.That(exit, Is.EqualTo(0));
+        await Assert.That(exit).IsEqualTo(0);
         var svc = Scm.Find("App.Svc")!;
-        Assert.That(svc, Is.Not.Null);
-        Assert.Multiple(() =>
+        await Assert.That(svc).IsNotNull();
+        using (Assert.Multiple())
         {
-            Assert.That(svc.BinaryPath, Is.EqualTo(Binary("App.exe", "--service")), "the default executable is the app's main executable");
-            Assert.That(svc.DisplayName, Is.EqualTo("App.Svc"), "the display name defaults to the service name");
-            Assert.That(svc.StartType, Is.EqualTo(ManifestService.Automatic));
-            Assert.That(svc.AccountName, Is.Null, "LocalSystem is the default account");
-            Assert.That(svc.State, Is.EqualTo(FakeServiceState.Running));
-            Assert.That(Scm.Calls, Is.EqualTo(new[] { "create:App.Svc", "start:App.Svc" }));
-        });
+            await Assert.That(svc.BinaryPath).IsEqualTo(Binary("App.exe", "--service")).Because("the default executable is the app's main executable");
+            await Assert.That(svc.DisplayName).IsEqualTo("App.Svc").Because("the display name defaults to the service name");
+            await Assert.That(svc.StartType).IsEqualTo(ManifestService.Automatic);
+            await Assert.That(svc.AccountName).IsNull().Because("LocalSystem is the default account");
+            await Assert.That(svc.State).IsEqualTo(FakeServiceState.Running);
+            await Assert.That(Scm.Calls).IsEquivalentTo(new[] { "create:App.Svc", "start:App.Svc" }, CollectionOrdering.Matching);
+        }
 
         var recorded = (await Manifest())!.Services!.Single();
-        Assert.That(recorded.Name, Is.EqualTo("App.Svc"));
-        Assert.That(recorded.ExecutablePath.Replace('\\', '/'), Is.EqualTo("App.exe"));
-        Assert.That(recorded.AccountName, Is.Null);
-        Assert.That(recorded.StartType, Is.EqualTo(ManifestService.Automatic));
-        Assert.That(recorded.CreatedByInstella, Is.True);
+        await Assert.That(recorded.Name).IsEqualTo("App.Svc");
+        await Assert.That(recorded.ExecutablePath.Replace('\\', '/')).IsEqualTo("App.exe");
+        await Assert.That(recorded.AccountName).IsNull();
+        await Assert.That(recorded.StartType).IsEqualTo(ManifestService.Automatic);
+        await Assert.That(recorded.CreatedByInstella).IsTrue();
     }
 
     [Test]
@@ -142,32 +143,32 @@ public partial class ServiceInstallTests
             .RestartOnFailure(TimeSpan.FromSeconds(30), TimeSpan.FromDays(1))
             .RunAs(ServiceAccount.VirtualAccount))));
 
-        Assert.That(exit, Is.EqualTo(0));
+        await Assert.That(exit).IsEqualTo(0);
         var info = await Query("App.Worker");
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(info.DisplayName, Is.EqualTo("App worker"));
-            Assert.That(info.Description, Is.EqualTo("Does the work"));
-            Assert.That(info.BinaryPath, Is.EqualTo(Binary("bin/App.Worker.exe", "--port", "8080")));
-            Assert.That(info.StartType, Is.EqualTo(ServiceStartType.AutomaticDelayed));
-            Assert.That(info.Dependencies, Is.EqualTo(new[] { "Tcpip" }));
-            Assert.That(info.AccountName, Is.EqualTo(@"NT SERVICE\App.Worker"));
-            Assert.That(info.SidType, Is.EqualTo(ServiceSidType.Unrestricted), "a virtual account gets the unrestricted service SID");
-            Assert.That(info.FailureActions!.ResetPeriod, Is.EqualTo(TimeSpan.FromDays(1)));
-            Assert.That(info.FailureActions.Actions.Select(a => (a.Type, a.Delay)),
-                Has.All.EqualTo((ServiceFailureActionType.Restart, TimeSpan.FromSeconds(30))));
-        });
-        Assert.That((await Manifest())!.Services!.Single().AccountName, Is.EqualTo(@"NT SERVICE\App.Worker"));
+            await Assert.That(info.DisplayName).IsEqualTo("App worker");
+            await Assert.That(info.Description).IsEqualTo("Does the work");
+            await Assert.That(info.BinaryPath).IsEqualTo(Binary("bin/App.Worker.exe", "--port", "8080"));
+            await Assert.That(info.StartType).IsEqualTo(ServiceStartType.AutomaticDelayed);
+            await Assert.That(info.Dependencies).IsEquivalentTo(new[] { "Tcpip" }, CollectionOrdering.Matching);
+            await Assert.That(info.AccountName).IsEqualTo(@"NT SERVICE\App.Worker");
+            await Assert.That(info.SidType).IsEqualTo(ServiceSidType.Unrestricted).Because("a virtual account gets the unrestricted service SID");
+            await Assert.That(info.FailureActions!.ResetPeriod).IsEqualTo(TimeSpan.FromDays(1));
+            await Assert.That(info.FailureActions.Actions.Select(a => (a.Type, a.Delay))).All(x => Equals(x, (ServiceFailureActionType.Restart, TimeSpan.FromSeconds(30))));
+        }
+        await Assert.That((await Manifest())!.Services!.Single().AccountName).IsEqualTo(@"NT SERVICE\App.Worker");
     }
 
-    [TestCase(nameof(ServiceAccount.LocalService), @"NT AUTHORITY\LocalService")]
-    [TestCase(nameof(ServiceAccount.NetworkService), @"NT AUTHORITY\NetworkService")]
+    [Test]
+    [Arguments(nameof(ServiceAccount.LocalService), @"NT AUTHORITY\LocalService")]
+    [Arguments(nameof(ServiceAccount.NetworkService), @"NT AUTHORITY\NetworkService")]
     public async Task TheBuiltInAccounts_AreWrittenByTheirWindowsNames(string account, string expected)
     {
         var chosen = account == nameof(ServiceAccount.LocalService) ? ServiceAccount.LocalService : ServiceAccount.NetworkService;
-        Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.RunAs(chosen)))), Is.EqualTo(0));
-        Assert.That(Scm.Find("App.Svc")!.AccountName, Is.EqualTo(expected));
-        Assert.That((await Query("App.Svc")).SidType, Is.EqualTo(ServiceSidType.None));
+        await Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.RunAs(chosen))))).IsEqualTo(0);
+        await Assert.That(Scm.Find("App.Svc")!.AccountName).IsEqualTo(expected);
+        await Assert.That((await Query("App.Svc")).SidType).IsEqualTo(ServiceSidType.None);
     }
 
     [Test]
@@ -177,28 +178,29 @@ public partial class ServiceInstallTests
             .AddService("App.Worker", s => s.WithExecutable("bin/App.Worker.exe").DependsOn("App.Broker"))
             .AddService("App.Broker", _ => { })));
 
-        Assert.That(exit, Is.EqualTo(0));
+        await Assert.That(exit).IsEqualTo(0);
         var starts = Scm.Calls.Where(c => c.StartsWith("start:", StringComparison.Ordinal)).ToArray();
-        Assert.That(starts, Is.EqualTo(new[] { "start:App.Broker", "start:App.Worker" }));
-        Assert.That(Scm.Find("App.Worker")!.Dependencies, Is.EqualTo(new[] { "App.Broker" }));
+        await Assert.That(starts).IsEquivalentTo(new[] { "start:App.Broker", "start:App.Worker" }, CollectionOrdering.Matching);
+        await Assert.That(Scm.Find("App.Worker")!.Dependencies).IsEquivalentTo(new[] { "App.Broker" }, CollectionOrdering.Matching);
     }
 
-    [TestCase(ServiceStartMode.Manual, ManifestService.Manual)]
-    [TestCase(ServiceStartMode.Disabled, ManifestService.Disabled)]
+    [Test]
+    [Arguments(ServiceStartMode.Manual, ManifestService.Manual)]
+    [Arguments(ServiceStartMode.Disabled, ManifestService.Disabled)]
     public async Task AManualOrDisabledService_IsRegistered_ButNotStarted(ServiceStartMode mode, string recorded)
     {
-        Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.WithStartType(mode)))), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.WithStartType(mode))))).IsEqualTo(0);
 
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Stopped));
-        Assert.That(Scm.Calls, Has.None.StartsWith("start:"));
-        Assert.That((await Manifest())!.Services!.Single().StartType, Is.EqualTo(recorded));
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Stopped);
+        await Assert.That(Scm.Calls).DoesNotContain(x => x.StartsWith("start:", StringComparison.Ordinal));
+        await Assert.That((await Manifest())!.Services!.Single().StartType).IsEqualTo(recorded);
     }
 
     [Test]
     public async Task StartAfterInstallFalse_RegistersAnAutomaticService_WithoutStartingIt()
     {
-        Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.StartAfterInstall(false)))), Is.EqualTo(0));
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Stopped));
+        await Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.StartAfterInstall(false))))).IsEqualTo(0);
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Stopped);
     }
 
     [Test]
@@ -210,9 +212,9 @@ public partial class ServiceInstallTests
             .WithPlatformServices(_platform).WithElevationService(new FakeElevationService(isElevated: true))
             .WithPayload(Files("1.0")).Build();
 
-        Assert.That(await Install(harness), Is.EqualTo(0));
-        Assert.That(Scm.Calls, Is.Empty);
-        Assert.That((await Manifest())!.Services, Is.Null.Or.Empty);
+        await Assert.That(await Install(harness)).IsEqualTo(0);
+        await Assert.That(Scm.Calls).IsEmpty();
+        await Assert.That((await Manifest())!.Services).IsNull().Or.IsEmpty();
     }
 
     // ---- upgrade and repair ----
@@ -220,7 +222,7 @@ public partial class ServiceInstallTests
     [Test]
     public async Task Upgrade_StopsTheServiceBeforeTheCommit_AppliesTheNewConfiguration_AndStartsItAfterTheUpgradeProgram()
     {
-        Assert.That(await Install(Installer("1.0", SimpleService)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", SimpleService))).IsEqualTo(0);
         var firstPid = Scm.Find("App.Svc")!.ProcessId;
 
         var seenBeforeStart = new List<(FakeServiceState State, string? Exe)>();
@@ -244,40 +246,38 @@ public partial class ServiceInstallTests
                 })
                 .NoRollbackNeeded("observes")));
 
-        Assert.That(await Install(v2), Is.EqualTo(0));
+        await Assert.That(await Install(v2)).IsEqualTo(0);
 
         var calls = Scm.Calls.Skip(2).ToList();
-        Assert.That(calls, Is.EqualTo(new[] { "config:App.Svc", "stop:App.Svc", "start:App.Svc" }));
-        Assert.That(seenBeforeStart, Is.EqualTo(new[] { (FakeServiceState.Stopped, (string?)"app 2.0") }),
-            "a step that says Before(\"start-services\") runs after the commit, while the service is stopped");
-        Assert.That(seenAfterStart, Is.EqualTo(new[] { FakeServiceState.Running }),
-            "every other user Finalize step runs after start-services");
+        await Assert.That(calls).IsEquivalentTo(new[] { "config:App.Svc", "stop:App.Svc", "start:App.Svc" }, CollectionOrdering.Matching);
+        await Assert.That(seenBeforeStart).IsEquivalentTo(new[] { (FakeServiceState.Stopped, (string?)"app 2.0") }, CollectionOrdering.Matching).Because("a step that says Before(\"start-services\") runs after the commit, while the service is stopped");
+        await Assert.That(seenAfterStart).IsEquivalentTo(new[] { FakeServiceState.Running }, CollectionOrdering.Matching).Because("every other user Finalize step runs after start-services");
         var svc = Scm.Find("App.Svc")!;
-        Assert.That(svc.BinaryPath, Is.EqualTo(Binary("App.exe", "--service", "--v2")));
-        Assert.That(svc.State, Is.EqualTo(FakeServiceState.Running));
-        Assert.That(svc.ProcessId, Is.Not.EqualTo(firstPid), "the service was restarted");
+        await Assert.That(svc.BinaryPath).IsEqualTo(Binary("App.exe", "--service", "--v2"));
+        await Assert.That(svc.State).IsEqualTo(FakeServiceState.Running);
+        await Assert.That(svc.ProcessId).IsNotEqualTo(firstPid).Because("the service was restarted");
     }
 
     [Test]
     public async Task Repair_StopsAndRestartsTheService()
     {
-        Assert.That(await Install(Installer("1.0", SimpleService)), Is.EqualTo(0));
-        Assert.That(await Install(Installer("1.0", SimpleService)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", SimpleService))).IsEqualTo(0);
+        await Assert.That(await Install(Installer("1.0", SimpleService))).IsEqualTo(0);
 
-        Assert.That(Scm.Calls.Skip(2), Is.EqualTo(new[] { "config:App.Svc", "stop:App.Svc", "start:App.Svc" }));
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
-        Assert.That((await Manifest())!.Services!.Single().Name, Is.EqualTo("App.Svc"));
+        await Assert.That(Scm.Calls.Skip(2)).IsEquivalentTo(new[] { "config:App.Svc", "stop:App.Svc", "start:App.Svc" }, CollectionOrdering.Matching);
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
+        await Assert.That((await Manifest())!.Services!.Single().Name).IsEqualTo("App.Svc");
     }
 
     [Test]
     public async Task Upgrade_RestartsAManualServiceThatWasRunning()
     {
-        Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.WithStartType(ServiceStartMode.Manual).StartAfterInstall(true)))), Is.EqualTo(0));
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
+        await Assert.That(await Install(Installer("1.0", w => w.AddService("App.Svc", s => s.WithStartType(ServiceStartMode.Manual).StartAfterInstall(true))))).IsEqualTo(0);
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
 
-        Assert.That(await Install(Installer("2.0", w => w.AddService("App.Svc", s => s.WithStartType(ServiceStartMode.Manual)))), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("2.0", w => w.AddService("App.Svc", s => s.WithStartType(ServiceStartMode.Manual))))).IsEqualTo(0);
 
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running), "it was running before the upgrade");
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running).Because("it was running before the upgrade");
     }
 
     [Test]
@@ -286,54 +286,53 @@ public partial class ServiceInstallTests
         void Both(WindowsBuilder w) => w
             .AddService("App.Broker", _ => { })
             .AddService("App.Worker", s => s.WithExecutable("bin/App.Worker.exe").DependsOn("App.Broker"));
-        Assert.That(await Install(Installer("1.0", Both)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", Both))).IsEqualTo(0);
         var before = Scm.Calls.Count;
 
-        Assert.That(await Install(Installer("2.0", Both)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("2.0", Both))).IsEqualTo(0);
 
         var stopsAndStarts = Scm.Calls.Skip(before).Where(c => !c.StartsWith("config:", StringComparison.Ordinal)).ToArray();
-        Assert.That(stopsAndStarts, Is.EqualTo(new[] { "stop:App.Worker", "stop:App.Broker", "start:App.Broker", "start:App.Worker" }));
+        await Assert.That(stopsAndStarts).IsEquivalentTo(new[] { "stop:App.Worker", "stop:App.Broker", "start:App.Broker", "start:App.Worker" }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Upgrade_DoesNotAskToCloseTheRunningService_ItStopsItThroughTheServiceManager()
     {
-        Assert.That(await Install(Installer("1.0", SimpleService)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", SimpleService))).IsEqualTo(0);
         var v2 = Installer("2.0", SimpleService);
 
         // The harness reports a running fake service as a program holding its executable, as
         // Restart Manager would; a silent upgrade without --force-close exits 24 for any other program.
-        Assert.That(await Install(v2), Is.EqualTo(0));
-        Assert.That(Scm.Calls, Does.Contain("stop:App.Svc"));
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
+        await Assert.That(await Install(v2)).IsEqualTo(0);
+        await Assert.That(Scm.Calls).Contains("stop:App.Svc");
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
     }
 
     [Test]
     public async Task Upgrade_StillRefusesAnotherCopyOfTheServiceExecutable()
     {
-        Assert.That(await Install(Installer("1.0", SimpleService)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", SimpleService))).IsEqualTo(0);
         var v2 = Installer("2.0", SimpleService);
         v2.StartProcess(Path.Combine(_installPath, "App.exe"), closes: false);
 
-        Assert.That(await Install(v2), Is.EqualTo((int)InstellaExitCode.UpdateAppCouldNotClose),
-            "only the service's own process is ignored");
-        Assert.That(Live("App.exe"), Is.EqualTo("app 1.0"));
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
+        await Assert.That(await Install(v2)).IsEqualTo((int)InstellaExitCode.UpdateAppCouldNotClose).Because("only the service's own process is ignored");
+        await Assert.That(Live("App.exe")).IsEqualTo("app 1.0");
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
     }
 
     [Test]
     public async Task Upgrade_ThatNoLongerDeclaresAService_StopsAndDeletesIt()
     {
-        Assert.That(await Install(Installer("1.0", w => w
+        await Assert.That(await Install(Installer("1.0", w => w
             .AddService("App.Svc", _ => { })
-            .AddService("App.Old", s => s.WithExecutable("bin/App.Worker.exe")))), Is.EqualTo(0));
+            .AddService("App.Old", s => s.WithExecutable("bin/App.Worker.exe"))))).IsEqualTo(0);
 
-        Assert.That(await Install(Installer("2.0", w => w.AddService("App.Svc", _ => { }))), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("2.0", w => w.AddService("App.Svc", _ => { })))).IsEqualTo(0);
 
-        Assert.That(Scm.Find("App.Old"), Is.Null);
-        Assert.That(Scm.Calls, Does.Contain("stop:App.Old").And.Contain("delete:App.Old"));
-        Assert.That(Scm.Calls.ToList().IndexOf("stop:App.Old"), Is.LessThan(Scm.Calls.ToList().IndexOf("delete:App.Old")));
-        Assert.That((await Manifest())!.Services!.Select(s => s.Name), Is.EqualTo(new[] { "App.Svc" }));
+        await Assert.That(Scm.Find("App.Old")).IsNull();
+        await Assert.That(Scm.Calls).Contains("stop:App.Old").And.Contains("delete:App.Old");
+        await Assert.That(Scm.Calls.ToList().IndexOf("stop:App.Old")).IsLessThan(Scm.Calls.ToList().IndexOf("delete:App.Old"));
+        await Assert.That((await Manifest())!.Services!.Select(s => s.Name)).IsEquivalentTo(new[] { "App.Svc" }, CollectionOrdering.Matching);
     }
 
     // ---- start failures ----
@@ -346,13 +345,13 @@ public partial class ServiceInstallTests
 
         var exit = await Install(harness);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallServiceFailed));
-        Assert.That((int)InstellaExitCode.InstallServiceFailed, Is.EqualTo(16));
-        Assert.That(Scm.Find("App.Svc"), Is.Null, "the service the install created is deleted");
-        Assert.That(Live("App.exe"), Is.Null, "the files are rolled back");
-        Assert.That(await Manifest(), Is.Null);
-        Assert.That(Log(harness), Does.Contain("App.Svc").And.Contain("stopped while starting (exit code 1)"),
-            "the log says which service failed and why");
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallServiceFailed);
+        var code = (int)InstellaExitCode.InstallServiceFailed;
+        await Assert.That(code).IsEqualTo(16);
+        await Assert.That(Scm.Find("App.Svc")).IsNull().Because("the service the install created is deleted");
+        await Assert.That(Live("App.exe")).IsNull().Because("the files are rolled back");
+        await Assert.That(await Manifest()).IsNull();
+        await Assert.That(Log(harness)).Contains("App.Svc").And.Contains("stopped while starting (exit code 1)").Because("the log says which service failed and why");
     }
 
     [Test]
@@ -361,9 +360,9 @@ public partial class ServiceInstallTests
         Scm.SetStartBehavior("App.Svc", FakeServiceBehavior.Hang);
         var harness = Installer("1.0", w => w.AddService("App.Svc", s => s.StartTimeout(TimeSpan.FromSeconds(5))));
 
-        Assert.That(await Install(harness), Is.EqualTo(16));
-        Assert.That(Log(harness), Does.Contain("within 5 s"));
-        Assert.That(Live("App.exe"), Is.Null);
+        await Assert.That(await Install(harness)).IsEqualTo(16);
+        await Assert.That(Log(harness)).Contains("within 5 s");
+        await Assert.That(Live("App.exe")).IsNull();
     }
 
     [Test]
@@ -372,14 +371,14 @@ public partial class ServiceInstallTests
         Scm.SetStartBehavior("App.Svc", FakeServiceBehavior.Hang);
         var harness = Installer("1.0", SimpleService);
 
-        Assert.That(await Install(harness), Is.EqualTo(16));
-        Assert.That(Log(harness), Does.Contain("within 60 s"));
+        await Assert.That(await Install(harness)).IsEqualTo(16);
+        await Assert.That(Log(harness)).Contains("within 60 s");
     }
 
     [Test]
     public async Task Upgrade_WhenTheNewVersionFailsToStart_RestoresTheOldFilesAndConfiguration_AndRestartsTheOldVersion()
     {
-        Assert.That(await Install(Installer("1.0", SimpleService)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", SimpleService))).IsEqualTo(0);
         // Only the new version's start fails: the step arms the failure, and its rollback (which
         // runs before stop-services' and register-services' rollbacks) disarms it again.
         var v2 = Installer("2.0", w => w.AddService("App.Svc", s => s.WithArguments("--service", "--v2")),
@@ -398,49 +397,47 @@ public partial class ServiceInstallTests
                     return Task.CompletedTask;
                 })));
 
-        Assert.That(await Install(v2), Is.EqualTo((int)InstellaExitCode.InstallServiceFailed));
+        await Assert.That(await Install(v2)).IsEqualTo((int)InstellaExitCode.InstallServiceFailed);
 
-        Assert.That(Live("App.exe"), Is.EqualTo("app 1.0"), "the files are rolled back");
-        Assert.That((await Manifest())!.Version, Is.EqualTo(new Version(1, 0, 0)), "WithApp normalises 1.0 to 1.0.0");
+        await Assert.That(Live("App.exe")).IsEqualTo("app 1.0").Because("the files are rolled back");
+        await Assert.That((await Manifest())!.Version).IsEqualTo(new Version(1, 0, 0)).Because("WithApp normalises 1.0 to 1.0.0");
         var svc = Scm.Find("App.Svc")!;
-        Assert.That(svc.State, Is.EqualTo(FakeServiceState.Running), "the previous version runs again");
-        Assert.That(svc.BinaryPath, Is.EqualTo(Binary("App.exe", "--service")), "the previous configuration is restored");
+        await Assert.That(svc.State).IsEqualTo(FakeServiceState.Running).Because("the previous version runs again");
+        await Assert.That(svc.BinaryPath).IsEqualTo(Binary("App.exe", "--service")).Because("the previous configuration is restored");
         var calls = Scm.Calls.ToList();
-        Assert.That(calls.LastIndexOf("config:App.Svc"), Is.LessThan(calls.LastIndexOf("start:App.Svc")),
-            "the previous version is restarted after its configuration is restored");
+        await Assert.That(calls.LastIndexOf("config:App.Svc")).IsLessThan(calls.LastIndexOf("start:App.Svc")).Because("the previous version is restarted after its configuration is restored");
     }
 
     [Test]
     public async Task Upgrade_WhenEvenThePreviousVersionCannotRestart_StillExits16()
     {
-        Assert.That(await Install(Installer("1.0", SimpleService)), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", SimpleService))).IsEqualTo(0);
         Scm.SetStartBehavior("App.Svc", FakeServiceBehavior.Fail);
         var harness = Installer("2.0", w => w.AddService("App.Svc", s => s.WithArguments("--service", "--v2")));
 
-        Assert.That(await Install(harness), Is.EqualTo((int)InstellaExitCode.InstallServiceFailed),
-            "a failed start wins over rollback warnings, as a failed app-upgrade does");
-        Assert.That(Live("App.exe"), Is.EqualTo("app 1.0"));
-        Assert.That(Scm.Find("App.Svc")!.BinaryPath, Is.EqualTo(Binary("App.exe", "--service")));
+        await Assert.That(await Install(harness)).IsEqualTo((int)InstellaExitCode.InstallServiceFailed).Because("a failed start wins over rollback warnings, as a failed app-upgrade does");
+        await Assert.That(Live("App.exe")).IsEqualTo("app 1.0");
+        await Assert.That(Scm.Find("App.Svc")!.BinaryPath).IsEqualTo(Binary("App.exe", "--service"));
     }
 
     [Test]
     public async Task Upgrade_ThatFails_RecreatesTheServiceItDropped()
     {
-        Assert.That(await Install(Installer("1.0", w => w
+        await Assert.That(await Install(Installer("1.0", w => w
             .AddService("App.Svc", _ => { })
-            .AddService("App.Old", s => s.WithExecutable("bin/App.Worker.exe").WithArguments("--old")))), Is.EqualTo(0));
+            .AddService("App.Old", s => s.WithExecutable("bin/App.Worker.exe").WithArguments("--old"))))).IsEqualTo(0);
         var v2 = Installer("2.0", w => w.AddService("App.Svc", _ => { }), more: b => b.AddStep("boom", sb => sb
             .InStage(InstallStage.Finalize)
             .Execute((_, _, _) => Task.FromResult(StepResult.Fail("boom")))
             .NoRollbackNeeded("fails")));
 
-        Assert.That(await Install(v2), Is.Not.EqualTo(0));
+        await Assert.That(await Install(v2)).IsNotEqualTo(0);
 
         var old = Scm.Find("App.Old")!;
-        Assert.That(old, Is.Not.Null, "rollback re-creates the dropped service");
-        Assert.That(old.BinaryPath, Is.EqualTo(Binary("bin/App.Worker.exe", "--old")));
-        Assert.That(old.State, Is.EqualTo(FakeServiceState.Running), "it was running before the upgrade");
-        Assert.That((await Manifest())!.Services!.Select(s => s.Name), Is.EquivalentTo(new[] { "App.Svc", "App.Old" }));
+        await Assert.That(old).IsNotNull().Because("rollback re-creates the dropped service");
+        await Assert.That(old.BinaryPath).IsEqualTo(Binary("bin/App.Worker.exe", "--old"));
+        await Assert.That(old.State).IsEqualTo(FakeServiceState.Running).Because("it was running before the upgrade");
+        await Assert.That((await Manifest())!.Services!.Select(s => s.Name)).IsEquivalentTo(new[] { "App.Svc", "App.Old" });
     }
 
     [Test]
@@ -449,13 +446,12 @@ public partial class ServiceInstallTests
         Scm.SetStartBehavior("App.Svc", FakeServiceBehavior.Fail);
         var harness = Installer("1.0", w => w.AddService("App.Svc", s => s.StartFailureIsWarning()));
 
-        Assert.That(await Install(harness), Is.EqualTo(0));
+        await Assert.That(await Install(harness)).IsEqualTo(0);
 
-        Assert.That(Scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Stopped));
-        Assert.That(Live("App.exe"), Is.EqualTo("app 1.0"));
-        Assert.That(harness.LogSink.Entries.Where(e => e.Level == Instella.Core.Logging.InstellaLogLevel.Warn).Select(e => e.Message),
-            Has.Some.Contains("App.Svc"));
-        Assert.That((await Manifest())!.Services!.Single().Name, Is.EqualTo("App.Svc"));
+        await Assert.That(Scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Stopped);
+        await Assert.That(Live("App.exe")).IsEqualTo("app 1.0");
+        await Assert.That(harness.LogSink.Entries.Where(e => e.Level == Instella.Core.Logging.InstellaLogLevel.Warn).Select(e => e.Message)).Contains(x => x.Contains("App.Svc", StringComparison.Ordinal));
+        await Assert.That((await Manifest())!.Services!.Single().Name).IsEqualTo("App.Svc");
     }
 
     // ---- refusals before anything changes ----
@@ -464,21 +460,20 @@ public partial class ServiceInstallTests
     public async Task FirstInstall_RefusesAForeignServiceOfTheSameName_AndChangesNothing()
     {
         var otherPath = Path.Combine(_root, "Other");
-        Assert.That(await Install(Installer("1.0", SimpleService, appId: "com.example.other"), otherPath), Is.EqualTo(0));
+        await Assert.That(await Install(Installer("1.0", SimpleService, appId: "com.example.other"), otherPath)).IsEqualTo(0);
         var foreign = Scm.Find("App.Svc")!;
         var callsBefore = Scm.Calls.Count;
         var harness = Installer("1.0", SimpleService);
 
         var exit = await Install(harness);
 
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
         var after = Scm.Find("App.Svc")!;
-        Assert.That((after.BinaryPath, after.State, after.ProcessId), Is.EqualTo((foreign.BinaryPath, foreign.State, foreign.ProcessId)),
-            "the foreign service is untouched");
-        Assert.That(Scm.Calls.Skip(callsBefore), Is.Empty, "queries only: nothing is created, changed, stopped or deleted");
-        Assert.That(Live("App.exe"), Is.Null);
-        Assert.That(await Manifest(), Is.Null);
-        Assert.That(Log(harness), Does.Contain("App.Svc"));
+        await Assert.That((after.BinaryPath, after.State, after.ProcessId)).IsEqualTo((foreign.BinaryPath, foreign.State, foreign.ProcessId)).Because("the foreign service is untouched");
+        await Assert.That(Scm.Calls.Skip(callsBefore)).IsEmpty().Because("queries only: nothing is created, changed, stopped or deleted");
+        await Assert.That(Live("App.exe")).IsNull();
+        await Assert.That(await Manifest()).IsNull();
+        await Assert.That(Log(harness)).Contains("App.Svc");
     }
 
     [Test]
@@ -486,11 +481,11 @@ public partial class ServiceInstallTests
     {
         var harness = Installer("1.0", w => w.AddService("App.Svc", s => s.WithExecutable("bin/Missing.exe")));
 
-        Assert.That(await Install(harness), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(Scm.Find("App.Svc"), Is.Null);
-        Assert.That(Scm.Calls, Is.Empty);
-        Assert.That(Live("App.exe"), Is.Null);
-        Assert.That(Log(harness), Does.Contain("bin/Missing.exe").Or.Contain(@"bin\Missing.exe"));
+        await Assert.That(await Install(harness)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(Scm.Find("App.Svc")).IsNull();
+        await Assert.That(Scm.Calls).IsEmpty();
+        await Assert.That(Live("App.exe")).IsNull();
+        await Assert.That(Log(harness)).Contains("bin/Missing.exe").Or.Contains(@"bin\Missing.exe");
     }
 
     [Test]
@@ -499,10 +494,10 @@ public partial class ServiceInstallTests
         _platform.MarkWritableByNonAdmins(_root);
         var harness = Installer("1.0", SimpleService);
 
-        Assert.That(await Install(harness), Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(Scm.Calls, Is.Empty);
-        Assert.That(Live("App.exe"), Is.Null);
-        Assert.That(Log(harness), Does.Contain(_installPath).Or.Contain(_root), "the message names the folder");
+        await Assert.That(await Install(harness)).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(Scm.Calls).IsEmpty();
+        await Assert.That(Live("App.exe")).IsNull();
+        await Assert.That(Log(harness)).Contains(_installPath).Or.Contains(_root).Because("the message names the folder");
     }
 
     [Test]
@@ -515,6 +510,6 @@ public partial class ServiceInstallTests
             .WithPlatformServices(_platform).WithElevationService(new FakeElevationService(isElevated: true))
             .WithPayload(Files("1.0")).Build();
 
-        Assert.That(await Install(harness), Is.EqualTo(0));
+        await Assert.That(await Install(harness)).IsEqualTo(0);
     }
 }

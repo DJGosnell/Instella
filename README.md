@@ -106,12 +106,17 @@ Requires the **.NET 10 SDK** (pinned in `global.json`, rolling forward to the la
 
 ```bash
 dotnet build Instella.sln -c Release -nodeReuse:false
-dotnet test  Instella.sln -c Release
+dotnet test --solution Instella.sln -c Release --no-build
 ```
 
 `-nodeReuse:false` is not optional. Persistent MSBuild nodes keep a lock on
 `Instella.Installer.Build.dll` and its copy of `Instella.Core.dll`, so a second build in the
 same session fails with MSB3027/MSB3021. If you hit that, run `dotnet build-server shutdown`.
+`dotnet test` rejects `-nodeReuse:false`: when it has to build, set `MSBUILDDISABLENODEREUSE=1` instead.
+
+The tests use TUnit on Microsoft.Testing.Platform (`global.json`), so `dotnet test` takes
+`--solution` or `--project`, and `--treenode-filter` instead of `--filter`
+([verification.md](docs/verification.md)).
 
 `scripts/verify.ps1` is the full local gate (build, tests, migrations, audit, packaging, AOT,
 signing, end-to-end, Docker); `-Stage` runs a subset. See [verification.md](docs/verification.md).

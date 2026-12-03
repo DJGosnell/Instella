@@ -8,11 +8,10 @@ using Instella.Installer.Runtime.Core;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.Tests.Installation;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests;
 
-[TestFixture]
 public class TrustBuilderTests
 {
     private static string NewPublicKey()
@@ -24,73 +23,73 @@ public class TrustBuilderTests
     private static InstallerBuilder App() => InstellaInstaller.Create().WithApp("App", "com.example.app", new Version(1, 0, 0));
 
     [Test]
-    public void WithServer_WithoutPublisherKey_FailsTheBuild()
+    public async Task WithServer_WithoutPublisherKey_FailsTheBuild()
     {
-        var ex = Assert.Throws<InvalidOperationException>(() => App().WithServer("https://updates.example.com").Build());
-        Assert.That(ex!.Message, Does.Contain("WithPublisherKey"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => App().WithServer("https://updates.example.com").Build());
+        await Assert.That(ex!.Message).Contains("WithPublisherKey");
     }
 
     [Test]
-    public void WithServer_WithPublisherKey_BuildsAndCarriesKeysIntoTheManifest()
+    public async Task WithServer_WithPublisherKey_BuildsAndCarriesKeysIntoTheManifest()
     {
         var pub = NewPublicKey();
         var installer = (InstellaInstallerImpl)App().WithServer("https://updates.example.com").WithPublisherKey(pub).Build();
         var manifest = installer.ConfigForTests.ToManifest();
-        Assert.That(manifest.PublisherKeys!.Single().PublicKey, Is.EqualTo(pub));
-        Assert.That(manifest.PublisherKeys!.Single().KeyId, Has.Length.EqualTo(16));
+        await Assert.That(manifest.PublisherKeys!.Single().PublicKey).IsEqualTo(pub);
+        await Assert.That(manifest.PublisherKeys!.Single().KeyId).Length().IsEqualTo(16);
     }
 
     [Test]
-    public void AllowUnsignedUpdates_IsAnExplicitEscapeHatch()
+    public async Task AllowUnsignedUpdates_IsAnExplicitEscapeHatch()
     {
         var installer = (InstellaInstallerImpl)App().WithServer("https://updates.example.com").AllowUnsignedUpdates().Build();
-        Assert.That(installer.ConfigForTests.ToManifest().AllowUnsignedUpdates, Is.True);
+        await Assert.That(installer.ConfigForTests.ToManifest().AllowUnsignedUpdates).IsTrue();
     }
 
     [Test]
-    public void NoServer_NeedsNoKey()
+    public async Task NoServer_NeedsNoKey()
     {
-        Assert.DoesNotThrow(() => App().Build());
+        await Assert.That(() => App().Build()).ThrowsNothing();
     }
 
-    [TestCase("http://updates.example.com", false, false)]
-    [TestCase("http://updates.example.com", true, true)]
-    [TestCase("http://localhost:5000", false, true)]
-    [TestCase("not a url", false, false)]
-    public void ServerUrl_HttpsRule(string url, bool allowInsecure, bool builds)
+    [Test]
+    [Arguments("http://updates.example.com", false, false)]
+    [Arguments("http://updates.example.com", true, true)]
+    [Arguments("http://localhost:5000", false, true)]
+    [Arguments("not a url", false, false)]
+    public async Task ServerUrl_HttpsRule(string url, bool allowInsecure, bool builds)
     {
         var b = App().WithServer(url).WithPublisherKey(NewPublicKey());
         if (allowInsecure) b.AllowInsecureServer();
-        if (builds) Assert.DoesNotThrow(() => b.Build());
-        else Assert.Throws<InvalidOperationException>(() => b.Build());
+        if (builds) await Assert.That(() => b.Build()).ThrowsNothing();
+        else Assert.ThrowsExactly<InvalidOperationException>(() => b.Build());
     }
 
     [Test]
     public void WithPublisherKey_RejectsGarbage()
     {
-        Assert.Throws<ArgumentException>(() => App().WithPublisherKey("definitely-not-a-key"));
+        Assert.ThrowsExactly<ArgumentException>(() => App().WithPublisherKey("definitely-not-a-key"));
     }
 
     [Test]
     public void Prerequisite_DownloadWithoutHash_FailsTheBuild()
     {
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             App().WithPrerequisite(p => p.WithName("Runtime").WithDownloadUrl("https://example.com/setup.exe")).Build());
     }
 
     [Test]
-    public void Manifest_Validate_EnforcesTheHttpsRule()
+    public async Task Manifest_Validate_EnforcesTheHttpsRule()
     {
         var manifest = new InstellaManifest
         {
             AppName = "App", AppId = "com.example.app", Version = new Version(1, 0, 0), ServerUrl = "http://updates.example.com",
         };
-        Assert.Throws<InvalidManifestException>(manifest.Validate);
-        Assert.DoesNotThrow((manifest with { AllowInsecureServer = true }).Validate);
+        Assert.ThrowsExactly<InvalidManifestException>(manifest.Validate);
+        await Assert.That(() => (manifest with { AllowInsecureServer = true }).Validate()).ThrowsNothing();
     }
 }
 
-[TestFixture]
 public class PrerequisiteInstallerTests
 {
     private static readonly byte[] InstallerBytes = "MZ fake installer"u8.ToArray();
@@ -131,27 +130,27 @@ public class PrerequisiteInstallerTests
     {
         var (installer, ran) = Create(Prereq(), InstallerBytes);
         var result = await installer.InstallAsync(Prereq(), null, CancellationToken.None);
-        Assert.That(ran, Has.Count.EqualTo(1));
-        Assert.That(Path.GetFileName(ran[0]), Is.EqualTo("setup.exe"));
-        Assert.That(result.RebootRequired, Is.False);
+        await Assert.That(ran).Count().IsEqualTo(1);
+        await Assert.That(Path.GetFileName(ran[0])).IsEqualTo("setup.exe");
+        await Assert.That(result.RebootRequired).IsFalse();
     }
 
     [Test]
-    public void WrongHash_IsNeverExecuted()
+    public async Task WrongHash_IsNeverExecuted()
     {
         var tampered = InstallerBytes.Append((byte)0).ToArray();
         var (installer, ran) = Create(Prereq(), tampered);
-        Assert.ThrowsAsync<PrerequisiteIntegrityException>(() => installer.InstallAsync(Prereq(), null, CancellationToken.None));
-        Assert.That(ran, Is.Empty);
+        await Assert.ThrowsExactlyAsync<PrerequisiteIntegrityException>(() => installer.InstallAsync(Prereq(), null, CancellationToken.None));
+        await Assert.That(ran).IsEmpty();
     }
 
     [Test]
-    public void DownloadWithoutHash_IsRefused()
+    public async Task DownloadWithoutHash_IsRefused()
     {
         var p = new Prerequisite { Name = "Runtime", DownloadUrl = "https://example.com/setup.exe" };
         var (installer, ran) = Create(p, InstallerBytes);
-        Assert.ThrowsAsync<InvalidOperationException>(() => installer.InstallAsync(p, null, CancellationToken.None));
-        Assert.That(ran, Is.Empty);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => installer.InstallAsync(p, null, CancellationToken.None));
+        await Assert.That(ran).IsEmpty();
     }
 
     [Test]
@@ -159,14 +158,14 @@ public class PrerequisiteInstallerTests
     {
         var (installer, _) = Create(Prereq(), InstallerBytes, exitCode: 3010);
         var result = await installer.InstallAsync(Prereq(), null, CancellationToken.None);
-        Assert.That(result.RebootRequired, Is.True);
+        await Assert.That(result.RebootRequired).IsTrue();
     }
 
     [Test]
-    public void UnlistedExitCode_Fails()
+    public async Task UnlistedExitCode_Fails()
     {
         var (installer, _) = Create(Prereq(), InstallerBytes, exitCode: 1603);
-        Assert.ThrowsAsync<InvalidOperationException>(() => installer.InstallAsync(Prereq(), null, CancellationToken.None));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => installer.InstallAsync(Prereq(), null, CancellationToken.None));
     }
 
     [Test]
@@ -174,16 +173,16 @@ public class PrerequisiteInstallerTests
     {
         var (installer, _, elevated) = CreateWithElevation(Prereq(), InstallerBytes, 0, canElevate: true, allowPrompt: true);
         await installer.InstallAsync(Prereq(), null, CancellationToken.None);
-        Assert.That(elevated, Is.EqualTo(new[] { true }));
+        await Assert.That(elevated).IsEquivalentTo(new[] { true }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void RequiresElevation_Unelevated_Silent_IsRefusedWithoutRunning()
+    public async Task RequiresElevation_Unelevated_Silent_IsRefusedWithoutRunning()
     {
         var (installer, ran, _) = CreateWithElevation(Prereq(), InstallerBytes, 0, canElevate: true, allowPrompt: false);
-        var ex = Assert.ThrowsAsync<PrerequisiteElevationException>(() => installer.InstallAsync(Prereq(), null, CancellationToken.None));
-        Assert.That(ex!.Message, Does.Contain("administrator rights"));
-        Assert.That(ran, Is.Empty);
+        var ex = await Assert.ThrowsExactlyAsync<PrerequisiteElevationException>(() => installer.InstallAsync(Prereq(), null, CancellationToken.None));
+        await Assert.That(ex!.Message).Contains("administrator rights");
+        await Assert.That(ran).IsEmpty();
     }
 
     [Test]
@@ -197,11 +196,11 @@ public class PrerequisiteInstallerTests
         };
         var (userLevel, _, e2) = CreateWithElevation(notRequired, InstallerBytes, 0, canElevate: true, allowPrompt: false);
         await userLevel.InstallAsync(notRequired, null, CancellationToken.None);
-        Assert.That(e1.Concat(e2), Is.EqualTo(new[] { false, false }));
+        await Assert.That(e1.Concat(e2)).IsEquivalentTo(new[] { false, false }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void FailedPrerequisiteStep_ExitsInstallPrereqFailed()
+    public async Task FailedPrerequisiteStep_ExitsInstallPrereqFailed()
     {
         var prereqFailed = new ExecutionResult(false, "prerequisite 'Runtime' failed",
             [new StepExecutionRecord("prerequisites", InstallStage.Prereqs, StepOutcome.Failed, "boom")], ["cleanup warning"]);
@@ -210,9 +209,9 @@ public class PrerequisiteInstallerTests
              new StepExecutionRecord("extract-payload", InstallStage.Extract, StepOutcome.Failed, "x")], []);
         var withWarnings = otherFailed with { Warnings = ["left a file"] };
 
-        Assert.That(InstallFailureExit.For(prereqFailed), Is.EqualTo(InstellaExitCode.InstallPrereqFailed));
-        Assert.That(InstallFailureExit.For(otherFailed), Is.EqualTo(InstellaExitCode.InstallGeneralFailure));
-        Assert.That(InstallFailureExit.For(withWarnings), Is.EqualTo(InstellaExitCode.InstallRollbackCompletedWithWarnings));
+        await Assert.That(InstallFailureExit.For(prereqFailed)).IsEqualTo(InstellaExitCode.InstallPrereqFailed);
+        await Assert.That(InstallFailureExit.For(otherFailed)).IsEqualTo(InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(InstallFailureExit.For(withWarnings)).IsEqualTo(InstellaExitCode.InstallRollbackCompletedWithWarnings);
     }
 
     [Test]
@@ -220,7 +219,7 @@ public class PrerequisiteInstallerTests
     {
         var p = Prereq(codes: [0, 1641]);
         var (installer, _) = Create(p, InstallerBytes, exitCode: 1641);
-        Assert.That((await installer.InstallAsync(p, null, CancellationToken.None)).RebootRequired, Is.False);
+        await Assert.That((await installer.InstallAsync(p, null, CancellationToken.None)).RebootRequired).IsFalse();
     }
 
     private sealed class FixedHandler(byte[] body) : HttpMessageHandler

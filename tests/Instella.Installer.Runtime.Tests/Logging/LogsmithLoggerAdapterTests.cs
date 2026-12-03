@@ -5,24 +5,22 @@ using System.Threading;
 using System.Threading.Tasks;
 using Instella.Core.Logging;
 using Instella.Installer.Runtime.Logging;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Logging;
 
 /// <summary>
 /// End-to-end test of <see cref="LogsmithLoggerAdapter"/> against a real
 /// initialized Logsmith pipeline. <c>LogManager</c> is process-global, so the
-/// fixture is marked non-parallelizable and owns initialization / teardown.
+/// class is kept out of parallel runs and owns initialization / teardown.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Statics")]
 public class LogsmithLoggerAdapterTests
 {
-    private CapturingSink _sink = null!;
-    private LogsmithLoggerAdapter _adapter = null!;
+    private static CapturingSink _sink = null!;
+    private static LogsmithLoggerAdapter _adapter = null!;
 
-    [OneTimeSetUp]
-    public void OneTimeSetUp()
+    [Before(Class)]
+    public static void ClassSetUp()
     {
         _sink = new CapturingSink();
         var builder = new LoggingBuilder()
@@ -34,38 +32,38 @@ public class LogsmithLoggerAdapterTests
         _adapter = new LogsmithLoggerAdapter();
     }
 
-    [OneTimeTearDown]
-    public async Task OneTimeTearDown()
+    [After(Class)]
+    public static async Task ClassTearDown()
     {
         await InstellaLogInitializer.ShutdownAsync();
     }
 
-    [SetUp]
+    [Before(Test)]
     public void ResetSink() => _sink.Clear();
 
     [Test]
-    public void Info_Emits_Entry_Under_User_Category()
+    public async Task Info_Emits_Entry_Under_User_Category()
     {
         _adapter.Info("hello");
 
-        var match = FindEntryEndingInMessage("hello");
-        Assert.That(match.Level, Is.EqualTo(InstellaLogLevel.Info));
-        Assert.That(match.Category, Does.StartWith("Instella.User"));
+        var match = await FindEntryEndingInMessage("hello");
+        await Assert.That(match.Level).IsEqualTo(InstellaLogLevel.Info);
+        await Assert.That(match.Category).StartsWith("Instella.User");
     }
 
     [Test]
-    public void Error_With_Exception_Attaches_It()
+    public async Task Error_With_Exception_Attaches_It()
     {
         var boom = new InvalidOperationException("nope");
         _adapter.Error("things fell apart", boom);
 
-        var match = FindEntryEndingInMessage("things fell apart");
-        Assert.That(match.Level, Is.EqualTo(InstellaLogLevel.Error));
-        Assert.That(match.Exception, Is.SameAs(boom));
+        var match = await FindEntryEndingInMessage("things fell apart");
+        await Assert.That(match.Level).IsEqualTo(InstellaLogLevel.Error);
+        await Assert.That(match.Exception).IsSameReferenceAs(boom);
     }
 
     [Test]
-    public void Scope_Prefixes_Message_While_Active()
+    public async Task Scope_Prefixes_Message_While_Active()
     {
         using (_adapter.Scope("extract"))
         {
@@ -73,15 +71,15 @@ public class LogsmithLoggerAdapterTests
         }
         _adapter.Info("outside-scope");
 
-        var inside = FindEntryEndingInMessage("[extract] inside-scope");
-        var outside = FindEntryEndingInMessage("outside-scope");
+        var inside = await FindEntryEndingInMessage("[extract] inside-scope");
+        var outside = await FindEntryEndingInMessage("outside-scope");
 
-        Assert.That(inside.Message, Is.EqualTo("[extract] inside-scope"));
-        Assert.That(outside.Message, Is.EqualTo("outside-scope"));
+        await Assert.That(inside.Message).IsEqualTo("[extract] inside-scope");
+        await Assert.That(outside.Message).IsEqualTo("outside-scope");
     }
 
     [Test]
-    public void Nested_Scopes_Join_With_Slash_In_Order()
+    public async Task Nested_Scopes_Join_With_Slash_In_Order()
     {
         using (_adapter.Scope("step:extract"))
         using (_adapter.Scope("file:payload.zip"))
@@ -89,12 +87,12 @@ public class LogsmithLoggerAdapterTests
             _adapter.Warn("slow read");
         }
 
-        var match = FindEntryEndingInMessage("[step:extract/file:payload.zip] slow read");
-        Assert.That(match.Level, Is.EqualTo(InstellaLogLevel.Warn));
+        var match = await FindEntryEndingInMessage("[step:extract/file:payload.zip] slow read");
+        await Assert.That(match.Level).IsEqualTo(InstellaLogLevel.Warn);
     }
 
     [Test]
-    public void Scope_State_Is_Restored_After_Disposal()
+    public async Task Scope_State_Is_Restored_After_Disposal()
     {
         _adapter.Info("pre");
         using (_adapter.Scope("inner"))
@@ -103,30 +101,30 @@ public class LogsmithLoggerAdapterTests
         }
         _adapter.Info("post");
 
-        Assert.That(FindEntryEndingInMessage("pre").Message, Is.EqualTo("pre"));
-        Assert.That(FindEntryEndingInMessage("[inner] during").Message, Is.EqualTo("[inner] during"));
-        Assert.That(FindEntryEndingInMessage("post").Message, Is.EqualTo("post"));
+        await Assert.That((await FindEntryEndingInMessage("pre")).Message).IsEqualTo("pre");
+        await Assert.That((await FindEntryEndingInMessage("[inner] during")).Message).IsEqualTo("[inner] during");
+        await Assert.That((await FindEntryEndingInMessage("post")).Message).IsEqualTo("post");
     }
 
     [Test]
-    public void IsEnabled_Honors_MinimumLevel_Set_At_Init()
+    public async Task IsEnabled_Honors_MinimumLevel_Set_At_Init()
     {
-        // OneTimeSetUp configured Trace; all levels must report enabled.
-        Assert.That(_adapter.IsEnabled(InstellaLogLevel.Trace), Is.True);
-        Assert.That(_adapter.IsEnabled(InstellaLogLevel.Critical), Is.True);
+        // The class setup configured Trace; all levels must report enabled.
+        await Assert.That(_adapter.IsEnabled(InstellaLogLevel.Trace)).IsTrue();
+        await Assert.That(_adapter.IsEnabled(InstellaLogLevel.Critical)).IsTrue();
     }
 
     [Test]
     public void Scope_Rejects_Empty_Segment()
     {
-        Assert.Throws<ArgumentException>(() => _adapter.Scope(string.Empty));
+        Assert.ThrowsExactly<ArgumentException>(() => _adapter.Scope(string.Empty));
     }
 
-    private InstellaLogEntry FindEntryEndingInMessage(string message)
+    private static async Task<InstellaLogEntry> FindEntryEndingInMessage(string message)
     {
         var entries = _sink.Snapshot();
         var match = entries.LastOrDefault(e => e.Message == message);
-        Assert.That(match.Message, Is.EqualTo(message), $"no entry with message '{message}' in {entries.Count} captured entries");
+        await Assert.That(match.Message).IsEqualTo(message).Because($"no entry with message '{message}' in {entries.Count} captured entries");
         return match;
     }
 

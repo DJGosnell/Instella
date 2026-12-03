@@ -11,7 +11,7 @@ using Instella.Core.Platform;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Migrations;
 
@@ -21,8 +21,7 @@ namespace Instella.Installer.Runtime.Tests.Migrations;
 /// with Windows through its own Run value. Installing it with Instella replaces that copy;
 /// uninstalling leaves nothing pointing at a deleted exe.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Statics")]
 public class ReplaceLegacyCopyEndToEndTests
 {
     private sealed class ReplaceLegacyCopy : InstallMigration
@@ -58,7 +57,7 @@ public class ReplaceLegacyCopyEndToEndTests
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _migration = new ReplaceLegacyCopy();
@@ -88,7 +87,7 @@ public class ReplaceLegacyCopyEndToEndTests
         _harness.StartProcess(_oldExe);
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown() => await _harness.DisposeAsync();
 
     private Task<int> Install(params string[] extra) =>
@@ -105,53 +104,52 @@ public class ReplaceLegacyCopyEndToEndTests
     [Test]
     public async Task Install_ReplacesTheOldCopy_Repair_SkipsIt_Uninstall_RemovesTheRunValue()
     {
-        Assert.That(await Install("--force-close"), Is.EqualTo(0), string.Join("\n", _harness.ShownMessages));
+        await Assert.That(await Install("--force-close")).IsEqualTo(0).Because(string.Join("\n", _harness.ShownMessages));
 
-        Assert.That(_harness.IsProcessRunning(_oldExe), Is.False, "the old tray app was closed");
-        Assert.That(_harness.FileSystem.Exists(_oldExe), Is.False);
-        Assert.That(_harness.FileSystem.DirectoryExists(Path.GetDirectoryName(_oldExe)!), Is.False, "the empty old folder is gone");
-        Assert.That(_harness.FileSystem.Exists(_userData), Is.True, "user data is never touched");
-        Assert.That(_harness.FileSystem.Exists(Path.Combine(_installPath, "ExampleApp.exe")), Is.True);
-        Assert.That(RunValue(), Is.EqualTo($"\"{Path.Combine(_installPath, "ExampleApp.exe")}\" --tray"),
-            "sign-in now starts the Instella copy, with the same arguments");
+        await Assert.That(_harness.IsProcessRunning(_oldExe)).IsFalse().Because("the old tray app was closed");
+        await Assert.That(_harness.FileSystem.Exists(_oldExe)).IsFalse();
+        await Assert.That(_harness.FileSystem.DirectoryExists(Path.GetDirectoryName(_oldExe)!)).IsFalse().Because("the empty old folder is gone");
+        await Assert.That(_harness.FileSystem.Exists(_userData)).IsTrue().Because("user data is never touched");
+        await Assert.That(_harness.FileSystem.Exists(Path.Combine(_installPath, "ExampleApp.exe"))).IsTrue();
+        await Assert.That(RunValue()).IsEqualTo($"\"{Path.Combine(_installPath, "ExampleApp.exe")}\" --tray").Because("sign-in now starts the Instella copy, with the same arguments");
         var manifest = (await Manifest())!;
-        Assert.That(manifest.CompletedMigrations, Is.EqualTo(new[] { "replace-pre-instella-copy" }));
-        Assert.That(manifest.AdoptedItems, Is.EqualTo(new[] { new ManifestAdoptedItem("run-value", "ExampleApp", true, "app-managed") }));
-        Assert.That(_migration.Executions, Is.EqualTo(1));
+        await Assert.That(manifest.CompletedMigrations).IsEquivalentTo(new[] { "replace-pre-instella-copy" }, CollectionOrdering.Matching);
+        await Assert.That(manifest.AdoptedItems).IsEquivalentTo(new[] { new ManifestAdoptedItem("run-value", "ExampleApp", true, "app-managed") }, CollectionOrdering.Matching);
+        await Assert.That(_migration.Executions).IsEqualTo(1);
 
         // A repair (same version) never runs a completed migration again.
-        Assert.That(await Install(), Is.EqualTo(0));
-        Assert.That(_migration.Executions, Is.EqualTo(1));
+        await Assert.That(await Install()).IsEqualTo(0);
+        await Assert.That(_migration.Executions).IsEqualTo(1);
 
-        Assert.That(await Uninstall(), Is.EqualTo(0), string.Join("\n", _harness.ShownMessages));
-        Assert.That(RunValue(), Is.Null, "the app-managed Run value pointed into the installation, so it went with it");
-        Assert.That(_harness.FileSystem.Exists(Path.Combine(_installPath, "ExampleApp.exe")), Is.False);
-        Assert.That(_harness.FileSystem.Exists(_userData), Is.True);
+        await Assert.That(await Uninstall()).IsEqualTo(0).Because(string.Join("\n", _harness.ShownMessages));
+        await Assert.That(RunValue()).IsNull().Because("the app-managed Run value pointed into the installation, so it went with it");
+        await Assert.That(_harness.FileSystem.Exists(Path.Combine(_installPath, "ExampleApp.exe"))).IsFalse();
+        await Assert.That(_harness.FileSystem.Exists(_userData)).IsTrue();
     }
 
     [Test]
     public async Task ASilentInstallWithoutForceClose_KeepsTheInstall_AndCatchesUpLater()
     {
-        Assert.That(await Install(), Is.EqualTo(0), "an AfterCommit failure never fails the install");
-        Assert.That(_harness.IsProcessRunning(_oldExe), Is.True);
-        Assert.That(_harness.FileSystem.Exists(_oldExe), Is.True);
-        Assert.That(RunValue(), Does.Contain(_oldExe), "nothing was changed");
-        Assert.That((await Manifest())!.CompletedMigrations, Is.Null, "not recorded, so it runs again");
+        await Assert.That(await Install()).IsEqualTo(0).Because("an AfterCommit failure never fails the install");
+        await Assert.That(_harness.IsProcessRunning(_oldExe)).IsTrue();
+        await Assert.That(_harness.FileSystem.Exists(_oldExe)).IsTrue();
+        await Assert.That(RunValue()).Contains(_oldExe).Because("nothing was changed");
+        await Assert.That((await Manifest())!.CompletedMigrations).IsNull().Because("not recorded, so it runs again");
 
         // The next installer run (here a repair with --force-close) catches up.
-        Assert.That(await Install("--force-close"), Is.EqualTo(0));
-        Assert.That(_harness.FileSystem.Exists(_oldExe), Is.False);
-        Assert.That((await Manifest())!.CompletedMigrations, Is.EqualTo(new[] { "replace-pre-instella-copy" }));
+        await Assert.That(await Install("--force-close")).IsEqualTo(0);
+        await Assert.That(_harness.FileSystem.Exists(_oldExe)).IsFalse();
+        await Assert.That((await Manifest())!.CompletedMigrations).IsEquivalentTo(new[] { "replace-pre-instella-copy" }, CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task AValueTheUserPointedElsewhere_SurvivesUninstall()
     {
-        Assert.That(await Install("--force-close"), Is.EqualTo(0));
+        await Assert.That(await Install("--force-close")).IsEqualTo(0);
         const string elsewhere = "\"C:\\PortableApps\\ExampleApp\\ExampleApp.exe\"";
         _harness.Registry.Set(RegistryHive.CurrentUser, RunKey, "ExampleApp", InstellaRegistryValueKind.String, elsewhere);
 
-        Assert.That(await Uninstall(), Is.EqualTo(0));
-        Assert.That(RunValue(), Is.EqualTo(elsewhere));
+        await Assert.That(await Uninstall()).IsEqualTo(0);
+        await Assert.That(RunValue()).IsEqualTo(elsewhere);
     }
 }

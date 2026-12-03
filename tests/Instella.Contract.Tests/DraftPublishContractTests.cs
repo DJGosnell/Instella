@@ -6,7 +6,7 @@ using Instella.Core.Platform;
 using Instella.Core.Trust;
 using Instella.Core.Wire;
 using Microsoft.EntityFrameworkCore;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Contract.Tests;
 
@@ -14,7 +14,6 @@ namespace Instella.Contract.Tests;
 /// Draft releases: CI uploads with <c>upload --draft</c> (no key); the build is invisible to
 /// clients until <c>instella publish</c> signs exactly the stored manifest bytes.
 /// </summary>
-[TestFixture]
 public class DraftPublishContractTests
 {
     private const string PackageId = "com.instella.drafts";
@@ -27,7 +26,7 @@ public class DraftPublishContractTests
     private ECDsa _signingKey = null!;
     private PublisherKey _publicKey = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _server = new ContractServer();
@@ -37,7 +36,7 @@ public class DraftPublishContractTests
         _publicKey = ReleaseKeys.PublicKeyOf(_signingKey);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _signingKey.Dispose();
@@ -48,9 +47,9 @@ public class DraftPublishContractTests
     [Test]
     public async Task Draft_IsInvisibleUntilPublished_ThenBehavesLikeASignedUpload()
     {
-        Assert.That((await Upload(V1, draft: false)).Success, Is.True);
+        await Assert.That((await Upload(V1, draft: false)).Success).IsTrue();
         var upload = await Upload(V2, draft: true);
-        Assert.That(upload.Success, Is.True, upload.Error);
+        await Assert.That(upload.Success).IsTrue().Because(upload.Error ?? string.Empty);
 
         using var http = _server.CreateClient();
         var server = new Uri(_server.BaseUrl);
@@ -58,37 +57,36 @@ public class DraftPublishContractTests
 
         using var api = new ApiClient(_server.CreateClient(), _server.BaseUrl, _apiKey);
         var draft = await api.GetDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64);
-        Assert.That(draft.IsSuccess, Is.True, draft.Error);
+        await Assert.That(draft.IsSuccess).IsTrue().Because(draft.Error ?? string.Empty);
         var bytes = Convert.FromBase64String(draft.Data!.Manifest);
 
         var release = await new LocalSigningKey(_signingKey).SignAsync(bytes, CancellationToken.None);
         var published = await api.PublishDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64, release);
-        Assert.That(published.IsSuccess, Is.True, published.Error);
+        await Assert.That(published.IsSuccess).IsTrue().Because(published.Error ?? string.Empty);
 
         var signed = await http.GetFromJsonAsync(ApiRoutes.ForRelease(server, PackageId, V2, TargetPlatform.Windows, Architecture.X64),
             WireJsonContext.Default.SignedRelease);
         var manifest = ReleaseVerifier.Verify(signed!, new TrustPolicy([_publicKey], PackageId, "windows", "x64", null, V2));
-        Assert.That(manifest.Installers!.Single().FileName, Is.EqualTo("App-WebSetup-2.0.0.exe"), "the draft carried the installer list");
+        await Assert.That(manifest.Installers!.Single().FileName).IsEqualTo("App-WebSetup-2.0.0.exe").Because("the draft carried the installer list");
 
         var check = await http.GetFromJsonAsync(ApiRoutes.ForCheckUpdate(server, PackageId, V1, TargetPlatform.Windows, Architecture.X64, "stable"),
             WireJsonContext.Default.CheckUpdateResponse);
-        Assert.That(check!.Version, Is.EqualTo("2.0.0"), "published: offered as an update");
-        Assert.That((await api.GetDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64)).StatusCode,
-            Is.EqualTo(HttpStatusCode.NotFound), "no longer a draft");
+        await Assert.That(check!.Version).IsEqualTo("2.0.0").Because("published: offered as an update");
+        await Assert.That((await api.GetDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64)).StatusCode).IsEqualTo(HttpStatusCode.NotFound).Because("no longer a draft");
     }
 
     [Test]
     public async Task Publish_WithASignatureOverOtherBytes_IsRefused()
     {
-        Assert.That((await Upload(V2, draft: true)).Success, Is.True);
+        await Assert.That((await Upload(V2, draft: true)).Success).IsTrue();
         using var api = new ApiClient(_server.CreateClient(), _server.BaseUrl, _apiKey);
 
         var other = await new LocalSigningKey(_signingKey).SignAsync("{\"formatVersion\":1}"u8.ToArray(), CancellationToken.None);
         var result = await api.PublishDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64, other);
 
-        Assert.That(result.IsSuccess, Is.False);
-        Assert.That(result.Error, Does.Contain("not this draft's manifest"));
-        Assert.That(await _server.QueryAsync(db => db.VersionBuilds.SingleAsync()).ContinueWith(t => t.Result.State), Is.EqualTo(Instella.Server.Data.Entities.BuildState.Draft));
+        await Assert.That(result.IsSuccess).IsFalse();
+        await Assert.That(result.Error).Contains("not this draft's manifest");
+        await Assert.That(await _server.QueryAsync(db => db.VersionBuilds.SingleAsync()).ContinueWith(t => t.Result.State)).IsEqualTo(Instella.Server.Data.Entities.BuildState.Draft);
     }
 
     [Test]
@@ -100,7 +98,7 @@ public class DraftPublishContractTests
             db.PackagePublisherKeys.Add(new() { PackageId = pkg.Id, KeyId = _publicKey.KeyId, PublicKey = _publicKey.PublicKey });
             return await db.SaveChangesAsync();
         });
-        Assert.That((await Upload(V2, draft: true)).Success, Is.True, "a draft needs no signature yet");
+        await Assert.That((await Upload(V2, draft: true)).Success).IsTrue().Because("a draft needs no signature yet");
 
         using var api = new ApiClient(_server.CreateClient(), _server.BaseUrl, _apiKey);
         var bytes = Convert.FromBase64String((await api.GetDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64)).Data!.Manifest);
@@ -108,22 +106,22 @@ public class DraftPublishContractTests
 
         var byForeign = await api.PublishDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64,
             await new LocalSigningKey(foreign).SignAsync(bytes, CancellationToken.None));
-        Assert.That(byForeign.IsSuccess, Is.False);
-        Assert.That(byForeign.Error, Does.Contain("Release rejected"));
+        await Assert.That(byForeign.IsSuccess).IsFalse();
+        await Assert.That(byForeign.Error).Contains("Release rejected");
 
         var byOwner = await api.PublishDraftAsync(PackageId, V2, TargetPlatform.Windows, Architecture.X64,
             await new LocalSigningKey(_signingKey).SignAsync(bytes, CancellationToken.None));
-        Assert.That(byOwner.IsSuccess, Is.True, byOwner.Error);
+        await Assert.That(byOwner.IsSuccess).IsTrue().Because(byOwner.Error ?? string.Empty);
     }
 
     private async Task AssertOnlyV1IsVisible(HttpClient http, Uri server)
     {
         var versions = await http.GetFromJsonAsync(ApiRoutes.ForPackageVersions(server, PackageId), WireJsonContext.Default.VersionSummaryArray);
-        Assert.That(versions!.Select(v => v.VersionString), Is.EqualTo(new[] { "1.0.0" }), "a draft-only version is not listed");
+        await Assert.That(versions!.Select(v => v.VersionString)).IsEquivalentTo(new[] { "1.0.0" }, CollectionOrdering.Matching).Because("a draft-only version is not listed");
 
         var check = await http.GetFromJsonAsync(ApiRoutes.ForCheckUpdate(server, PackageId, V1, TargetPlatform.Windows, Architecture.X64, "stable"),
             WireJsonContext.Default.CheckUpdateResponse);
-        Assert.That(check!.UpdateAvailable, Is.False, "a draft is never offered as an update");
+        await Assert.That(check!.UpdateAvailable).IsFalse().Because("a draft is never offered as an update");
 
         foreach (var uri in new[]
                  {
@@ -133,11 +131,11 @@ public class DraftPublishContractTests
                  })
         {
             using var response = await http.GetAsync(uri);
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), uri.AbsolutePath);
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound).Because(uri.AbsolutePath);
         }
 
         using var latest = await http.GetAsync(ApiRoutes.ForLatestInstaller(server, PackageId, TargetPlatform.Windows, Architecture.X64, InstallerKinds.Online));
-        Assert.That(await latest.Content.ReadAsStringAsync(), Is.EqualTo("installer 1.0.0"), "latest skips the draft");
+        await Assert.That(await latest.Content.ReadAsStringAsync()).IsEqualTo("installer 1.0.0").Because("latest skips the draft");
     }
 
     private async Task<UploadResult> Upload(Version version, bool draft)

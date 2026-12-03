@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Instella.Core.Logging;
 using Instella.Installer.Runtime.Logging;
 using Logsmith;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Logging;
 
@@ -15,11 +14,10 @@ namespace Instella.Installer.Runtime.Tests.Logging;
 /// Logsmith-internal (emitted as internal-to-this-assembly in Standalone
 /// mode), these tests compile only with InternalsVisibleTo.
 /// </summary>
-[TestFixture]
 public class InstellaSinkBridgeTests
 {
     [Test]
-    public void Write_Maps_Level_And_Category_And_Message()
+    public async Task Write_Maps_Level_And_Category_And_Message()
     {
         var sink = new CapturingSink();
         var bridge = new InstellaSinkBridge(sink);
@@ -34,17 +32,17 @@ public class InstellaSinkBridgeTests
 
         bridge.Write(in info);
 
-        Assert.That(sink.Entries, Has.Count.EqualTo(1));
+        await Assert.That(sink.Entries).Count().IsEqualTo(1);
         var e = sink.Entries[0];
-        Assert.That(e.Level, Is.EqualTo(InstellaLogLevel.Warn));
-        Assert.That(e.Category, Is.EqualTo("Instella.User.step:extract"));
-        Assert.That(e.Message, Is.EqualTo("hello world"));
-        Assert.That(e.Timestamp.UtcDateTime, Is.EqualTo(new DateTime(2026, 4, 17, 12, 0, 0, DateTimeKind.Utc)));
-        Assert.That(e.Exception, Is.Null);
+        await Assert.That(e.Level).IsEqualTo(InstellaLogLevel.Warn);
+        await Assert.That(e.Category).IsEqualTo("Instella.User.step:extract");
+        await Assert.That(e.Message).IsEqualTo("hello world");
+        await Assert.That(e.Timestamp.UtcDateTime).IsEqualTo(new DateTime(2026, 4, 17, 12, 0, 0, DateTimeKind.Utc));
+        await Assert.That(e.Exception).IsNull();
     }
 
     [Test]
-    public void Write_Propagates_Exception()
+    public async Task Write_Propagates_Exception()
     {
         var sink = new CapturingSink();
         var bridge = new InstellaSinkBridge(sink);
@@ -60,11 +58,11 @@ public class InstellaSinkBridgeTests
 
         bridge.Write(in info);
 
-        Assert.That(sink.Entries[0].Exception, Is.SameAs(boom));
+        await Assert.That(sink.Entries[0].Exception).IsSameReferenceAs(boom);
     }
 
     [Test]
-    public void Write_Handles_Empty_Utf8_Message()
+    public async Task Write_Handles_Empty_Utf8_Message()
     {
         var sink = new CapturingSink();
         var bridge = new InstellaSinkBridge(sink);
@@ -78,27 +76,27 @@ public class InstellaSinkBridgeTests
 
         bridge.Write(in info);
 
-        Assert.That(sink.Entries[0].Message, Is.EqualTo(string.Empty));
+        await Assert.That(sink.Entries[0].Message).IsEqualTo(string.Empty);
     }
 
     [Test]
-    public void IsEnabled_Respects_Minimum_Level()
+    public async Task IsEnabled_Respects_Minimum_Level()
     {
         var sink = new CapturingSink();
         var bridge = new InstellaSinkBridge(sink, InstellaLogLevel.Warn);
 
-        Assert.That(bridge.IsEnabled(LogLevel.Trace), Is.False);
-        Assert.That(bridge.IsEnabled(LogLevel.Debug), Is.False);
-        Assert.That(bridge.IsEnabled(LogLevel.Information), Is.False);
-        Assert.That(bridge.IsEnabled(LogLevel.Warning), Is.True);
-        Assert.That(bridge.IsEnabled(LogLevel.Error), Is.True);
-        Assert.That(bridge.IsEnabled(LogLevel.Critical), Is.True);
+        await Assert.That(bridge.IsEnabled(LogLevel.Trace)).IsFalse();
+        await Assert.That(bridge.IsEnabled(LogLevel.Debug)).IsFalse();
+        await Assert.That(bridge.IsEnabled(LogLevel.Information)).IsFalse();
+        await Assert.That(bridge.IsEnabled(LogLevel.Warning)).IsTrue();
+        await Assert.That(bridge.IsEnabled(LogLevel.Error)).IsTrue();
+        await Assert.That(bridge.IsEnabled(LogLevel.Critical)).IsTrue();
     }
 
     [Test]
     public void Constructor_Rejects_Null_Sink()
     {
-        Assert.Throws<ArgumentNullException>(() => new InstellaSinkBridge(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new InstellaSinkBridge(null!));
     }
 
     private sealed class CapturingSink : IInstellaLogSink

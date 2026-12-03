@@ -1,18 +1,17 @@
 using Instella.Core.Trust;
 using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Services;
 
-[TestFixture]
 public class PublisherKeyServiceTests
 {
     private DatabaseFixture _dbFixture = null!;
     private TestStorageProvider _storage = null!;
     private PackageService _service = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dbFixture = new DatabaseFixture();
@@ -21,7 +20,7 @@ public class PublisherKeyServiceTests
         _service = new PackageService(_dbFixture.Context, content);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _dbFixture.Dispose();
@@ -37,10 +36,10 @@ public class PublisherKeyServiceTests
 
         var added = await _service.AddPublisherKeyAsync(package.Id, "  " + expected.PublicKey + "\n", " CI key ");
 
-        Assert.That(added.KeyId, Is.EqualTo(expected.KeyId));
-        Assert.That(added.PublicKey, Is.EqualTo(expected.PublicKey));
-        Assert.That(added.Label, Is.EqualTo("CI key"));
-        Assert.That(await _service.GetPublisherKeysAsync(package.Id), Has.Count.EqualTo(1));
+        await Assert.That(added.KeyId).IsEqualTo(expected.KeyId);
+        await Assert.That(added.PublicKey).IsEqualTo(expected.PublicKey);
+        await Assert.That(added.Label).IsEqualTo("CI key");
+        await Assert.That(await _service.GetPublisherKeysAsync(package.Id)).Count().IsEqualTo(1);
     }
 
     [Test]
@@ -50,9 +49,9 @@ public class PublisherKeyServiceTests
         using var ecdsa = ReleaseKeys.Generate();
         var key = ReleaseKeys.PublicKeyOf(ecdsa).PublicKey;
 
-        Assert.ThrowsAsync<ArgumentException>(() => _service.AddPublisherKeyAsync(package.Id, "not-a-key", null));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => _service.AddPublisherKeyAsync(package.Id, "not-a-key", null));
         await _service.AddPublisherKeyAsync(package.Id, key, null);
-        Assert.ThrowsAsync<InvalidOperationException>(() => _service.AddPublisherKeyAsync(package.Id, key, null));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _service.AddPublisherKeyAsync(package.Id, key, null));
     }
 
     [Test]
@@ -64,9 +63,9 @@ public class PublisherKeyServiceTests
         var keyA = await _service.AddPublisherKeyAsync(package.Id, ReleaseKeys.PublicKeyOf(a).PublicKey, "a");
         await _service.AddPublisherKeyAsync(package.Id, ReleaseKeys.PublicKeyOf(b).PublicKey, "b");
 
-        Assert.That(await _service.RemovePublisherKeyAsync(keyA.Id), Is.True);
+        await Assert.That(await _service.RemovePublisherKeyAsync(keyA.Id)).IsTrue();
         var remaining = await _service.GetPublisherKeysAsync(package.Id);
-        Assert.That(remaining.Select(k => k.Label), Is.EqualTo(new[] { "b" }));
-        Assert.That(await _service.RemovePublisherKeyAsync(keyA.Id), Is.False);
+        await Assert.That(remaining.Select(k => k.Label)).IsEquivalentTo(new string?[] { "b" }, CollectionOrdering.Matching);
+        await Assert.That(await _service.RemovePublisherKeyAsync(keyA.Id)).IsFalse();
     }
 }

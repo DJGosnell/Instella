@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Instella.Core.Installation;
-using NUnit.Framework;
 
 namespace Instella.Sdk.Tests;
 
@@ -10,18 +9,17 @@ namespace Instella.Sdk.Tests;
 /// publish folders, and bad metadata fails the build with INSTELLA0305 to INSTELLA0313. Shells out
 /// to <c>dotnet</c>, hence <c>Packaging</c>.
 /// </summary>
-[TestFixture]
 [Category("Packaging")]
-[NonParallelizable]
+[NotInParallel("DotnetBuild")]
 public sealed class SdkExternalFilesBuildTests
 {
     private const int TimeoutMs = 300_000;
     private const string Hash = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef";
-    private string _work = null!;
-    private string _project = null!;
+    private static string _work = null!;
+    private static string _project = null!;
 
-    [OneTimeSetUp]
-    public void CreateProbeProject()
+    [Before(Class)]
+    public static async Task CreateProbeProject()
     {
         _work = Directory.CreateTempSubdirectory("instella-sdk-external-").FullName;
         var build = Path.Combine(RepoRoot(), "src", "Instella.Sdk", "build");
@@ -41,16 +39,16 @@ public sealed class SdkExternalFilesBuildTests
             </Project>
             """);
         var (exit, output) = Dotnet($"restore \"{_project}\" --nologo");
-        Assert.That(exit, Is.Zero, output);
+        await Assert.That(exit).IsEqualTo(0).Because(output);
     }
 
-    [OneTimeTearDown]
-    public void Cleanup()
+    [After(Class)]
+    public static void Cleanup()
     {
         try { Directory.Delete(_work, recursive: true); } catch { /* best effort */ }
     }
 
-    [SetUp]
+    [Before(Test)]
     public void Reset()
     {
         File.Delete(Path.Combine(_work, "instella-external.json"));
@@ -88,98 +86,98 @@ public sealed class SdkExternalFilesBuildTests
         return "    <InstellaExternalFile " + string.Join(' ', attrs) + " />";
     }
 
-    private static ExternalFilesDeclaration Read(string path)
+    private static async Task<ExternalFilesDeclaration> Read(string path)
     {
         var read = ExternalFilesDeclarations.Parse(File.ReadAllBytes(path));
-        Assert.That(read, Is.InstanceOf<ExternalFilesDeclarationRead.Valid>(), () => read.ToString() + "\n" + File.ReadAllText(path));
+        await Assert.That(read).IsAssignableTo<ExternalFilesDeclarationRead.Valid>().Because(read.ToString() + "\n" + File.ReadAllText(path));
         return ((ExternalFilesDeclarationRead.Valid)read).Declaration;
     }
 
     [Test]
-    public void Items_GenerateADeclaration_TheReaderAccepts_InOutputAndPublish()
+    public async Task Items_GenerateADeclaration_TheReaderAccepts_InOutputAndPublish()
     {
         var (exit, log) = BuildWithItems(string.Join('\n',
             Item(extra: "Name=\"Example &quot;LLM&quot; \\ v2\" Shared=\"false\""),
             Item(include: @"ExampleCorp\shared\data.bin", folder: "programdata",
                 url: "https://example.com/a;b/data.bin?x=1&amp;y=*%2525", size: "7", extra: "Shared=\"True\"")), "publish");
-        Assert.That(exit, Is.Zero, log);
+        await Assert.That(exit).IsEqualTo(0).Because(log);
 
         // dotnet publish builds Release by default.
         var output = Path.Combine(_work, "bin", "Release", "net10.0", "instella-external.json");
         var publish = Path.Combine(_work, "bin", "Release", "net10.0", "publish", "instella-external.json");
-        Assert.That(Path.Combine(_work, "instella-external.json"), Does.Not.Exist, "nothing is written to the project folder");
+        await Assert.That(Exists(Path.Combine(_work, "instella-external.json"))).IsFalse().Because("nothing is written to the project folder");
         foreach (var path in new[] { output, publish })
         {
-            var declaration = Read(path);
-            Assert.That(declaration.ContractVersion, Is.EqualTo(1));
-            Assert.That(declaration.Files, Has.Count.EqualTo(2));
+            var declaration = await Read(path);
+            await Assert.That(declaration.ContractVersion).IsEqualTo(1);
+            await Assert.That(declaration.Files).Count().IsEqualTo(2);
             var model = declaration.Files[0];
             var data = declaration.Files[1];
-            Assert.Multiple(() =>
+            using (Assert.Multiple())
             {
-                Assert.That(model.Name, Is.EqualTo("Example \"LLM\" \\ v2"));
-                Assert.That(model.Url, Is.EqualTo(new Uri("https://example.com/llm.gguf")));
-                Assert.That(model.Sha256, Is.EqualTo(Hash.ToLowerInvariant()));
-                Assert.That(model.Size, Is.EqualTo(5_000_000_000L));
-                Assert.That(model.Folder, Is.EqualTo("LocalAppData"));
-                Assert.That(model.Path, Is.EqualTo("ExampleCorp/models/llm.gguf"));
-                Assert.That(model.Shared, Is.False);
+                await Assert.That(model.Name).IsEqualTo("Example \"LLM\" \\ v2");
+                await Assert.That(model.Url).IsEqualTo(new Uri("https://example.com/llm.gguf"));
+                await Assert.That(model.Sha256).IsEqualTo(Hash.ToLowerInvariant());
+                await Assert.That(model.Size).IsEqualTo(5_000_000_000L);
+                await Assert.That(model.Folder).IsEqualTo("LocalAppData");
+                await Assert.That(model.Path).IsEqualTo("ExampleCorp/models/llm.gguf");
+                await Assert.That(model.Shared).IsFalse();
 
-                Assert.That(data.Name, Is.EqualTo("data.bin"), "name defaults to the file name");
-                Assert.That(data.Url.OriginalString, Is.EqualTo("https://example.com/a;b/data.bin?x=1&y=*%25"));
-                Assert.That(data.Folder, Is.EqualTo("ProgramData"), "the folder is written in its canonical spelling");
-                Assert.That(data.Path, Is.EqualTo("ExampleCorp/shared/data.bin"));
-                Assert.That(data.Shared, Is.True);
-            });
+                await Assert.That(data.Name).IsEqualTo("data.bin").Because("name defaults to the file name");
+                await Assert.That(data.Url.OriginalString).IsEqualTo("https://example.com/a;b/data.bin?x=1&y=*%25");
+                await Assert.That(data.Folder).IsEqualTo("ProgramData").Because("the folder is written in its canonical spelling");
+                await Assert.That(data.Path).IsEqualTo("ExampleCorp/shared/data.bin");
+                await Assert.That(data.Shared).IsTrue();
+            }
         }
     }
 
     [Test]
-    public void WithoutItems_NoDeclarationIsWritten()
+    public async Task WithoutItems_NoDeclarationIsWritten()
     {
         var (exit, output) = BuildWithItems("");
-        Assert.That(exit, Is.Zero, output);
-        Assert.That(OutputDeclaration, Does.Not.Exist);
+        await Assert.That(exit).IsEqualTo(0).Because(output);
+        await Assert.That(Exists(OutputDeclaration)).IsFalse();
     }
 
     [Test]
-    public void WithoutItems_AHandWrittenDeclaration_ShipsAsItIs()
+    public async Task WithoutItems_AHandWrittenDeclaration_ShipsAsItIs()
     {
         const string handWritten = """{"contractVersion":1,"files":[]}""";
         File.WriteAllText(Path.Combine(_work, "instella-external.json"), handWritten);
         var (exit, output) = BuildWithItems("""    <None Update="instella-external.json" CopyToOutputDirectory="PreserveNewest" />""");
-        Assert.That(exit, Is.Zero, output);
-        Assert.That(File.ReadAllText(OutputDeclaration), Is.EqualTo(handWritten));
+        await Assert.That(exit).IsEqualTo(0).Because(output);
+        await Assert.That(File.ReadAllText(OutputDeclaration)).IsEqualTo(handWritten);
     }
 
     [Test]
-    public void ItemsAndAHandWrittenDeclaration_AreABuildError()
+    public async Task ItemsAndAHandWrittenDeclaration_AreABuildError()
     {
         File.WriteAllText(Path.Combine(_work, "instella-external.json"), """{"contractVersion":1,"files":[]}""");
         var (exit, output) = BuildWithItems(Item() + "\n" + """    <None Update="instella-external.json" CopyToOutputDirectory="PreserveNewest" />""");
-        Assert.That(exit, Is.Not.Zero);
-        Assert.That(output, Does.Contain("INSTELLA0313"));
+        await Assert.That(exit).IsNotEqualTo(0);
+        await Assert.That(output).Contains("INSTELLA0313");
     }
 
     [Test]
-    public void AHandWrittenFileThatIsNotCopied_DoesNotConflict()
+    public async Task AHandWrittenFileThatIsNotCopied_DoesNotConflict()
     {
         File.WriteAllText(Path.Combine(_work, "instella-external.json"), "not copied");
         var (exit, output) = BuildWithItems(Item());
-        Assert.That(exit, Is.Zero, output);
-        Assert.That(Read(OutputDeclaration).Files, Has.Count.EqualTo(1));
+        await Assert.That(exit).IsEqualTo(0).Because(output);
+        await Assert.That((await Read(OutputDeclaration)).Files).Count().IsEqualTo(1);
     }
 
     [Test]
-    public void LoopbackHttp_IsAccepted()
+    public async Task LoopbackHttp_IsAccepted()
     {
         var (exit, output) = BuildWithItems(Item(url: "http://localhost:5000/llm.gguf"));
-        Assert.That(exit, Is.Zero, output);
+        await Assert.That(exit).IsEqualTo(0).Because(output);
     }
 
     /// <summary>One build with every kind of bad item: each is reported with its code and the item it names.</summary>
     [Test]
-    public void BadMetadata_IsABuildError_PerItem()
+    public async Task BadMetadata_IsABuildError_PerItem()
     {
         var bad = new (string Item, string Code, string Names)[]
         {
@@ -211,15 +209,14 @@ public sealed class SdkExternalFilesBuildTests
                     + "\n" + Item(include: @"d\DUP.bin", folder: "localappdata");
         var (exit, output) = BuildWithItems(items);
 
-        Assert.That(exit, Is.Not.Zero, output);
-        Assert.That(OutputDeclaration, Does.Not.Exist);
+        await Assert.That(exit).IsNotEqualTo(0).Because(output);
+        await Assert.That(Exists(OutputDeclaration)).IsFalse();
         var lines = output.Split('\n');
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
             foreach (var (_, code, names) in bad)
-                Assert.That(lines.Any(l => l.Contains(code) && l.Contains($"'{names}'")), Is.True,
-                    $"{code} for '{names}'");
-        });
+                await Assert.That(lines.Any(l => l.Contains(code) && l.Contains($"'{names}'"))).IsTrue().Because($"{code} for '{names}'");
+        }
     }
 
     private static (int ExitCode, string Output) Dotnet(string arguments)
@@ -243,9 +240,12 @@ public sealed class SdkExternalFilesBuildTests
         return (process.ExitCode, stdout.Result + stderr.Result);
     }
 
+    /// <summary>A file or a directory at <paramref name="path"/>.</summary>
+    private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+
     private static string RepoRoot()
     {
-        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Instella.sln")))
             dir = dir.Parent;
         return dir?.FullName ?? throw new InvalidOperationException("repository root not found");

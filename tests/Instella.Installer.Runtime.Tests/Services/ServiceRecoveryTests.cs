@@ -7,7 +7,6 @@ using Instella.Core.Installation;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Core.Services;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -15,14 +14,13 @@ namespace Instella.Installer.Runtime.Tests.Services;
 /// Recovery reads the stopped-services side file before it removes the transaction folder, then
 /// starts only what the installation records.
 /// </summary>
-[TestFixture]
 public class ServiceRecoveryTests
 {
     private const string Root = @"C:\Apps\App";
     private InMemoryFileSystem _fs = null!;
     private FakeServiceManager _scm = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _fs = new InMemoryFileSystem();
@@ -39,7 +37,7 @@ public class ServiceRecoveryTests
             {
                 Name = name, DisplayName = name, ExecutablePath = Path.Combine(Root, "App.exe"),
             }, null, CancellationToken.None);
-            Assert.That(created.Outcome.Success, Is.True);
+            await Assert.That(created.Outcome.Success).IsTrue();
         }
     }
 
@@ -52,9 +50,9 @@ public class ServiceRecoveryTests
 
         await ServiceRecovery.RecoverAsync(_fs, Root, declared: null, _scm, new RecordingLogger(new RecordingSink()), CancellationToken.None);
 
-        Assert.That(_scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Running));
-        Assert.That(_scm.Find("Other.Svc")!.State, Is.EqualTo(FakeServiceState.Stopped), "not recorded by this installation");
-        Assert.That(_fs.Exists(SideFile("abc")), Is.False);
+        await Assert.That(_scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Running);
+        await Assert.That(_scm.Find("Other.Svc")!.State).IsEqualTo(FakeServiceState.Stopped).Because("not recorded by this installation");
+        await Assert.That(_fs.Exists(SideFile("abc"))).IsFalse();
     }
 
     [Test]
@@ -64,7 +62,7 @@ public class ServiceRecoveryTests
 
         await ServiceRecovery.RecoverAsync(_fs, Root, declared: null, _scm, new RecordingLogger(new RecordingSink()), CancellationToken.None);
 
-        Assert.That(_scm.Find("App.Svc")!.State, Is.EqualTo(FakeServiceState.Stopped));
-        Assert.That(_scm.Calls, Has.None.StartsWith("start:"));
+        await Assert.That(_scm.Find("App.Svc")!.State).IsEqualTo(FakeServiceState.Stopped);
+        await Assert.That(_scm.Calls).DoesNotContain(x => x.StartsWith("start:", StringComparison.Ordinal));
     }
 }

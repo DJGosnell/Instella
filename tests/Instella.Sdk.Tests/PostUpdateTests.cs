@@ -3,7 +3,7 @@ using System.Text.Json;
 using Instella.Core.FileSystem;
 using Instella.Core.Installation;
 using Instella.Sdk.Internal;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Sdk.Tests;
 
@@ -12,8 +12,7 @@ namespace Instella.Sdk.Tests;
 /// updater leaves, once per user, not from command-line flags (which cannot survive the
 /// non-elevated relaunch through Explorer).
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Statics")]
 public class PostUpdateTests
 {
     private const string AppId = "com.example.quicknotes";
@@ -22,7 +21,7 @@ public class PostUpdateTests
     private Func<string> _savedSeen = null!;
     private static readonly DateTimeOffset Now = new(2026, 10, 2, 14, 3, 11, TimeSpan.Zero);
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _root = Directory.CreateTempSubdirectory("instella-postupdate-").FullName;
@@ -31,7 +30,7 @@ public class PostUpdateTests
         PostUpdateReader.SeenStoreRoot = () => _seen;
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         PostUpdateReader.SeenStoreRoot = _savedSeen;
@@ -43,8 +42,8 @@ public class PostUpdateTests
     }
 
     [Test]
-    public void NoMarker_IsNotAPostUpdateStart() =>
-        Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Null);
+    public async Task NoMarker_IsNotAPostUpdateStart() =>
+        await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNull();
 
     [Test]
     public async Task FreshMarker_IsReportedOnce_ThenNotAgain()
@@ -52,27 +51,27 @@ public class PostUpdateTests
         await Write(Marker(completedAt: Now.AddMinutes(-1), arguments: ["--open-last"]));
 
         var first = PostUpdateReader.Read(_root, AppId, Now);
-        Assert.That(first, Is.Not.Null);
-        Assert.That(first!.FromVersion, Is.EqualTo(new Version(1, 2, 0)));
-        Assert.That(first.ToVersion, Is.EqualTo(new Version(1, 3, 0)));
-        Assert.That(first.Channel, Is.EqualTo("stable"));
-        Assert.That(first.Arguments, Is.EqualTo(new[] { "--open-last" }));
+        await Assert.That(first).IsNotNull();
+        await Assert.That(first!.FromVersion).IsEqualTo(new Version(1, 2, 0));
+        await Assert.That(first.ToVersion).IsEqualTo(new Version(1, 3, 0));
+        await Assert.That(first.Channel).IsEqualTo("stable");
+        await Assert.That(first.Arguments).IsEquivalentTo(new[] { "--open-last" }, CollectionOrdering.Matching);
 
-        Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Null, "the next start (a new reader) has seen it");
+        await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNull().Because("the next start (a new reader) has seen it");
     }
 
     [Test]
     public async Task AnotherUser_SeesItOnceToo()
     {
         await Write(Marker(completedAt: Now.AddHours(-3)));
-        Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Not.Null);
+        await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNotNull();
 
         var secondUser = Directory.CreateTempSubdirectory("instella-seen2-").FullName;
         PostUpdateReader.SeenStoreRoot = () => secondUser;
         try
         {
-            Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Not.Null);
-            Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Null);
+            await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNotNull();
+            await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNull();
         }
         finally
         {
@@ -84,7 +83,7 @@ public class PostUpdateTests
     public async Task MarkerOlderThan30Days_IsIgnored()
     {
         await Write(Marker(completedAt: Now.AddDays(-31)));
-        Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Null);
+        await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNull();
     }
 
     [Test]
@@ -92,7 +91,7 @@ public class PostUpdateTests
     {
         // App ids contain dots: "com.example.quicknotes.beta" must not pass for "com.example.quicknotes".
         await Write(Marker(appId: AppId + ".beta"));
-        Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Null);
+        await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNull();
     }
 
     [Test]
@@ -103,7 +102,7 @@ public class PostUpdateTests
         File.WriteAllText(Path.Combine(folder, $"{AppId}.{new string('f', 32)}.json"), "{ not json");
         File.WriteAllText(Path.Combine(folder, $"{AppId}.{new string('e', 32)}.json"), """{"markerVersion": 2}""");
 
-        Assert.That(PostUpdateReader.Read(_root, AppId, Now)?.ToVersion, Is.EqualTo(new Version(1, 3, 0)));
+        await Assert.That(PostUpdateReader.Read(_root, AppId, Now)?.ToVersion).IsEqualTo(new Version(1, 3, 0));
     }
 
     [Test]
@@ -114,7 +113,7 @@ public class PostUpdateTests
         // A directory where the record file should be: the write fails, the report still happens.
         Directory.CreateDirectory(Path.Combine(appFolder, "last-post-update"));
 
-        Assert.That(PostUpdateReader.Read(_root, AppId, Now), Is.Not.Null);
+        await Assert.That(PostUpdateReader.Read(_root, AppId, Now)).IsNotNull();
     }
 
     [Test]
@@ -127,10 +126,10 @@ public class PostUpdateTests
         await Write(newest);
 
         var names = Directory.EnumerateFiles(Path.Combine(_root, ".instella", "post-update")).Select(Path.GetFileName).ToArray();
-        Assert.That(names, Is.EquivalentTo(new[]
+        await Assert.That(names).IsEquivalentTo(new string?[]
         {
             PostUpdateMarkers.FileName(AppId, newest.UpdateId), PostUpdateMarkers.FileName("com.other", other.UpdateId),
-        }));
+        });
     }
 
     [Test]
@@ -140,7 +139,7 @@ public class PostUpdateTests
         var program = OperatingSystem.IsWindows()
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "where.exe")
             : "/bin/false";
-        Assume.That(File.Exists(program), $"{program} not found");
+        Skip.Unless(File.Exists(program), $"{program} not found");
         File.Copy(program, Path.Combine(_root, InstellaOwnedPaths.StubFileName));
         using var direct = Process.Start(new ProcessStartInfo(program)
         {
@@ -151,8 +150,8 @@ public class PostUpdateTests
 
         var exit = await UpdaterLauncher.RunRecoveryAsync(_root, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(direct.ExitCode));
-        Assert.That(exit, Is.Not.EqualTo(0));
+        await Assert.That(exit).IsEqualTo(direct.ExitCode);
+        await Assert.That(exit).IsNotEqualTo(0);
     }
 
     private PostUpdateMarker Marker(string appId = AppId, DateTimeOffset? completedAt = null, string[]? arguments = null) => new()

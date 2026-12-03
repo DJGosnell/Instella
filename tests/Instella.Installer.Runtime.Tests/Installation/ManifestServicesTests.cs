@@ -2,7 +2,7 @@ using System;
 using System.Text.Json;
 using Instella.Core.Installation;
 using Instella.Core.Platform;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -10,7 +10,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// The installed manifest's optional <c>services</c> list: round-trips through the source-generated
 /// context, is absent (null) in older manifests, keeps version 4 and unknown-field preservation.
 /// </summary>
-[TestFixture]
 public sealed class ManifestServicesTests
 {
     private static InstalledManifest Manifest() => new()
@@ -26,7 +25,7 @@ public sealed class ManifestServicesTests
     };
 
     [Test]
-    public void Services_RoundTrip()
+    public async Task Services_RoundTrip()
     {
         var manifest = Manifest() with
         {
@@ -40,40 +39,39 @@ public sealed class ManifestServicesTests
         var json = JsonSerializer.Serialize(manifest, InstalledManifestJsonContext.Default.InstalledManifest);
         var read = JsonSerializer.Deserialize(json, InstalledManifestJsonContext.Default.InstalledManifest)!;
 
-        Assert.That(json, Does.Contain("\"services\""));
-        Assert.That(json, Does.Contain("\"createdByInstella\""));
-        Assert.That(read.ManifestVersion, Is.EqualTo(4));
-        Assert.That(read.Services, Is.EqualTo(manifest.Services));
+        await Assert.That(json).Contains("\"services\"");
+        await Assert.That(json).Contains("\"createdByInstella\"");
+        await Assert.That(read.ManifestVersion).IsEqualTo(4);
+        await Assert.That(read.Services).IsEquivalentTo(manifest.Services, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void StartTypes_AreStableStrings()
+    public async Task StartTypes_AreStableStrings()
     {
-        Assert.That(new[] { ManifestService.Automatic, ManifestService.AutomaticDelayed, ManifestService.Manual, ManifestService.Disabled },
-            Is.EqualTo(new[] { "automatic", "automatic-delayed", "manual", "disabled" }));
+        await Assert.That(new[] { ManifestService.Automatic, ManifestService.AutomaticDelayed, ManifestService.Manual, ManifestService.Disabled }).IsEquivalentTo(new[] { "automatic", "automatic-delayed", "manual", "disabled" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void AManifestWithoutServices_ReadsAsNull_AndWritesNoServicesKey()
+    public async Task AManifestWithoutServices_ReadsAsNull_AndWritesNoServicesKey()
     {
         const string json = """{"manifestVersion":4,"appName":"A","appId":"a","version":"1.0.0","installDirectory":"x","executableName":"a.exe","installedAt":"2026-01-01T00:00:00Z","files":[]}""";
         var read = JsonSerializer.Deserialize(json, InstalledManifestJsonContext.Default.InstalledManifest)!;
 
-        Assert.That(read.Services, Is.Null);
-        Assert.That(JsonSerializer.Serialize(read, InstalledManifestJsonContext.Default.InstalledManifest), Does.Not.Contain("\"services\""));
+        await Assert.That(read.Services).IsNull();
+        await Assert.That(JsonSerializer.Serialize(read, InstalledManifestJsonContext.Default.InstalledManifest)).DoesNotContain("\"services\"");
     }
 
     [Test]
-    public void UnknownFields_SurviveBesideServices()
+    public async Task UnknownFields_SurviveBesideServices()
     {
         const string json = """{"manifestVersion":4,"appName":"A","appId":"a","version":"1.0.0","installDirectory":"x","executableName":"a.exe","installedAt":"2026-01-01T00:00:00Z","files":[],"services":[{"name":"S","executablePath":"s.exe","accountName":null,"startType":"automatic","createdByInstella":true,"futureServiceField":1}],"futureField":["x"]}""";
         var read = JsonSerializer.Deserialize(json, InstalledManifestJsonContext.Default.InstalledManifest)!;
         var again = JsonSerializer.Serialize(read with { Version = new Version(2, 0) }, InstalledManifestJsonContext.Default.InstalledManifest);
 
-        Assert.That(read.Services, Has.Count.EqualTo(1));
-        Assert.That(read.Services![0].Name, Is.EqualTo("S"));
-        Assert.That(read.Services[0].StartType, Is.EqualTo(ManifestService.Automatic));
-        Assert.That(again, Does.Contain("futureField"));
-        Assert.That(again, Does.Contain("\"services\""));
+        await Assert.That(read.Services).Count().IsEqualTo(1);
+        await Assert.That(read.Services![0].Name).IsEqualTo("S");
+        await Assert.That(read.Services[0].StartType).IsEqualTo(ManifestService.Automatic);
+        await Assert.That(again).Contains("futureField");
+        await Assert.That(again).Contains("\"services\"");
     }
 }

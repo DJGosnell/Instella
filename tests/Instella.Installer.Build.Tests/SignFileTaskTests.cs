@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using Instella.Installer.Build.Tasks;
 using Microsoft.Build.Framework;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Build.Tests;
 
@@ -12,19 +12,18 @@ namespace Instella.Installer.Build.Tests;
 /// The task that signs the online installer (<c>InstellaEnabled=false</c>). A fake sign
 /// command writes a <c>.sig</c> file next to its target, as in the payload task's tests.
 /// </summary>
-[TestFixture]
 public sealed class SignFileTaskTests
 {
     private string _tempDir = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"instella-sign-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         try { Directory.Delete(_tempDir, recursive: true); }
@@ -32,44 +31,45 @@ public sealed class SignFileTaskTests
     }
 
     [Test]
-    public void Execute_withASignCommand_signsTheFile()
+    public async Task Execute_withASignCommand_signsTheFile()
     {
         var exe = Exe();
         var task = new SignFile { BuildEngine = new Engine(), FilePath = exe, SignCommand = "echo signed> \"{0}.sig\"" };
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(File.Exists(exe + ".sig"), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(File.Exists(exe + ".sig")).IsTrue();
     }
 
     [Test]
-    public void Execute_withoutASignCommand_signsNothing()
+    public async Task Execute_withoutASignCommand_signsNothing()
     {
         var exe = Exe();
         var task = new SignFile { BuildEngine = new Engine(), FilePath = exe, SignCommand = "" };
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(Directory.GetFiles(_tempDir), Is.EqualTo(new[] { exe }));
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(Directory.GetFiles(_tempDir)).IsEquivalentTo(new[] { exe }, CollectionOrdering.Matching);
     }
 
-    [TestCase("echo no placeholder")]
-    [TestCase("exit 3 {0}")]
-    public void Execute_aBadSignCommand_failsWithINSTELLA0204(string command)
+    [Test]
+    [Arguments("echo no placeholder")]
+    [Arguments("exit 3 {0}")]
+    public async Task Execute_aBadSignCommand_failsWithINSTELLA0204(string command)
     {
         var engine = new Engine();
         var task = new SignFile { BuildEngine = engine, FilePath = Exe(), SignCommand = command };
 
-        Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors.Select(e => e.Code), Does.Contain("INSTELLA0204"));
+        await Assert.That(task.Execute()).IsFalse();
+        await Assert.That(engine.Errors.Select(e => e.Code)).Contains("INSTELLA0204");
     }
 
     [Test]
-    public void Execute_aMissingFile_fails()
+    public async Task Execute_aMissingFile_fails()
     {
         var engine = new Engine();
         var task = new SignFile { BuildEngine = engine, FilePath = Path.Combine(_tempDir, "missing.exe"), SignCommand = "echo x> \"{0}.sig\"" };
 
-        Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors, Has.Count.EqualTo(1));
+        await Assert.That(task.Execute()).IsFalse();
+        await Assert.That(engine.Errors).Count().IsEqualTo(1);
     }
 
     private string Exe()

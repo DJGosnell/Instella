@@ -5,7 +5,9 @@ using System.Linq;
 using Instella.Installer.Build.Tasks;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
+using TUnit.Core.Enums;
+using Task = System.Threading.Tasks.Task;
 
 namespace Instella.Installer.Build.Tests;
 
@@ -16,19 +18,18 @@ namespace Instella.Installer.Build.Tests;
 /// <c>TargetPath</c> is the zip-entry path. These tests construct the
 /// item array directly and verify the resulting zip.
 /// </summary>
-[TestFixture]
 public sealed partial class AppendPayloadToSelfTaskTests
 {
     private string _tempDir = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"instella-task-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         if (Directory.Exists(_tempDir))
@@ -39,7 +40,7 @@ public sealed partial class AppendPayloadToSelfTaskTests
     }
 
     [Test]
-    public void Execute_happyPath_appendsPayloadAndReturnsTrue()
+    public async Task Execute_happyPath_appendsPayloadAndReturnsTrue()
     {
         var exePath = Path.Combine(_tempDir, "test.exe");
         var manifestPath = Path.Combine(_tempDir, "instella.json");
@@ -63,12 +64,12 @@ public sealed partial class AppendPayloadToSelfTaskTests
 
         var ok = task.Execute();
 
-        Assert.That(ok, Is.True);
-        Assert.That(PayloadAppender.HasPayload(exePath), Is.True);
+        await Assert.That(ok).IsTrue();
+        await Assert.That(PayloadAppender.HasPayload(exePath)).IsTrue();
     }
 
     [Test]
-    public void Execute_missingExe_logsErrorAndReturnsFalse()
+    public async Task Execute_missingExe_logsErrorAndReturnsFalse()
     {
         var engine = new StubBuildEngine();
         var task = new AppendPayloadToSelf
@@ -81,12 +82,12 @@ public sealed partial class AppendPayloadToSelfTaskTests
 
         var ok = task.Execute();
 
-        Assert.That(ok, Is.False);
-        Assert.That(engine.Errors, Has.Count.GreaterThan(0));
+        await Assert.That(ok).IsFalse();
+        await Assert.That(engine.Errors.Count).IsGreaterThan(0);
     }
 
     [Test]
-    public void Execute_missingManifest_logsErrorAndReturnsFalse()
+    public async Task Execute_missingManifest_logsErrorAndReturnsFalse()
     {
         var exePath = Path.Combine(_tempDir, "test.exe");
         File.WriteAllBytes(exePath, new byte[] { 0x4D, 0x5A });
@@ -100,12 +101,12 @@ public sealed partial class AppendPayloadToSelfTaskTests
             PayloadFiles = Array.Empty<ITaskItem>(),
         };
 
-        Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors, Has.Count.GreaterThan(0));
+        await Assert.That(task.Execute()).IsFalse();
+        await Assert.That(engine.Errors.Count).IsGreaterThan(0);
     }
 
     [Test]
-    public void Execute_missingSourceFile_warnsAndSkips()
+    public async Task Execute_missingSourceFile_warnsAndSkips()
     {
         var exePath = Path.Combine(_tempDir, "test.exe");
         var manifestPath = Path.Combine(_tempDir, "instella.json");
@@ -132,13 +133,13 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(engine.Warnings, Has.Some.Property("Message").Contains("ghost.txt"));
-        Assert.That(ReadZipEntries(archivePath), Is.EquivalentTo(new[] { "real.txt" }));
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(engine.Warnings).Contains(w => w.Message != null && w.Message.Contains("ghost.txt", StringComparison.Ordinal));
+        await Assert.That(ReadZipEntries(archivePath)).IsEquivalentTo(new[] { "real.txt" });
     }
 
     [Test]
-    public void Execute_customIntermediateArchive_keepsFileAfter()
+    public async Task Execute_customIntermediateArchive_keepsFileAfter()
     {
         var exePath = Path.Combine(_tempDir, "test.exe");
         var manifestPath = Path.Combine(_tempDir, "instella.json");
@@ -156,15 +157,15 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
         // When the caller supplies the intermediate path explicitly, the
         // task must NOT delete it — callers may re-use the archive for
         // reproducibility checks or signing.
-        Assert.That(File.Exists(archivePath), Is.True);
+        await Assert.That(File.Exists(archivePath)).IsTrue();
     }
 
     [Test]
-    public void Execute_targetPathMissing_fallsBackToFilename()
+    public async Task Execute_targetPathMissing_fallsBackToFilename()
     {
         var exePath = Path.Combine(_tempDir, "test.exe");
         var manifestPath = Path.Combine(_tempDir, "instella.json");
@@ -188,12 +189,12 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(ReadZipEntries(archivePath), Is.EquivalentTo(new[] { "foo.dll" }));
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(ReadZipEntries(archivePath)).IsEquivalentTo(new[] { "foo.dll" });
     }
 
     [Test]
-    public void Execute_targetPathCollision_lastWritesAndWarns()
+    public async Task Execute_targetPathCollision_lastWritesAndWarns()
     {
         var exePath = Path.Combine(_tempDir, "test.exe");
         var manifestPath = Path.Combine(_tempDir, "instella.json");
@@ -220,19 +221,18 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(engine.Warnings, Has.Some.Property("Message").Contains("shared.dll"),
-            "Collision should emit an MSBuild warning naming the conflicting target path.");
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(engine.Warnings).Contains(w => w.Message != null && w.Message.Contains("shared.dll", StringComparison.Ordinal))
+            .Because("Collision should emit an MSBuild warning naming the conflicting target path.");
 
         using var zip = ZipFile.OpenRead(archivePath);
-        Assert.That(zip.Entries.Count, Is.EqualTo(1));
+        await Assert.That(zip.Entries.Count).IsEqualTo(1);
         using var reader = new StreamReader(zip.Entries[0].Open());
-        Assert.That(reader.ReadToEnd(), Is.EqualTo("SECOND"),
-            "Last item with the same TargetPath wins — second source's bytes should be in the zip.");
+        await Assert.That(reader.ReadToEnd()).IsEqualTo("SECOND").Because("Last item with the same TargetPath wins — second source's bytes should be in the zip.");
     }
 
     [Test]
-    public void Execute_backslashesInTargetPath_normalizedToForwardSlash()
+    public async Task Execute_backslashesInTargetPath_normalizedToForwardSlash()
     {
         var exePath = Path.Combine(_tempDir, "test.exe");
         var manifestPath = Path.Combine(_tempDir, "instella.json");
@@ -257,12 +257,12 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(ReadZipEntries(archivePath), Is.EquivalentTo(new[] { "sub/nested/file.txt" }));
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(ReadZipEntries(archivePath)).IsEquivalentTo(new[] { "sub/nested/file.txt" });
     }
 
     [Test]
-    public void Execute_payloadFilterExclude_pdbDropped()
+    public async Task Execute_payloadFilterExclude_pdbDropped()
     {
         var (exePath, manifestPath, archivePath, files) = SetupFilterFixture(
             manifestJson: """{"payloadFilter":{"exclude":["**/*.pdb"]}}""",
@@ -283,17 +283,17 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
 
         var entries = ReadZipEntries(archivePath);
-        Assert.That(entries, Contains.Item("app.dll"));
-        Assert.That(entries, Contains.Item("sub/child.dll"));
-        Assert.That(entries, Does.Not.Contain("app.pdb"));
-        Assert.That(entries, Does.Not.Contain("sub/child.pdb"));
+        await Assert.That(entries).Contains("app.dll");
+        await Assert.That(entries).Contains("sub/child.dll");
+        await Assert.That(entries).DoesNotContain("app.pdb");
+        await Assert.That(entries).DoesNotContain("sub/child.pdb");
     }
 
     [Test]
-    public void Execute_payloadFilterInclude_onlyMatchesZipped()
+    public async Task Execute_payloadFilterInclude_onlyMatchesZipped()
     {
         var (exePath, manifestPath, archivePath, files) = SetupFilterFixture(
             manifestJson: """{"payloadFilter":{"include":["**/*.dll"]}}""",
@@ -313,14 +313,14 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
 
         var entries = ReadZipEntries(archivePath);
-        Assert.That(entries, Is.EquivalentTo(new[] { "app.dll" }));
+        await Assert.That(entries).IsEquivalentTo(new[] { "app.dll" });
     }
 
     [Test]
-    public void Execute_payloadFilterIncludePlusExclude_excludeWins()
+    public async Task Execute_payloadFilterIncludePlusExclude_excludeWins()
     {
         var (exePath, manifestPath, archivePath, files) = SetupFilterFixture(
             manifestJson: """{"payloadFilter":{"include":["**/*"],"exclude":["**/debug/*"]}}""",
@@ -340,14 +340,14 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
 
         var entries = ReadZipEntries(archivePath);
-        Assert.That(entries, Is.EquivalentTo(new[] { "app.dll", "release/app.exe" }));
+        await Assert.That(entries).IsEquivalentTo(new[] { "app.dll", "release/app.exe" });
     }
 
     [Test]
-    public void Execute_manifestWithoutFilter_includesEveryItem()
+    public async Task Execute_manifestWithoutFilter_includesEveryItem()
     {
         var (exePath, manifestPath, archivePath, files) = SetupFilterFixture(
             manifestJson: """{"appName":"NoFilter"}""",
@@ -366,14 +366,14 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
 
         var entries = ReadZipEntries(archivePath);
-        Assert.That(entries, Is.EquivalentTo(new[] { "a.txt", "b.pdb" }));
+        await Assert.That(entries).IsEquivalentTo(new[] { "a.txt", "b.pdb" });
     }
 
     [Test]
-    public void Execute_payloadFilterEmptyArrays_includesEveryItem()
+    public async Task Execute_payloadFilterEmptyArrays_includesEveryItem()
     {
         var (exePath, manifestPath, archivePath, files) = SetupFilterFixture(
             manifestJson: """{"payloadFilter":{"include":[],"exclude":[]}}""",
@@ -392,49 +392,48 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archivePath,
         };
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
 
         var entries = ReadZipEntries(archivePath);
-        Assert.That(entries, Is.EquivalentTo(new[] { "a.txt", "b.pdb" }),
-            "A payloadFilter object with both lists empty is treated as absent so no items are dropped.");
+        await Assert.That(entries).IsEquivalentTo(new[] { "a.txt", "b.pdb" }).Because("A payloadFilter object with both lists empty is treated as absent so no items are dropped.");
     }
 
     // ---- executable name and icon are resolved at build time ----
 
     [Test]
-    public void Execute_singlePayloadExecutable_isWrittenIntoTheManifest()
+    public async Task Execute_singlePayloadExecutable_isWrittenIntoTheManifest()
     {
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a"}""");
         var task = NewTask(exe, manifest, archive, new StubBuildEngine(), names: ["QuickNotes.exe"]);
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(EmbeddedManifest(exe), Does.Contain("\"executableName\":\"QuickNotes.exe\""));
-        Assert.That(File.ReadAllText(manifest), Does.Not.Contain("executableName"), "the emitted manifest is never rewritten");
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(await EmbeddedManifest(exe)).Contains("\"executableName\":\"QuickNotes.exe\"");
+        await Assert.That(File.ReadAllText(manifest)).DoesNotContain("executableName").Because("the emitted manifest is never rewritten");
     }
 
     [Test]
-    public void Execute_explicitExecutableName_isKept()
+    public async Task Execute_explicitExecutableName_isKept()
     {
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a","executableName":"Main.exe"}""");
         var task = NewTask(exe, manifest, archive, new StubBuildEngine(), names: ["Other.exe", "Third.exe"]);
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(EmbeddedManifest(exe), Does.Contain("Main.exe"));
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(await EmbeddedManifest(exe)).Contains("Main.exe");
     }
 
     [Test]
-    public void Execute_multiplePayloadProjectsWithoutExecutableName_failsWithINSTELLA0102()
+    public async Task Execute_multiplePayloadProjectsWithoutExecutableName_failsWithINSTELLA0102()
     {
         var engine = new StubBuildEngine();
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a"}""");
         var task = NewTask(exe, manifest, archive, engine, names: ["One.exe", "Two.exe"]);
 
-        Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors.Select(e => e.Code), Does.Contain("INSTELLA0102"));
+        await Assert.That(task.Execute()).IsFalse();
+        await Assert.That(engine.Errors.Select(e => e.Code)).Contains("INSTELLA0102");
     }
 
     [Test]
-    public void Execute_icon_isEmbeddedAtOwnedPath_andManifestRewritten()
+    public async Task Execute_icon_isEmbeddedAtOwnedPath_andManifestRewritten()
     {
         var icon = Path.Combine(_tempDir, "brand.ico");
         File.WriteAllBytes(icon, [0, 0, 1, 0]);
@@ -442,53 +441,53 @@ public sealed partial class AppendPayloadToSelfTaskTests
         var task = NewTask(exe, manifest, archive, new StubBuildEngine(), names: ["A.exe"]);
         task.ApplicationIcon = "set.ico";   // the exe icon comes from the project; nothing to stamp
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(ReadZipEntries(archive), Does.Contain(".instella/app.ico"));
-        Assert.That(EmbeddedManifest(exe), Does.Contain("\"iconPath\":\".instella/app.ico\""));
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(ReadZipEntries(archive)).Contains(".instella/app.ico");
+        await Assert.That(await EmbeddedManifest(exe)).Contains("\"iconPath\":\".instella/app.ico\"");
     }
 
     [Test]
-    public void Execute_missingIcon_failsWithINSTELLA0104()
+    public async Task Execute_missingIcon_failsWithINSTELLA0104()
     {
         var engine = new StubBuildEngine();
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a","iconPath":"C:/nope/missing.ico"}""");
 
-        Assert.That(NewTask(exe, manifest, archive, engine, names: ["A.exe"]).Execute(), Is.False);
-        Assert.That(engine.Errors.Select(e => e.Code), Does.Contain("INSTELLA0104"));
+        await Assert.That(NewTask(exe, manifest, archive, engine, names: ["A.exe"]).Execute()).IsFalse();
+        await Assert.That(engine.Errors.Select(e => e.Code)).Contains("INSTELLA0104");
     }
 
     // ---- idempotent, deterministic, signed stub ----
 
     [Test]
-    public void Execute_twice_replacesThePayload_andProducesIdenticalBytes()
+    public async Task Execute_twice_replacesThePayload_andProducesIdenticalBytes()
     {
         var (exe, manifest, _) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         var files = new[] { MakePayloadFile("A.exe", "app"), MakePayloadFile("lib/b.dll", "lib") };
-        var first = Run(exe, manifest, files);
-        var second = Run(exe, manifest, files);
+        var first = await Run(exe, manifest, files);
+        var second = await Run(exe, manifest, files);
 
-        Assert.That(second, Is.EqualTo(first), "republishing never stacks payloads, and the output is deterministic");
+        await Assert.That(second).IsEquivalentTo(first, CollectionOrdering.Matching).Because("republishing never stacks payloads, and the output is deterministic");
     }
 
     [Test]
-    public void Execute_withAStamp_skipsAnUnchangedRepublish_butNotAFreshExe()
+    public async Task Execute_withAStamp_skipsAnUnchangedRepublish_butNotAFreshExe()
     {
         var (exe, manifest, _) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         var files = new[] { MakePayloadFile("A.exe", "app") };
         var stamp = Path.Combine(_tempDir, "append.stamp");
-        var first = Run(exe, manifest, files, stamp: stamp);
+        var first = await Run(exe, manifest, files, stamp: stamp);
         var writeTime = File.GetLastWriteTimeUtc(exe);
 
         var engine = new StubBuildEngine();
-        Run(exe, manifest, files, engine, stamp: stamp);
-        Assert.That(File.GetLastWriteTimeUtc(exe), Is.EqualTo(writeTime), "an unchanged republish does not touch the exe");
+        await Run(exe, manifest, files, engine, stamp: stamp);
+        await Assert.That(File.GetLastWriteTimeUtc(exe)).IsEqualTo(writeTime).Because("an unchanged republish does not touch the exe");
 
         File.WriteAllBytes(exe, [0x4D, 0x5A, 0x90, 0x00]);   // publish copied a fresh, payload-less exe
-        Assert.That(Run(exe, manifest, files, stamp: stamp), Is.EqualTo(first));
+        await Assert.That(await Run(exe, manifest, files, stamp: stamp)).IsEquivalentTo(first, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void Execute_zipEntries_areSortedWithFixedTimestampsAndUnixModes()
+    public async Task Execute_zipEntries_areSortedWithFixedTimestampsAndUnixModes()
     {
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         var task = new AppendPayloadToSelf
@@ -500,39 +499,39 @@ public sealed partial class AppendPayloadToSelfTaskTests
             IntermediateArchivePath = archive,
         };
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
         using var zip = ZipFile.OpenRead(archive);
-        Assert.That(zip.Entries.Select(e => e.FullName), Is.EqualTo(new[] { "A.exe", "m/n.dll", "z.txt" }));
-        Assert.That(zip.Entries.Select(e => e.LastWriteTime.Year), Is.All.EqualTo(1980));
+        await Assert.That(zip.Entries.Select(e => e.FullName)).IsEquivalentTo(new[] { "A.exe", "m/n.dll", "z.txt" }, CollectionOrdering.Matching);
+        await Assert.That(zip.Entries.Select(e => e.LastWriteTime.Year)).All(year => year == 1980);
         var modeOf = zip.Entries.ToDictionary(e => e.FullName, e => (e.ExternalAttributes >> 16) & 0x1FF);
         if (OperatingSystem.IsWindows())
         {
-            Assert.That(modeOf["A.exe"], Is.EqualTo(Convert.ToInt32("755", 8)), "the main executable is marked executable");
-            Assert.That(modeOf["z.txt"], Is.EqualTo(Convert.ToInt32("644", 8)));
+            await Assert.That(modeOf["A.exe"]).IsEqualTo(Convert.ToInt32("755", 8)).Because("the main executable is marked executable");
+            await Assert.That(modeOf["z.txt"]).IsEqualTo(Convert.ToInt32("644", 8));
         }
     }
 
     [Test]
-    public void Execute_withAStubPath_carriesTheStrippedExeAsTheStub()
+    public async Task Execute_withAStubPath_carriesTheStrippedExeAsTheStub()
     {
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         var stub = Path.Combine(_tempDir, "stub", "installer.exe");
         var task = NewTask(exe, manifest, archive, new StubBuildEngine(), names: []);
         task.StubOutputPath = stub;
 
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
         using var zip = ZipFile.OpenRead(archive);
         var entry = zip.GetEntry(".instella/instella.exe");
-        Assert.That(entry, Is.Not.Null);
+        await Assert.That(entry).IsNotNull();
         using var content = new MemoryStream();
         using (var s = entry!.Open()) s.CopyTo(content);
-        Assert.That(content.ToArray(), Is.EqualTo(new byte[] { 0x4D, 0x5A, 0x90, 0x00 }), "the stub is the exe without any payload");
+        await Assert.That(content.ToArray()).IsEquivalentTo(new byte[] { 0x4D, 0x5A, 0x90, 0x00 }, CollectionOrdering.Matching).Because("the stub is the exe without any payload");
         if (OperatingSystem.IsWindows())
-            Assert.That((entry.ExternalAttributes >> 16) & 0x1FF, Is.EqualTo(Convert.ToInt32("755", 8)));
+            await Assert.That((entry.ExternalAttributes >> 16) & 0x1FF).IsEqualTo(Convert.ToInt32("755", 8));
     }
 
     [Test]
-    public void Execute_withASignCommand_signsTheStubAndTheInstaller()
+    public async Task Execute_withASignCommand_signsTheStubAndTheInstaller()
     {
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         var stub = Path.Combine(_tempDir, "stub", "installer.exe");
@@ -540,57 +539,58 @@ public sealed partial class AppendPayloadToSelfTaskTests
         task.StubOutputPath = stub;
         task.SignCommand = "echo signed> \"{0}.sig\"";
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(File.Exists(stub + ".sig"), Is.True, "the stub is signed before it is zipped");
-        Assert.That(File.Exists(exe + ".sig"), Is.True, "the finished installer is signed");
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(File.Exists(stub + ".sig")).IsTrue().Because("the stub is signed before it is zipped");
+        await Assert.That(File.Exists(exe + ".sig")).IsTrue().Because("the finished installer is signed");
     }
 
-    [TestCase("echo no placeholder")]
-    [TestCase("exit 3 {0}")]
-    public void Execute_aBadSignCommand_failsWithINSTELLA0204(string command)
+    [Test]
+    [Arguments("echo no placeholder")]
+    [Arguments("exit 3 {0}")]
+    public async Task Execute_aBadSignCommand_failsWithINSTELLA0204(string command)
     {
         var engine = new StubBuildEngine();
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         var task = NewTask(exe, manifest, archive, engine, names: []);
         task.SignCommand = command;
 
-        Assert.That(task.Execute(), Is.False);
-        Assert.That(engine.Errors.Select(e => e.Code), Does.Contain("INSTELLA0204"));
+        await Assert.That(task.Execute()).IsFalse();
+        await Assert.That(engine.Errors.Select(e => e.Code)).Contains("INSTELLA0204");
     }
 
     [Test]
-    public void Execute_anAlreadySignedExe_failsWithINSTELLA0201()
+    public async Task Execute_anAlreadySignedExe_failsWithINSTELLA0201()
     {
         var engine = new StubBuildEngine();
         var (exe, manifest, archive) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         File.WriteAllBytes(exe, PeFixtures.SignedPe());
 
-        Assert.That(NewTask(exe, manifest, archive, engine, names: []).Execute(), Is.False);
-        Assert.That(engine.Errors.Select(e => e.Code), Does.Contain("INSTELLA0201"));
-        Assert.That(engine.Errors.Single(e => e.Code == "INSTELLA0201").Message,
-            Does.Contain(PayloadAppender.SigningDocs), "the error links the signing page");
-        Assert.That(PayloadAppender.SigningDocs,
-            Does.StartWith("https://").And.EndWith("/distribution-and-signing.html"), "InstellaDocsUrl assembly metadata");
-        Assert.That(File.ReadAllBytes(exe), Is.EqualTo(PeFixtures.SignedPe()), "the signed exe is left untouched");
+        await Assert.That(NewTask(exe, manifest, archive, engine, names: []).Execute()).IsFalse();
+        await Assert.That(engine.Errors.Select(e => e.Code)).Contains("INSTELLA0201");
+        await Assert.That(engine.Errors.Single(e => e.Code == "INSTELLA0201").Message)
+            .Contains(PayloadAppender.SigningDocs).Because("the error links the signing page");
+        await Assert.That(PayloadAppender.SigningDocs)
+            .StartsWith("https://").And.EndsWith("/distribution-and-signing.html").Because("InstellaDocsUrl assembly metadata");
+        await Assert.That(File.ReadAllBytes(exe)).IsEquivalentTo(PeFixtures.SignedPe(), CollectionOrdering.Matching).Because("the signed exe is left untouched");
     }
 
     [Test]
-    public void Execute_overItsOwnSignedOutput_dropsSignatureAndPayload_andAppendsAgain()
+    public async Task Execute_overItsOwnSignedOutput_dropsSignatureAndPayload_andAppendsAgain()
     {
         // A signed publish followed by a republish without a clean build.
         var (exe, manifest, _) = Fixture("""{"appName":"A","appId":"a","executableName":"A.exe"}""");
         var unsignedPe = PeFixtures.UnsignedPe();
         File.WriteAllBytes(exe, unsignedPe);
         var files = new[] { MakePayloadFile("A.exe", "app") };
-        var appended = Run(exe, manifest, files);
+        var appended = await Run(exe, manifest, files);
         File.WriteAllBytes(exe, PeFixtures.SimulateSigning(appended));
 
-        Assert.That(Run(exe, manifest, files), Is.EqualTo(appended), "same bytes as the unsigned publish");
+        await Assert.That(await Run(exe, manifest, files)).IsEquivalentTo(appended, CollectionOrdering.Matching).Because("same bytes as the unsigned publish");
     }
 
     [Test]
-    [Platform("Win")]
-    public void Execute_icoIcon_isStampedIntoTheExe_whenNoApplicationIcon()
+    [RunOn(OS.Windows)]
+    public async Task Execute_icoIcon_isStampedIntoTheExe_whenNoApplicationIcon()
     {
         var exe = Path.Combine(_tempDir, "host.exe");
         File.Copy(Environment.ProcessPath!, exe);
@@ -609,11 +609,11 @@ public sealed partial class AppendPayloadToSelfTaskTests
         // A copy of a signed host exe: drop the signature first, as a fresh link would have none.
         PeFixtures.StripSignature(exe);
 
-        Assert.That(task.Execute(), Is.True);
-        Assert.That(PeFixtures.HasGroupIcon(exe, 1), Is.True, "RT_GROUP_ICON 1 was written");
+        await Assert.That(task.Execute()).IsTrue();
+        await Assert.That(PeFixtures.HasGroupIcon(exe, 1)).IsTrue().Because("RT_GROUP_ICON 1 was written");
     }
 
-    private byte[] Run(string exe, string manifest, ITaskItem[] files, StubBuildEngine? engine = null, string? stamp = null)
+    private async Task<byte[]> Run(string exe, string manifest, ITaskItem[] files, StubBuildEngine? engine = null, string? stamp = null)
     {
         var task = new AppendPayloadToSelf
         {
@@ -623,15 +623,15 @@ public sealed partial class AppendPayloadToSelfTaskTests
             PayloadFiles = files,
             StampPath = stamp ?? string.Empty,
         };
-        Assert.That(task.Execute(), Is.True);
+        await Assert.That(task.Execute()).IsTrue();
         return File.ReadAllBytes(exe);
     }
 
-    private static string EmbeddedManifest(string exe)
+    private static async Task<string> EmbeddedManifest(string exe)
     {
         using var stream = File.OpenRead(exe);
         var footer = Instella.Core.Internal.PayloadFooterReader.ReadFooter(stream, stream.Length);
-        Assert.That(footer.IsValid, Is.True);
+        await Assert.That(footer.IsValid).IsTrue();
         var bytes = new byte[footer.ManifestLength];
         stream.Seek(footer.ManifestOffset, SeekOrigin.Begin);
         stream.ReadExactly(bytes);

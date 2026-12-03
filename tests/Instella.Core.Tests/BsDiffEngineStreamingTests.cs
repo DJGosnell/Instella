@@ -1,6 +1,6 @@
 using Instella.Core.BSDiff;
 using Instella.Core.Diff;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Core.Tests;
 
@@ -9,22 +9,23 @@ namespace Instella.Core.Tests;
 /// is applied three ways — in memory, streamed from a seekable file, and streamed from
 /// a non-seekable wrapper — and all three must reproduce the new bytes exactly.
 /// </summary>
-[TestFixture]
 public class BsDiffEngineStreamingTests
 {
-    private static IEnumerable<TestCaseData> Shapes()
+    public static IEnumerable<(int Size, string Edit, int Seed)> Shapes()
     {
         foreach (var size in new[] { 0, 1, 4 * 1024, 1024 * 1024 })
         {
             foreach (var edit in new[] { "insert", "delete", "append", "mutate" })
             {
                 foreach (var seed in new[] { 1, 2 })
-                    yield return new TestCaseData(size, edit, seed).SetName($"{edit} size={size} seed={seed}");
+                    yield return (size, edit, seed);
             }
         }
     }
 
-    [TestCaseSource(nameof(Shapes))]
+    [Test]
+    [MethodDataSource(nameof(Shapes))]
+    [DisplayName("$edit size=$size seed=$seed")]
     public async Task StreamedApply_MatchesInMemoryApply(int size, string edit, int seed)
     {
         var rng = new Random(seed * 7919 + size);
@@ -40,7 +41,7 @@ public class BsDiffEngineStreamingTests
         using (var output = new MemoryStream())
         {
             BSPatch.Apply(oldData, patch, output);
-            Assert.That(output.ToArray(), Is.EqualTo(newData), "in-memory apply");
+            await Assert.That(output.ToArray()).IsEquivalentTo(newData, CollectionOrdering.Matching).Because("in-memory apply");
         }
 
         // 2. Streamed from a FileStream patch.
@@ -52,7 +53,7 @@ public class BsDiffEngineStreamingTests
             using var old = new MemoryStream(oldData);
             using var output = new MemoryStream();
             await BsDiffEngine.Instance.ApplyPatchAsync(old, patchFile, output);
-            Assert.That(output.ToArray(), Is.EqualTo(newData), "streamed (file) apply");
+            await Assert.That(output.ToArray()).IsEquivalentTo(newData, CollectionOrdering.Matching).Because("streamed (file) apply");
         }
         finally
         {
@@ -64,7 +65,7 @@ public class BsDiffEngineStreamingTests
         using (var output = new MemoryStream())
         {
             await BsDiffEngine.Instance.ApplyPatchAsync(old, new NonSeekable(patch), output);
-            Assert.That(output.ToArray(), Is.EqualTo(newData), "streamed (non-seekable) apply");
+            await Assert.That(output.ToArray()).IsEquivalentTo(newData, CollectionOrdering.Matching).Because("streamed (non-seekable) apply");
         }
     }
 
@@ -88,7 +89,7 @@ public class BsDiffEngineStreamingTests
 
         using var output = new MemoryStream();
         await BsDiffEngine.Instance.ApplyPatchAsync(new MemoryStream(oldData), patch, output);
-        Assert.That(output.ToArray(), Is.EqualTo(newData));
+        await Assert.That(output.ToArray()).IsEquivalentTo(newData, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -107,7 +108,7 @@ public class BsDiffEngineStreamingTests
 
         using var output = new MemoryStream();
         await BsDiffEngine.Instance.ApplyPatchAsync(new MemoryStream(oldData), container, output);
-        Assert.That(output.ToArray(), Is.EqualTo(newData));
+        await Assert.That(output.ToArray()).IsEquivalentTo(newData, CollectionOrdering.Matching);
     }
 
     private static byte[] Edit(byte[] data, string edit, Random rng)

@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using Instella.Core.FileSystem;
 using Instella.Installer.Runtime.Installation.BuiltIn;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -10,26 +10,25 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// outside the install directory, and the executable bit recorded by the build must
 /// reach the file system.
 /// </summary>
-[TestFixture]
 public class ExtractPayloadSafetyTests
 {
-    [TestCase("../evil.dll")]
-    [TestCase("a/../../evil.dll")]
-    [TestCase("C:\\evil.dll")]
-    [TestCase("\\\\?\\C:\\evil.dll")]
-    [TestCase("CON")]
-    [TestCase("a:b")]
-    public void MaliciousEntry_IsRefused_AndNothingEscapes(string entryName)
+    [Test]
+    [Arguments("../evil.dll")]
+    [Arguments("a/../../evil.dll")]
+    [Arguments("C:\\evil.dll")]
+    [Arguments("\\\\?\\C:\\evil.dll")]
+    [Arguments("CON")]
+    [Arguments("a:b")]
+    public async Task MaliciousEntry_IsRefused_AndNothingEscapes(string entryName)
     {
         var builder = new TestContextBuilder { PayloadArchive = Zip((entryName, 0)) };
         var context = builder.Build();
 
-        Assert.ThrowsAsync<UnsafePathException>(() =>
+        await Assert.ThrowsExactlyAsync<UnsafePathException>(() =>
             new ExtractPayloadStep().ExecuteAsync(context, new NullProgress(), CancellationToken.None));
 
         var root = Path.GetFullPath(builder.InstallPath) + Path.DirectorySeparatorChar;
-        Assert.That(builder.FileSystem.Files.Keys.Where(k => !Path.GetFullPath(k).StartsWith(root, StringComparison.OrdinalIgnoreCase)),
-            Is.Empty);
+        await Assert.That(builder.FileSystem.Files.Keys.Where(k => !Path.GetFullPath(k).StartsWith(root, StringComparison.OrdinalIgnoreCase))).IsEmpty();
     }
 
     [Test]
@@ -41,12 +40,12 @@ public class ExtractPayloadSafetyTests
 
         var context = builder.Build();
         var result = await new ExtractPayloadStep().ExecuteAsync(context, new NullProgress(), CancellationToken.None);
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
         await context.Transaction!.CommitAsync();
 
         // The mode is set while staging and a rename keeps it.
-        Assert.That(builder.FileSystem.Modes[SafePath.Combine(builder.InstallPath, "bin/tool")], Is.EqualTo(ExtractPayloadStep.ExecutableMode));
-        Assert.That(builder.FileSystem.Modes.ContainsKey(SafePath.Combine(builder.InstallPath, "readme.txt")), Is.False);
+        await Assert.That(builder.FileSystem.Modes[SafePath.Combine(builder.InstallPath, "bin/tool")]).IsEqualTo(ExtractPayloadStep.ExecutableMode);
+        await Assert.That(builder.FileSystem.Modes.ContainsKey(SafePath.Combine(builder.InstallPath, "readme.txt"))).IsFalse();
     }
 
     [Test]
@@ -57,7 +56,7 @@ public class ExtractPayloadSafetyTests
 
         await new ExtractPayloadStep().ExecuteAsync(context, new NullProgress(), CancellationToken.None);
 
-        Assert.That(context.ExtractedFiles.Select(f => f.RelativePath), Is.EqualTo(new[] { "sub/file.txt" }));
+        await Assert.That(context.ExtractedFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "sub/file.txt" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -69,16 +68,16 @@ public class ExtractPayloadSafetyTests
         var context = builder.Build();
 
         var extract = await new ExtractPayloadStep().ExecuteAsync(context, new NullProgress(), CancellationToken.None);
-        Assert.That(extract.Success, Is.True, extract.Error);
-        Assert.That(context.ExtractedFiles.Select(f => f.RelativePath), Is.EqualTo(new[] { "app.dll" }));
+        await Assert.That(extract.Success).IsTrue().Because(extract.Error ?? "");
+        await Assert.That(context.ExtractedFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "app.dll" }, CollectionOrdering.Matching);
 
         var stage = await new StageUninstallerStubStep().ExecuteAsync(context, new NullProgress(), CancellationToken.None);
-        Assert.That(stage.Success, Is.True, stage.Error);
-        Assert.That(stage.Warnings, Is.Null.Or.Empty);
+        await Assert.That(stage.Success).IsTrue().Because(stage.Error ?? "");
+        await Assert.That(stage.Warnings).IsNull().Or.IsEmpty();
         await context.Transaction!.CommitAsync();
 
         var staged = SafePath.Combine(builder.InstallPath, StageUninstallerStubStep.UninstallExeName);
-        Assert.That(builder.FileSystem.Files[staged], Is.EqualTo("x"u8.ToArray()), "the carried stub, not a truncated installer");
+        await Assert.That(builder.FileSystem.Files[staged]).IsEquivalentTo("x"u8.ToArray(), CollectionOrdering.Matching).Because("the carried stub, not a truncated installer");
     }
 
     private static MemoryStream Zip(params (string Name, int UnixMode)[] entries)

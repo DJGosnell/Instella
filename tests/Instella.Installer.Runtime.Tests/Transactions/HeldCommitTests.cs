@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using Instella.Core.Installation;
 using Instella.Installer.Runtime.Core.Transactions;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Transactions;
 
@@ -18,7 +17,6 @@ namespace Instella.Installer.Runtime.Tests.Transactions;
 /// <see cref="TxnState.Committing"/> until it is confirmed, so a crash while the app's upgrade
 /// program runs is rolled back by recovery instead of keeping new files over un-upgraded data.
 /// </summary>
-[TestFixture]
 public class HeldCommitTests
 {
     private static readonly TimeSpan[] NoDelays = [TimeSpan.Zero];
@@ -26,7 +24,7 @@ public class HeldCommitTests
     private static readonly Version V2 = new(2, 0, 0);
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _root = Path.Combine(Path.GetTempPath(), "instella-held-tests", Guid.NewGuid().ToString("N"));
 
     [Test]
@@ -35,10 +33,10 @@ public class HeldCommitTests
         var (fs, txn) = await UpdateAsync();
         await txn.CommitAsync(hold: true);
 
-        Assert.That(Read(fs, "app.exe"), Is.EqualTo("v2"), "the files have moved");
-        Assert.That(txn.IsHeld, Is.True);
-        Assert.That(txn.State, Is.EqualTo(TxnState.Committing));
-        Assert.That(JournalState(fs), Is.EqualTo(TxnState.Committing));
+        await Assert.That(Read(fs, "app.exe")).IsEqualTo("v2").Because("the files have moved");
+        await Assert.That(txn.IsHeld).IsTrue();
+        await Assert.That(txn.State).IsEqualTo(TxnState.Committing);
+        await Assert.That(JournalState(fs)).IsEqualTo(TxnState.Committing);
     }
 
     [Test]
@@ -50,11 +48,11 @@ public class HeldCommitTests
 
         var rolledBack = await InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None, retryDelays: NoDelays);
 
-        Assert.That(rolledBack, Is.True);
-        Assert.That(Read(fs, "app.exe"), Is.EqualTo("v1"));
-        Assert.That(Read(fs, "old.dll"), Is.EqualTo("old"), "a file the update deleted is back");
-        Assert.That(fs.Exists(Path.Combine(_root, "new.dll")), Is.False, "a file the update added is gone");
-        Assert.That(Read(fs, InstellaOwnedPaths.InstalledManifest), Is.EqualTo("manifest-v1"));
+        await Assert.That(rolledBack).IsTrue();
+        await Assert.That(Read(fs, "app.exe")).IsEqualTo("v1");
+        await Assert.That(Read(fs, "old.dll")).IsEqualTo("old").Because("a file the update deleted is back");
+        await Assert.That(fs.Exists(Path.Combine(_root, "new.dll"))).IsFalse().Because("a file the update added is gone");
+        await Assert.That(Read(fs, InstellaOwnedPaths.InstalledManifest)).IsEqualTo("manifest-v1");
     }
 
     [Test]
@@ -64,11 +62,11 @@ public class HeldCommitTests
         await txn.CommitAsync(hold: true);
         await txn.ConfirmCommitAsync();
 
-        Assert.That(txn.IsHeld, Is.False);
-        Assert.That(JournalState(fs), Is.EqualTo(TxnState.Committed));
+        await Assert.That(txn.IsHeld).IsFalse();
+        await Assert.That(JournalState(fs)).IsEqualTo(TxnState.Committed);
         var rolledBack = await InstallTransaction.RecoverAsync(fs, _root, CancellationToken.None, retryDelays: NoDelays);
-        Assert.That(rolledBack, Is.False);
-        Assert.That(Read(fs, "app.exe"), Is.EqualTo("v2"));
+        await Assert.That(rolledBack).IsFalse();
+        await Assert.That(Read(fs, "app.exe")).IsEqualTo("v2");
     }
 
     [Test]
@@ -79,11 +77,11 @@ public class HeldCommitTests
         await txn.RollbackAsync();
         await txn.CompleteAsync();
 
-        Assert.That(txn.IsHeld, Is.False);
-        Assert.That(Read(fs, "app.exe"), Is.EqualTo("v1"));
-        Assert.That(Read(fs, "old.dll"), Is.EqualTo("old"));
-        Assert.That(fs.Exists(Path.Combine(_root, "new.dll")), Is.False);
-        Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true), Is.Empty);
+        await Assert.That(txn.IsHeld).IsFalse();
+        await Assert.That(Read(fs, "app.exe")).IsEqualTo("v1");
+        await Assert.That(Read(fs, "old.dll")).IsEqualTo("old");
+        await Assert.That(fs.Exists(Path.Combine(_root, "new.dll"))).IsFalse();
+        await Assert.That(fs.EnumerateFiles(Path.Combine(_root, ".instella"), "*", recursive: true)).IsEmpty();
     }
 
     [Test]
@@ -91,21 +89,21 @@ public class HeldCommitTests
     {
         var (fs, txn) = await UpdateAsync();
         await txn.CommitAsync();
-        Assert.That(txn.IsHeld, Is.False);
+        await Assert.That(txn.IsHeld).IsFalse();
         await txn.ConfirmCommitAsync();
-        Assert.That(JournalState(fs), Is.EqualTo(TxnState.Committed));
+        await Assert.That(JournalState(fs)).IsEqualTo(TxnState.Committed);
 
         var (fs2, held) = await UpdateAsync();
         await held.CommitAsync(hold: true);
         await held.ConfirmCommitAsync();
         await held.ConfirmCommitAsync();
-        Assert.That(JournalState(fs2), Is.EqualTo(TxnState.Committed));
+        await Assert.That(JournalState(fs2)).IsEqualTo(TxnState.Committed);
 
         var (fs3, rolled) = await UpdateAsync();
         await rolled.CommitAsync(hold: true);
         await rolled.RollbackAsync();
         await rolled.ConfirmCommitAsync();
-        Assert.That(JournalState(fs3), Is.EqualTo(TxnState.RolledBack), "a rolled-back commit is never confirmed");
+        await Assert.That(JournalState(fs3)).IsEqualTo(TxnState.RolledBack).Because("a rolled-back commit is never confirmed");
     }
 
     private async Task<(InMemoryFileSystem Fs, InstallTransaction Txn)> UpdateAsync()

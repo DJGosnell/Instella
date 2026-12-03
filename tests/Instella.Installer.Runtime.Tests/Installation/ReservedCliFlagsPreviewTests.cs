@@ -1,6 +1,5 @@
 using System;
 using Instella.Installer.Runtime.Builders;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -9,26 +8,26 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// <c>AddCliFlag&lt;T&gt;</c> attempts the same way <c>--silent</c> and
 /// <c>--emit-manifest</c> do.
 /// </summary>
-[TestFixture]
 public sealed class ReservedCliFlagsPreviewTests
 {
-    [TestCase("--preview")]
-    [TestCase("--preview-mode")]
-    [TestCase("--preview-speed")]
-    [TestCase("--preview-fail")]
-    public void AddCliFlag_rejectsReservedPreviewName(string name)
+    [Test]
+    [Arguments("--preview")]
+    [Arguments("--preview-mode")]
+    [Arguments("--preview-speed")]
+    [Arguments("--preview-fail")]
+    public async Task AddCliFlag_rejectsReservedPreviewName(string name)
     {
         var builder = new InstallerBuilder();
         builder.WithApp("App", "com.example.app", new Version(1, 0, 0));
         builder.AddCliFlag<string>(name, defaultValue: "");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain(name));
-        Assert.That(ex.Message, Does.Contain("reserved"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains(name);
+        await Assert.That(ex.Message).Contains("reserved");
     }
 
     [Test]
-    public void AddCliFlag_rejectsBareNameNormalizedToReserved()
+    public async Task AddCliFlag_rejectsBareNameNormalizedToReserved()
     {
         // Flag names are normalized: a bare "preview" without leading "--" is
         // still checked against the reserved set.
@@ -36,7 +35,7 @@ public sealed class ReservedCliFlagsPreviewTests
         builder.WithApp("App", "com.example.app", new Version(1, 0, 0));
         builder.AddCliFlag<bool>("preview", defaultValue: false);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("--preview"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("--preview");
     }
 }

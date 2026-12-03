@@ -1,7 +1,7 @@
 using System;
 using Instella.Core.Manifest;
 using Instella.Installer.Runtime.Builders;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -11,7 +11,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// expansion. Checks that filter state flows through to the frozen
 /// config and projects into the emitted manifest.
 /// </summary>
-[TestFixture]
 public sealed class PayloadFilterBuilderTests
 {
     private static InstallerBuilder MinimalBuilder()
@@ -22,67 +21,66 @@ public sealed class PayloadFilterBuilderTests
     }
 
     [Test]
-    public void WithoutCall_payloadFilterIsNull()
+    public async Task WithoutCall_payloadFilterIsNull()
     {
         var installer = MinimalBuilder().Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PayloadFilter, Is.Null, "No filter authored → FrozenConfig.PayloadFilter is null so the task takes the fast path.");
+        await Assert.That(config.PayloadFilter).IsNull().Because("No filter authored → FrozenConfig.PayloadFilter is null so the task takes the fast path.");
     }
 
     [Test]
-    public void WithPayloadFilter_onlyIncludes_flowsToFrozenConfig()
+    public async Task WithPayloadFilter_onlyIncludes_flowsToFrozenConfig()
     {
         var installer = MinimalBuilder()
             .WithPayloadFilter(f => f.Include("**/*.dll", "**/*.exe"))
             .Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PayloadFilter, Is.Not.Null);
-        Assert.That(config.PayloadFilter!.Include, Is.EqualTo(new[] { "**/*.dll", "**/*.exe" }));
-        Assert.That(config.PayloadFilter.Exclude, Is.Empty);
+        await Assert.That(config.PayloadFilter).IsNotNull();
+        await Assert.That(config.PayloadFilter!.Include).IsEquivalentTo(new[] { "**/*.dll", "**/*.exe" }, CollectionOrdering.Matching);
+        await Assert.That(config.PayloadFilter.Exclude).IsEmpty();
     }
 
     [Test]
-    public void WithPayloadFilter_onlyExcludes_flowsToFrozenConfig()
+    public async Task WithPayloadFilter_onlyExcludes_flowsToFrozenConfig()
     {
         var installer = MinimalBuilder()
             .WithPayloadFilter(f => f.Exclude("**/*.pdb"))
             .Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PayloadFilter, Is.Not.Null);
-        Assert.That(config.PayloadFilter!.Include, Is.Empty);
-        Assert.That(config.PayloadFilter.Exclude, Is.EqualTo(new[] { "**/*.pdb" }));
+        await Assert.That(config.PayloadFilter).IsNotNull();
+        await Assert.That(config.PayloadFilter!.Include).IsEmpty();
+        await Assert.That(config.PayloadFilter.Exclude).IsEquivalentTo(new[] { "**/*.pdb" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void WithPayloadFilter_chainedCalls_append()
+    public async Task WithPayloadFilter_chainedCalls_append()
     {
         var installer = MinimalBuilder()
             .WithPayloadFilter(f => f.Exclude("**/*.pdb"))
             .WithPayloadFilter(f => f.Exclude("**/*.xml"))
             .Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PayloadFilter!.Exclude, Is.EqualTo(new[] { "**/*.pdb", "**/*.xml" }),
-            "Second WithPayloadFilter call appends to the same list instead of replacing.");
+        await Assert.That(config.PayloadFilter!.Exclude).IsEquivalentTo(new[] { "**/*.pdb", "**/*.xml" }, CollectionOrdering.Matching).Because("Second WithPayloadFilter call appends to the same list instead of replacing.");
     }
 
     [Test]
-    public void ExcludeDefaults_debugArtifacts_expandsToKnownGlobs()
+    public async Task ExcludeDefaults_debugArtifacts_expandsToKnownGlobs()
     {
         var installer = MinimalBuilder()
             .WithPayloadFilter(f => f.ExcludeDefaults(PayloadFilterPreset.DebugArtifacts))
             .Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PayloadFilter!.Exclude, Is.EqualTo(new[]
+        await Assert.That(config.PayloadFilter!.Exclude).IsEquivalentTo(new[]
         {
             "**/*.pdb",
             "**/*.xml",
             "**/*.deps.json",
             "**/*.runtimeconfig.dev.json",
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void ExcludeDefaults_plusCustom_concatenates()
+    public async Task ExcludeDefaults_plusCustom_concatenates()
     {
         var installer = MinimalBuilder()
             .WithPayloadFilter(f => f
@@ -90,16 +88,16 @@ public sealed class PayloadFilterBuilderTests
                 .Exclude("**/*.map"))
             .Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
-        Assert.That(config.PayloadFilter!.Exclude, Contains.Item("**/*.pdb"));
-        Assert.That(config.PayloadFilter.Exclude, Contains.Item("**/*.map"));
-        Assert.That(config.PayloadFilter.Exclude, Has.Count.EqualTo(5));
+        await Assert.That(config.PayloadFilter!.Exclude).Contains("**/*.pdb");
+        await Assert.That(config.PayloadFilter.Exclude).Contains("**/*.map");
+        await Assert.That(config.PayloadFilter.Exclude).Count().IsEqualTo(5);
     }
 
     [Test]
     public void Include_withEmptyGlob_throws()
     {
         var impl = MinimalBuilder();
-        Assert.Throws<ArgumentException>(() =>
+        Assert.ThrowsExactly<ArgumentException>(() =>
             impl.WithPayloadFilter(f => f.Include(" ")));
     }
 
@@ -107,36 +105,36 @@ public sealed class PayloadFilterBuilderTests
     public void Exclude_withNullArray_throws()
     {
         var impl = MinimalBuilder();
-        Assert.Throws<ArgumentNullException>(() =>
+        Assert.ThrowsExactly<ArgumentNullException>(() =>
             impl.WithPayloadFilter(f => f.Exclude(null!)));
     }
 
     [Test]
     public void ExpandPreset_unknownValue_throws()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
             PayloadFilterBuilder.ExpandPreset((PayloadFilterPreset)999));
     }
 
     [Test]
-    public void ToManifest_projectsPayloadFilter()
+    public async Task ToManifest_projectsPayloadFilter()
     {
         var installer = MinimalBuilder()
             .WithPayloadFilter(f => f.Exclude("**/*.pdb"))
             .Build();
         var config = InstallerBuilderProbeAccess.FrozenConfig(installer);
         var manifest = FrozenConfigExtensions.ToManifest(config);
-        Assert.That(manifest.PayloadFilter, Is.Not.Null);
-        Assert.That(manifest.PayloadFilter!.Exclude, Is.EqualTo(new[] { "**/*.pdb" }));
+        await Assert.That(manifest.PayloadFilter).IsNotNull();
+        await Assert.That(manifest.PayloadFilter!.Exclude).IsEquivalentTo(new[] { "**/*.pdb" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void ToManifest_withoutFilter_leavesNull()
+    public async Task ToManifest_withoutFilter_leavesNull()
     {
         var installer = MinimalBuilder().Build();
         var config = InstellerBuilderProbeAccess_Null(installer);
         var manifest = FrozenConfigExtensions.ToManifest(config);
-        Assert.That(manifest.PayloadFilter, Is.Null);
+        await Assert.That(manifest.PayloadFilter).IsNull();
     }
 
     // Local helper so test name parses cleanly; wraps the same reach-in used elsewhere.

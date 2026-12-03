@@ -12,7 +12,7 @@ using Instella.Server.Models;
 using Instella.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Contract.Tests;
 
@@ -21,20 +21,19 @@ namespace Instella.Contract.Tests;
 /// installer was built with: check-update, the patch and the full download all carry it; a
 /// revoked token looks like "no update".
 /// </summary>
-[TestFixture]
 public sealed class DownloadTokenLifecycleContractTests
 {
     private const string PackageId = "com.instella.private-app";
     private static readonly Version V1 = new(1, 0, 0);
     private static readonly Version V2 = new(1, 1, 0);
 
-    private ContractServer _server = null!;
-    private string _token = null!;
-    private long _tokenId;
-    private byte[] _v2 = null!;
+    private static ContractServer _server = null!;
+    private static string _token = null!;
+    private static long _tokenId;
+    private static byte[] _v2 = null!;
 
-    [OneTimeSetUp]
-    public async Task SetUp()
+    [Before(Class)]
+    public static async Task SetUp()
     {
         _server = new ContractServer();
         await _server.SeedPackageAndKeyAsync(PackageId);
@@ -55,46 +54,46 @@ public sealed class DownloadTokenLifecycleContractTests
         var deadline = DateTime.UtcNow.AddSeconds(60);
         while (await _server.QueryAsync(d => d.BuildPatches.CountAsync()) == 0)
         {
-            Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "patch job did not complete within 60 s");
+            await Assert.That(DateTime.UtcNow).IsLessThan(deadline).Because("patch job did not complete within 60 s");
             await Task.Delay(250);
         }
     }
 
-    [OneTimeTearDown]
-    public void TearDown() => _server.Dispose();
+    [After(Class)]
+    public static void TearDown() => _server.Dispose();
 
-    [Test, Order(1)]
+    [Test]
     public async Task WithTheToken_CheckPatchAndFullDownload_Work()
     {
         var check = await new HttpUpdateClient(_server.CreateClient()).CheckAsync(Info(_token), "stable", CancellationToken.None);
-        Assert.That(check.Error, Is.Null);
-        Assert.That(check.UpdateAvailable, Is.True);
-        Assert.That(check.Update!.PatchAvailable, Is.True);
+        await Assert.That(check.Error).IsNull();
+        await Assert.That(check.UpdateAvailable).IsTrue();
+        await Assert.That(check.Update!.PatchAvailable).IsTrue();
 
         using var downloader = new HttpUpdateDownloader(
             ServerHttp.Create(new Uri(_server.BaseUrl), _token, "Instella-Updater/1.0", TimeSpan.FromMinutes(1), _server.Server.CreateHandler()),
             ownsHttp: true, _server.BaseUrl, PackageId, V1, V2, TargetPlatform.Windows, Instella.Core.Platform.Architecture.X64,
             check.Update.PatchSha256);
         var manifest = await downloader.DownloadPatchManifestAsync(CancellationToken.None);
-        Assert.That(manifest!.PatchedFiles.Select(f => f.RelativePath), Is.EqualTo(new[] { "app.bin" }));
+        await Assert.That(manifest!.PatchedFiles.Select(f => f.RelativePath)).IsEquivalentTo(new[] { "app.bin" }, CollectionOrdering.Matching);
         await using var entry = await downloader.OpenPatchEntryAsync(manifest.PatchedFiles[0].PatchSha256, 1024 * 1024, CancellationToken.None);
-        Assert.That(entry.ReadByte(), Is.Not.EqualTo(-1), "the patch archive downloads");
+        await Assert.That(entry.ReadByte()).IsNotEqualTo(-1).Because("the patch archive downloads");
         await using var file = await downloader.DownloadFileAsync("app.bin", CancellationToken.None);
         using var copy = new MemoryStream();
         await file.CopyToAsync(copy);
-        Assert.That(copy.ToArray(), Is.EqualTo(_v2), "the full file downloads");
+        await Assert.That(copy.ToArray()).IsEquivalentTo(_v2, CollectionOrdering.Matching).Because("the full file downloads");
     }
 
-    [Test, Order(2)]
+    [Test]
     public async Task WithoutTheToken_ThereIsNoUpdate()
     {
         var check = await new HttpUpdateClient(_server.CreateClient()).CheckAsync(Info(null), "stable", CancellationToken.None);
 
-        Assert.That(check.UpdateAvailable, Is.False);
-        Assert.That(check.Error, Is.Null, "a private package answers like an unknown one (8.9)");
+        await Assert.That(check.UpdateAvailable).IsFalse();
+        await Assert.That(check.Error).IsNull().Because("a private package answers like an unknown one (8.9)");
     }
 
-    [Test, Order(3)]
+    [Test]
     public async Task InstallerLatest_WorksWithTheToken()
     {
         using var http = _server.CreateClient();
@@ -102,10 +101,14 @@ public sealed class DownloadTokenLifecycleContractTests
 
         using var response = await http.GetAsync($"{ApiRoutes.Prefix}/installer/{PackageId}/latest/windows/x64/online");
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
     }
 
-    [Test, Order(4)]
+    // Revoking the token changes what the other tests see: it runs after all of them.
+    [Test]
+    [DependsOn(nameof(WithTheToken_CheckPatchAndFullDownload_Work), ProceedOnFailure = true)]
+    [DependsOn(nameof(WithoutTheToken_ThereIsNoUpdate), ProceedOnFailure = true)]
+    [DependsOn(nameof(InstallerLatest_WorksWithTheToken), ProceedOnFailure = true)]
     public async Task ARevokedToken_SeesNoUpdate()
     {
         using (var scope = _server.Services.CreateScope())
@@ -113,7 +116,7 @@ public sealed class DownloadTokenLifecycleContractTests
 
         var check = await new HttpUpdateClient(_server.CreateClient()).CheckAsync(Info(_token), "stable", CancellationToken.None);
 
-        Assert.That(check.UpdateAvailable, Is.False);
+        await Assert.That(check.UpdateAvailable).IsFalse();
     }
 
     private InstellaInfo Info(string? token) => new()
@@ -123,7 +126,7 @@ public sealed class DownloadTokenLifecycleContractTests
         AllowUnsignedUpdates = true, DownloadToken = token,
     };
 
-    private async Task PublishAsync(Version version, byte[] content, bool installer)
+    private static async Task PublishAsync(Version version, byte[] content, bool installer)
     {
         using var scope = _server.Services.CreateScope();
         var upload = scope.ServiceProvider.GetRequiredService<UploadService>();

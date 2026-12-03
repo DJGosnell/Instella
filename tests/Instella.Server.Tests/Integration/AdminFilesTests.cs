@@ -18,7 +18,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -27,49 +26,54 @@ namespace Instella.Server.Tests.Integration;
 /// (cookie) gets installers, build ZIPs and patches of every access mode and build state, without
 /// counting a download; anonymous and bearer-only requests are sent to the login page.
 /// </summary>
-[TestFixture]
 public sealed class AdminFilesTests
 {
     private const string SignInPath = "/test/admin-sign-in";
 
-    private AdminFilesServer _server = null!;
+    private static AdminFilesServer _server = null!;
 
-    [OneTimeSetUp]
-    public void StartServer() => _server = new AdminFilesServer();
+    [Before(Class)]
+    public static void StartServer()
+    {
+        _server = new AdminFilesServer();
+        // Start the host once here: the tests run in parallel, and a lazy start from several at once races.
+        _ = _server.Services;
+    }
 
-    [OneTimeTearDown]
-    public void StopServer() => _server.Dispose();
+    [After(Class)]
+    public static void StopServer() => _server.Dispose();
 
     [Test]
+    [MatrixDataSource]
     public async Task CookieAdmin_GetsEveryFile_InAnyAccessModeAndBuildState(
-        [Values] DownloadAccessMode mode,
-        [Values(BuildState.Published, BuildState.Draft, BuildState.Pending)] BuildState state)
+        [Matrix] DownloadAccessMode mode,
+        [Matrix(BuildState.Published, BuildState.Draft, BuildState.Pending)] BuildState state)
     {
         var seed = await SeedAsync(mode, state);
         using var admin = await AdminClientAsync();
 
         using (var response = await admin.GetAsync(SiteLinks.AdminInstaller(seed.InstallerId)))
         {
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo(seed.InstallerContent));
-            Assert.That(response.Content.Headers.ContentDisposition?.FileName?.Trim('"'), Is.EqualTo("setup.exe"));
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(await response.Content.ReadAsStringAsync()).IsEqualTo(seed.InstallerContent);
+            await Assert.That(response.Content.Headers.ContentDisposition?.FileName?.Trim('"')).IsEqualTo("setup.exe");
         }
 
         using (var response = await admin.GetAsync(SiteLinks.AdminBuild(seed.BuildId)))
         {
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/zip"));
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(response.Content.Headers.ContentType?.MediaType).IsEqualTo("application/zip");
             await using var zip = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
             var entry = zip.GetEntry("app.txt");
-            Assert.That(entry, Is.Not.Null);
+            await Assert.That(entry).IsNotNull();
             using var reader = new StreamReader(entry!.Open());
-            Assert.That(await reader.ReadToEndAsync(), Is.EqualTo(seed.FileContent));
+            await Assert.That(await reader.ReadToEndAsync()).IsEqualTo(seed.FileContent);
         }
 
         using (var response = await admin.GetAsync(SiteLinks.AdminPatch(seed.PatchId)))
         {
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo(seed.PatchContent));
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+            await Assert.That(await response.Content.ReadAsStringAsync()).IsEqualTo(seed.PatchContent);
         }
 
         await AssertNothingCountedAsync(seed);
@@ -84,7 +88,7 @@ public sealed class AdminFilesTests
         foreach (var path in Paths(seed))
         {
             using var response = await anonymous.GetAsync(path);
-            AssertSentToLogin(response, path);
+            await AssertSentToLogin(response, path);
         }
         await AssertNothingCountedAsync(seed);
     }
@@ -105,7 +109,7 @@ public sealed class AdminFilesTests
         foreach (var path in Paths(seed))
         {
             using var response = await bearer.GetAsync(path);
-            AssertSentToLogin(response, path);
+            await AssertSentToLogin(response, path);
         }
         await AssertNothingCountedAsync(seed);
     }
@@ -117,24 +121,24 @@ public sealed class AdminFilesTests
         foreach (var path in new[] { SiteLinks.AdminInstaller(long.MaxValue), SiteLinks.AdminBuild(long.MaxValue), SiteLinks.AdminPatch(long.MaxValue) })
         {
             using var response = await admin.GetAsync(path);
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound).Because(path);
         }
     }
 
     private static string[] Paths(Seed seed) =>
         [SiteLinks.AdminInstaller(seed.InstallerId), SiteLinks.AdminBuild(seed.BuildId), SiteLinks.AdminPatch(seed.PatchId)];
 
-    private static void AssertSentToLogin(HttpResponseMessage response, string path)
+    private static async Task AssertSentToLogin(HttpResponseMessage response, string path)
     {
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Redirect), path);
-        Assert.That(response.Headers.Location?.OriginalString, Does.Contain("/login"), path);
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Redirect).Because(path);
+        await Assert.That(response.Headers.Location?.OriginalString).Contains("/login").Because(path);
     }
 
     private async Task<HttpClient> AdminClientAsync()
     {
         var client = _server.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
         using var signIn = await client.GetAsync(SignInPath);
-        Assert.That(signIn.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), "the test sign-in issued an admin cookie");
+        await Assert.That(signIn.StatusCode).IsEqualTo(HttpStatusCode.NoContent).Because("the test sign-in issued an admin cookie");
         return client;
     }
 
@@ -143,10 +147,10 @@ public sealed class AdminFilesTests
         using var scope = _server.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var build = await db.VersionBuilds.AsNoTracking().SingleAsync(b => b.Id == seed.BuildId);
-        Assert.That(build.DownloadCount, Is.Zero);
-        Assert.That(build.PatchDownloadCount, Is.Zero);
-        Assert.That((await db.BuildInstallers.AsNoTracking().SingleAsync(i => i.Id == seed.InstallerId)).DownloadCount, Is.Zero);
-        Assert.That(await db.DownloadLogs.CountAsync(l => l.BuildId == seed.BuildId), Is.Zero);
+        await Assert.That(build.DownloadCount).IsZero();
+        await Assert.That(build.PatchDownloadCount).IsZero();
+        await Assert.That((await db.BuildInstallers.AsNoTracking().SingleAsync(i => i.Id == seed.InstallerId)).DownloadCount).IsZero();
+        await Assert.That(await db.DownloadLogs.CountAsync(l => l.BuildId == seed.BuildId)).IsZero();
     }
 
     private sealed record Seed(long BuildId, long InstallerId, long PatchId, string FileContent, string InstallerContent, string PatchContent);

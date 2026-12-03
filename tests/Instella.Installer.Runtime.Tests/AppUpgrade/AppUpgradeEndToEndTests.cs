@@ -18,7 +18,7 @@ using Instella.Installer.Runtime.Core.Update;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Runtime.Tests.Migrations;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.AppUpgrade;
 
@@ -27,8 +27,7 @@ namespace Instella.Installer.Runtime.Tests.AppUpgrade;
 /// data at schema 1), updated in-app to v2 (schema 2), a v3 update whose program fails (rolled back to
 /// v2, data untouched), a repair of v2, and an uninstall whose handler removes the data first.
 /// </summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Statics")]
 public class AppUpgradeEndToEndTests
 {
     private static readonly string Upgrade = OperatingSystem.IsWindows() ? "ExampleApp.Upgrade.exe" : "ExampleApp.Upgrade";
@@ -42,7 +41,7 @@ public class AppUpgradeEndToEndTests
     private readonly string _installPath = Path.Combine(Path.GetTempPath(), "instella-e2e-upgrade", Guid.NewGuid().ToString("N"), "ExampleApp");
     private string _schema = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _key = ReleaseKeys.Generate();
@@ -51,7 +50,7 @@ public class AppUpgradeEndToEndTests
         _schema = Path.Combine(Path.GetTempPath(), "instella-e2e-upgrade-data", Guid.NewGuid().ToString("N"), "schema.txt");
     }
 
-    [TearDown]
+    [After(Test)]
     public async Task TearDown()
     {
         _key.Dispose();
@@ -154,38 +153,38 @@ public class AppUpgradeEndToEndTests
     {
         // 1. First install: the program creates the data.
         var v1 = Installer("1.0");
-        Assert.That(await v1.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath]), Is.EqualTo(0));
-        Assert.That(Schema(), Is.EqualTo("1"));
-        Assert.That(v1.ProgramRuns.Single().Arguments.Take(5), Is.EqualTo(new[] { "--instella-upgrade", "--contract", "1", "--mode", "first-install" }));
+        await Assert.That(await v1.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath])).IsEqualTo(0);
+        await Assert.That(Schema()).IsEqualTo("1");
+        await Assert.That(v1.ProgramRuns.Single().Arguments.Take(5)).IsEquivalentTo(new[] { "--instella-upgrade", "--contract", "1", "--mode", "first-install" }, CollectionOrdering.Matching);
 
         // 2. In-app update to v2: new files, and the data follows.
         var (updated, runs) = await UpdateTo("2.0");
-        Assert.That(updated.Success, Is.True, updated.Error);
-        Assert.That(runs.Single().Skip(3).Take(6), Is.EqualTo(new[] { "--mode", "update", "--from", "1.0.0", "--to", "2.0.0" }));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 2.0"));
-        Assert.That(Schema(), Is.EqualTo("2"));
-        Assert.That((await Manifest())!.Version, Is.EqualTo(new Version(2, 0, 0)));
+        await Assert.That(updated.Success).IsTrue().Because(updated.Error ?? "");
+        await Assert.That(runs.Single().Skip(3).Take(6)).IsEquivalentTo(new[] { "--mode", "update", "--from", "1.0.0", "--to", "2.0.0" }, CollectionOrdering.Matching);
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 2.0");
+        await Assert.That(Schema()).IsEqualTo("2");
+        await Assert.That((await Manifest())!.Version).IsEqualTo(new Version(2, 0, 0));
 
         // 3. An update to v3 whose program fails: v2 stays, files and data alike.
         var (failed, _) = await UpdateTo("3.0");
-        Assert.That(failed.ExitCode, Is.EqualTo(InstellaExitCode.UpdateAppUpgradeFailed));
-        Assert.That(failed.Error, Does.Contain("schema 3 needs a newer database engine"));
-        Assert.That(Live("ExampleApp.exe"), Is.EqualTo("app 2.0"));
-        Assert.That(Live(Upgrade), Is.EqualTo("upgrade program 2.0"));
-        Assert.That((await Manifest())!.Version, Is.EqualTo(new Version(2, 0, 0)));
-        Assert.That(Schema(), Is.EqualTo("2"));
+        await Assert.That(failed.ExitCode).IsEqualTo(InstellaExitCode.UpdateAppUpgradeFailed);
+        await Assert.That(failed.Error).Contains("schema 3 needs a newer database engine");
+        await Assert.That(Live("ExampleApp.exe")).IsEqualTo("app 2.0");
+        await Assert.That(Live(Upgrade)).IsEqualTo("upgrade program 2.0");
+        await Assert.That((await Manifest())!.Version).IsEqualTo(new Version(2, 0, 0));
+        await Assert.That(Schema()).IsEqualTo("2");
 
         // 4. Repair v2 with its installer: the program runs with the same version twice.
         var v2 = Installer("2.0");
-        Assert.That(await v2.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath]), Is.EqualTo(0));
-        Assert.That(v2.ProgramRuns.Single().Arguments.Skip(3).Take(6), Is.EqualTo(new[] { "--mode", "repair", "--from", "2.0.0", "--to", "2.0.0" }));
+        await Assert.That(await v2.RunFullWithArgsAsync(["--install", "--silent", "--path", _installPath])).IsEqualTo(0);
+        await Assert.That(v2.ProgramRuns.Single().Arguments.Skip(3).Take(6)).IsEquivalentTo(new[] { "--mode", "repair", "--from", "2.0.0", "--to", "2.0.0" }, CollectionOrdering.Matching);
 
         // 5. Uninstall: the handler removes the data first, then Instella removes the rest.
-        Assert.That(await v2.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", _installPath]), Is.EqualTo(0));
-        Assert.That(v2.ProgramRuns.Last().Arguments[0], Is.EqualTo("--instella-uninstall"));
-        Assert.That(Schema(), Is.Null);
-        Assert.That(Live("ExampleApp.exe"), Is.Null);
-        Assert.That(await Manifest(), Is.Null);
+        await Assert.That(await v2.RunFullWithArgsAsync(["--uninstall", "--silent", "--path", _installPath])).IsEqualTo(0);
+        await Assert.That(v2.ProgramRuns.Last().Arguments[0]).IsEqualTo("--instella-uninstall");
+        await Assert.That(Schema()).IsNull();
+        await Assert.That(Live("ExampleApp.exe")).IsNull();
+        await Assert.That(await Manifest()).IsNull();
     }
 
     /// <summary>Serves one signed release and its files.</summary>

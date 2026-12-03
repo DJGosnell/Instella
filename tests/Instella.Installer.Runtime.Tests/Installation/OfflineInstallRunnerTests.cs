@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Instella.Core.Manifest;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Installation;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -19,7 +18,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// <see cref="Instella.Installer.Runtime.Installation.BuiltIn.RegisterUninstallEntryStep"/>
 /// short-circuits — matching the documented graceful degradation path.
 /// </summary>
-[TestFixture]
 public class OfflineInstallRunnerTests
 {
     [Test]
@@ -57,17 +55,17 @@ public class OfflineInstallRunnerTests
         var runner = new OfflineInstallRunner(manifest, platform, fs);
         var result = await runner.RunAsync(archive, options, progress: null, CancellationToken.None);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(fs.Files.Keys, Has.Some.Contains("QuickNotes.exe"));
-        Assert.That(fs.Files.Keys, Has.Some.Contains("readme.txt"));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? "");
+        await Assert.That(fs.Files.Keys).Contains(x => x.Contains("QuickNotes.exe"));
+        await Assert.That(fs.Files.Keys).Contains(x => x.Contains("readme.txt"));
 
         // Platform integration: exactly one desktop shortcut (start-menu off).
-        Assert.That(platform.Calls, Has.Some.StartsWith("CreateShortcut:QuickNotes:Desktop"));
-        Assert.That(platform.Calls, Has.None.StartsWith("CreateShortcut:QuickNotes:StartMenu"));
+        await Assert.That(platform.Calls).Contains(x => x.StartsWith("CreateShortcut:QuickNotes:Desktop", StringComparison.Ordinal));
+        await Assert.That(platform.Calls).DoesNotContain(x => x.StartsWith("CreateShortcut:QuickNotes:StartMenu", StringComparison.Ordinal));
 
         // Manifest is written.
         var manifestFile = Path.Combine(installPath, ".instella-manifest.json");
-        Assert.That(fs.Files.ContainsKey(manifestFile), Is.True);
+        await Assert.That(fs.Files.ContainsKey(manifestFile)).IsTrue();
     }
 
     [Test]
@@ -98,8 +96,8 @@ public class OfflineInstallRunnerTests
         // Stream.Null as a ZIP archive is invalid — step either throws or
         // fails, and the runner maps that to Failed. Platform integrations
         // should not have been called.
-        Assert.That(result.Success, Is.False);
-        Assert.That(platform.Calls, Has.None.StartsWith("CreateShortcut"));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(platform.Calls).DoesNotContain(x => x.StartsWith("CreateShortcut", StringComparison.Ordinal));
     }
 
     private static MemoryStream BuildTinyArchive(params (string Name, string Content)[] entries)

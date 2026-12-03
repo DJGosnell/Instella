@@ -6,7 +6,8 @@ using Instella.Core.Installation;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Runtime.UI.Windows.Widgets;
-using NUnit.Framework;
+using TUnit.Core.Enums;
+using TUnit.Core.Executors;
 
 namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 
@@ -15,20 +16,20 @@ namespace Instella.Installer.Runtime.Tests.UI.Windows.Widgets;
 /// banner-HWND child + decorated window title. Windows-only; gated via
 /// <see cref="Platform"/>.
 /// </summary>
-[TestFixture]
-[Apartment(ApartmentState.STA)]
-[Platform("Win")]
+[STAThreadExecutor]
+[RunOn(OS.Windows)]
+[SupportedOSPlatform("windows")]
 public sealed class Win32WidgetHostPreviewTests
 {
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Ignore("Windows-only tests.");
+        if (!OperatingSystem.IsWindows()) Skip.Test("Windows-only tests.");
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void IsPreviewFalse_producesNoBannerHwnd()
+    public async Task IsPreviewFalse_producesNoBannerHwnd()
     {
         using var host = new Win32WidgetHost(
             "Installer",
@@ -36,12 +37,12 @@ public sealed class Win32WidgetHostPreviewTests
             new[] { new PageState() });
         host.CreateHeadless();
 
-        Assert.That(host.PreviewBannerHwnd, Is.EqualTo((nint)0));
+        await Assert.That(host.PreviewBannerHwnd).IsEqualTo((nint)0);
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void IsPreviewTrue_createsBannerHwnd()
+    public async Task IsPreviewTrue_createsBannerHwnd()
     {
         using var host = new Win32WidgetHost(
             "Installer",
@@ -52,12 +53,12 @@ public sealed class Win32WidgetHostPreviewTests
         };
         host.CreateHeadless();
 
-        Assert.That(host.PreviewBannerHwnd, Is.Not.EqualTo((nint)0));
+        await Assert.That(host.PreviewBannerHwnd).IsNotEqualTo((nint)0);
     }
 
     [SupportedOSPlatform("windows")]
     [Test]
-    public void IsPreviewTrue_windowTitleHasPreviewSuffix()
+    public async Task IsPreviewTrue_windowTitleHasPreviewSuffix()
     {
         using var host = new Win32WidgetHost(
             "Installer",
@@ -77,7 +78,7 @@ public sealed class Win32WidgetHostPreviewTests
                 len = Win32Probe.GetWindowTextW(host.Hwnd, (nint)p, buf.Length);
         }
         var title = new string(buf, 0, len);
-        Assert.That(title, Does.EndWith("PREVIEW"));
+        await Assert.That(title).EndsWith("PREVIEW");
     }
 
     private static PageSpec MakeSpec(string id)

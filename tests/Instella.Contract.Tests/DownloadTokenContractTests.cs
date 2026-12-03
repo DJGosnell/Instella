@@ -6,19 +6,17 @@ using Instella.Server.Data.Entities;
 using Instella.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Contract.Tests;
 
 /// <summary>8.5 over HTTP: a download token opens its own private package, over the real middleware.</summary>
-[TestFixture]
 public sealed class DownloadTokenContractTests
 {
-    private ContractServer _server = null!;
-    private string _tokenA = null!;
+    private static ContractServer _server = null!;
+    private static string _tokenA = null!;
 
-    [OneTimeSetUp]
-    public async Task SetUp()
+    [Before(Class)]
+    public static async Task SetUp()
     {
         _server = new ContractServer();
         await _server.SeedPackageAndKeyAsync("com.instella.token-a");
@@ -30,15 +28,15 @@ public sealed class DownloadTokenContractTests
         (_, _tokenA) = await scope.ServiceProvider.GetRequiredService<DownloadTokenService>().CreateAsync(a.Id, "contract", null);
     }
 
-    [OneTimeTearDown]
-    public void TearDown() => _server.Dispose();
+    [After(Class)]
+    public static void TearDown() => _server.Dispose();
 
     [Test]
     public async Task TheToken_ReadsItsPackage()
     {
         using var response = await Get("com.instella.token-a", _tokenA);
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK).Because(await response.Content.ReadAsStringAsync());
     }
 
     [Test]
@@ -46,7 +44,7 @@ public sealed class DownloadTokenContractTests
     {
         using var response = await Get("com.instella.token-b", _tokenA);
 
-        Assert.That(response.IsSuccessStatusCode, Is.False);
+        await Assert.That(response.IsSuccessStatusCode).IsFalse();
     }
 
     private async Task<HttpResponseMessage> Get(string packageId, string token)

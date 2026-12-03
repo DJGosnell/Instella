@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Reflection;
 using Instella.Installer.Runtime.Builders;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -11,7 +11,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// coercion, MapsTo binding, reserved-flag rejection, unsupported-type
 /// rejection.
 /// </summary>
-[TestFixture]
 public sealed class CliArgsTests
 {
     private static readonly Assembly RuntimeAsm = typeof(CliArgs).Assembly;
@@ -36,75 +35,75 @@ public sealed class CliArgsTests
     }
 
     [Test]
-    public void Parser_parsesStringFlag_spaceSeparated()
+    public async Task Parser_parsesStringFlag_spaceSeparated()
     {
         var args = Parse(new[] { "--license-key", "ABC-123" }, NewSpec("--license-key", typeof(string)));
-        Assert.That(args.Get<string>("license-key"), Is.EqualTo("ABC-123"));
-        Assert.That(args.WasProvided("license-key"), Is.True);
+        await Assert.That(args.Get<string>("license-key")).IsEqualTo("ABC-123");
+        await Assert.That(args.WasProvided("license-key")).IsTrue();
     }
 
     [Test]
-    public void Parser_parsesStringFlag_equalsSeparated()
+    public async Task Parser_parsesStringFlag_equalsSeparated()
     {
         var args = Parse(new[] { "--license-key=ABC-123" }, NewSpec("--license-key", typeof(string)));
-        Assert.That(args.Get<string>("license-key"), Is.EqualTo("ABC-123"));
+        await Assert.That(args.Get<string>("license-key")).IsEqualTo("ABC-123");
     }
 
     [Test]
-    public void Parser_boolFlag_bareIsTrue()
+    public async Task Parser_boolFlag_bareIsTrue()
     {
         var args = Parse(new[] { "--accept" }, NewSpec("--accept", typeof(bool), defaultValue: false));
-        Assert.That(args.Get<bool>("accept"), Is.True);
+        await Assert.That(args.Get<bool>("accept")).IsTrue();
     }
 
     [Test]
-    public void Parser_boolFlag_noNegatesToFalse()
+    public async Task Parser_boolFlag_noNegatesToFalse()
     {
         var args = Parse(new[] { "--no-accept" }, NewSpec("--accept", typeof(bool), defaultValue: true));
-        Assert.That(args.Get<bool>("accept"), Is.False);
+        await Assert.That(args.Get<bool>("accept")).IsFalse();
     }
 
     [Test]
-    public void Parser_intFlag_coerces()
+    public async Task Parser_intFlag_coerces()
     {
         var args = Parse(new[] { "--retries=5" }, NewSpec("--retries", typeof(int), defaultValue: 0));
-        Assert.That(args.Get<int>("retries"), Is.EqualTo(5));
+        await Assert.That(args.Get<int>("retries")).IsEqualTo(5);
     }
 
     [Test]
-    public void Parser_stringArray_commaSeparated()
+    public async Task Parser_stringArray_commaSeparated()
     {
         var args = Parse(new[] { "--features=a,b,c" }, NewSpec("--features", typeof(string[]), defaultValue: Array.Empty<string>()));
-        Assert.That(args.Get<string[]>("features"), Is.EqualTo(new[] { "a", "b", "c" }));
+        await Assert.That(args.Get<string[]>("features")).IsEquivalentTo(new[] { "a", "b", "c" }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void Parser_DirectoryInfo_coerces()
+    public async Task Parser_DirectoryInfo_coerces()
     {
         var args = Parse(new[] { "--dir", "C:\\temp" }, NewSpec("--dir", typeof(DirectoryInfo)));
-        Assert.That(args.Get<DirectoryInfo>("dir")!.FullName, Does.Contain("temp"));
+        await Assert.That(args.Get<DirectoryInfo>("dir")!.FullName).Contains("temp");
     }
 
     [Test]
-    public void Parser_silent_isDetected()
+    public async Task Parser_silent_isDetected()
     {
         var args = Parse(new[] { "--silent" });
-        Assert.That(args.IsSilent, Is.True);
+        await Assert.That(args.IsSilent).IsTrue();
     }
 
     [Test]
-    public void Parser_defaultValue_usedWhenMissing()
+    public async Task Parser_defaultValue_usedWhenMissing()
     {
         var args = Parse(System.Array.Empty<string>(), NewSpec("--retries", typeof(int), defaultValue: 3));
-        Assert.That(args.Get<int>("retries"), Is.EqualTo(3));
-        Assert.That(args.WasProvided("retries"), Is.False);
+        await Assert.That(args.Get<int>("retries")).IsEqualTo(3);
+        await Assert.That(args.WasProvided("retries")).IsFalse();
     }
 
     [Test]
-    public void Parser_unknownFlag_isIgnored()
+    public async Task Parser_unknownFlag_isIgnored()
     {
         var args = Parse(new[] { "--unknown", "value" }, NewSpec("--known", typeof(string)));
-        Assert.That(args.WasProvided("unknown"), Is.False);
+        await Assert.That(args.WasProvided("unknown")).IsFalse();
     }
 
     [Test]
@@ -112,11 +111,11 @@ public sealed class CliArgsTests
     {
         var builder = InstellaInstaller.Create()
             .WithApp("Test", "com.test", new Version(1, 0, 0));
-        Assert.Throws<InvalidOperationException>(() => builder.AddCliFlag<System.Version>("ver"));
+        Assert.ThrowsExactly<InvalidOperationException>(() => builder.AddCliFlag<System.Version>("ver"));
     }
 
     [Test]
-    public void MapCliFlag_storesMappingOnSpec()
+    public async Task MapCliFlag_storesMappingOnSpec()
     {
         var installer = InstellaInstaller.Create()
             .WithApp("Test", "com.test", new Version(1, 0, 0))
@@ -129,9 +128,9 @@ public sealed class CliArgsTests
         var impl = typeof(InstellaInstaller).Assembly.GetType("Instella.Installer.Runtime.Builders.InstellaInstallerImpl")!;
         var config = impl.GetField("_config", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(installer)!;
         var flags = (System.Collections.IList)config.GetType().GetProperty("DeclaredCliFlags")!.GetValue(config)!;
-        Assert.That(flags.Count, Is.EqualTo(1));
+        await Assert.That(flags.Count).IsEqualTo(1);
         var flag = flags[0]!;
         var mapsTo = flag.GetType().GetProperty("MapsTo")!.GetValue(flag);
-        Assert.That(mapsTo, Is.EqualTo("license.key"));
+        await Assert.That(mapsTo).IsEqualTo("license.key");
     }
 }

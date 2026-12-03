@@ -5,7 +5,7 @@ using Instella.Core.Manifest;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Installation;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Core.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -15,7 +15,7 @@ namespace Instella.Installer.Runtime.Tests.Services;
 /// <c>write-manifest</c> and <c>commit-transaction</c>, <c>start-services</c> right after
 /// <c>app-upgrade</c>. Without a declared service the list is what it was.
 /// </summary>
-[TestFixture, Platform("Win")]
+[RunOn(OS.Windows)]
 public class ServiceStepListTests
 {
     private static FrozenConfig Config(Action<InstallerBuilder>? configure = null)
@@ -30,24 +30,25 @@ public class ServiceStepListTests
 
     private static FrozenConfig WithService() => Config(b => b.OnWindows(w => w.AddService("App.Svc", _ => { })));
 
-    [TestCase(InstallerMode.FirstInstall)]
-    [TestCase(InstallerMode.Upgrade)]
-    [TestCase(InstallerMode.Repair)]
-    public void ThePreviewList_PlacesTheServiceSteps(InstallerMode mode)
+    [Test]
+    [Arguments(InstallerMode.FirstInstall)]
+    [Arguments(InstallerMode.Upgrade)]
+    [Arguments(InstallerMode.Repair)]
+    public async Task ThePreviewList_PlacesTheServiceSteps(InstallerMode mode)
     {
         var names = PreviewStepLists.Build(WithService(), mode).Select(s => s.Name).ToList();
         int At(string name) => names.IndexOf(name);
 
-        Assert.That(names, Does.Contain("register-services").And.Contain("stop-services").And.Contain("start-services"));
-        Assert.That(At("register-services"), Is.GreaterThan(At("extract-payload")));
-        Assert.That(At("register-services"), Is.LessThan(At("write-manifest")));
-        Assert.That(At("stop-services"), Is.GreaterThan(At("write-manifest")));
-        Assert.That(At("stop-services"), Is.LessThan(At("commit-transaction")));
-        Assert.That(At("start-services"), Is.EqualTo(At("app-upgrade") + 1), "start-services follows app-upgrade at once");
+        await Assert.That(names).Contains("register-services").And.Contains("stop-services").And.Contains("start-services");
+        await Assert.That(At("register-services")).IsGreaterThan(At("extract-payload"));
+        await Assert.That(At("register-services")).IsLessThan(At("write-manifest"));
+        await Assert.That(At("stop-services")).IsGreaterThan(At("write-manifest"));
+        await Assert.That(At("stop-services")).IsLessThan(At("commit-transaction"));
+        await Assert.That(At("start-services")).IsEqualTo(At("app-upgrade") + 1).Because("start-services follows app-upgrade at once");
     }
 
     [Test]
-    public void ThePreviewList_PutsUserFinalizeStepsAfterStartServices()
+    public async Task ThePreviewList_PutsUserFinalizeStepsAfterStartServices()
     {
         var config = Config(b => b
             .OnWindows(w => w.AddService("App.Svc", _ => { }))
@@ -57,30 +58,30 @@ public class ServiceStepListTests
                 .NoRollbackNeeded("test")));
         var names = PreviewStepLists.Build(config, InstallerMode.FirstInstall).Select(s => s.Name).ToList();
 
-        Assert.That(names.IndexOf("user-finalize"), Is.GreaterThan(names.IndexOf("start-services")));
-    }
-
-    [TestCase("register-services")]
-    [TestCase("stop-services")]
-    [TestCase("start-services")]
-    public void PreviewFail_AcceptsTheServiceSteps(string step)
-    {
-        Assert.That(() => new SimulatedStepExecutor(PreviewStepLists.Build(WithService(), InstallerMode.Upgrade), PreviewSpeed.Fast, step),
-            Throws.Nothing, "--preview-fail can name a service step");
+        await Assert.That(names.IndexOf("user-finalize")).IsGreaterThan(names.IndexOf("start-services"));
     }
 
     [Test]
-    public void TheServiceSteps_HaveDisplayNames()
+    [Arguments("register-services")]
+    [Arguments("stop-services")]
+    [Arguments("start-services")]
+    public async Task PreviewFail_AcceptsTheServiceSteps(string step)
+    {
+        await Assert.That(() => new SimulatedStepExecutor(PreviewStepLists.Build(WithService(), InstallerMode.Upgrade), PreviewSpeed.Fast, step)).ThrowsNothing().Because("--preview-fail can name a service step");
+    }
+
+    [Test]
+    public async Task TheServiceSteps_HaveDisplayNames()
     {
         var map = StepDisplayNames.Map(PreviewStepLists.Build(WithService(), InstallerMode.Upgrade));
         foreach (var step in new[] { "register-services", "stop-services", "start-services" })
-            Assert.That(map[step], Is.Not.EqualTo(step), $"{step} has a display name of its own");
+            await Assert.That(map[step]).IsNotEqualTo(step).Because($"{step} has a display name of its own");
     }
 
     [Test]
-    public void WithoutServices_NoServiceStepIsListed()
+    public async Task WithoutServices_NoServiceStepIsListed()
     {
         var names = PreviewStepLists.Build(Config(), InstallerMode.FirstInstall).Select(s => s.Name).ToList();
-        Assert.That(names, Has.None.EndsWith("-services"));
+        await Assert.That(names).DoesNotContain(x => x.EndsWith("-services", StringComparison.Ordinal));
     }
 }

@@ -14,9 +14,9 @@ await using var harness = InstellaTestHarness.Create()
     .Build();
 
 var result = await harness.RunStepAsync(new MyCustomStep());
-Assert.That(result.Success, Is.True);
-Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, @"Software\Example", "Name"), Is.EqualTo("test"));
-Assert.That(harness.LogSink.Entries.Any(e => e.Message.Contains("configured")), Is.True);
+await Assert.That(result.Success).IsTrue();
+await Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, @"Software\Example", "Name")).IsEqualTo("test");
+await Assert.That(harness.LogSink.Entries.Any(e => e.Message.Contains("configured"))).IsTrue();
 ```
 
 Install migrations have their own harness, with every known folder in a fake profile and fake
@@ -27,8 +27,8 @@ var result = await MigrationHarness.For<ReplacePreInstellaCopy>()
     .WithFile(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")
     .WithRunningProcess(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")
     .RunAsync();
-Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed));
-Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"), Is.False);
+await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed);
+await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")).IsFalse();
 ```
 
 Full runs never start real programs: `WhenProgramRuns` decides what the app's upgrade program does
@@ -36,8 +36,8 @@ Full runs never start real programs: `WhenProgramRuns` decides what the app's up
 
 ```csharp
 harness.WhenProgramRuns(run => ProgramOutcome.Exit(1).WithErrorOutput("the database is locked"));
-Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", path]), Is.EqualTo(15));
-Assert.That(harness.ProgramRuns.Single().Arguments[4], Is.EqualTo("first-install"));
+await Assert.That(await harness.RunFullWithArgsAsync(["--install", "--silent", "--path", path])).IsEqualTo(15);
+await Assert.That(harness.ProgramRuns.Single().Arguments[4]).IsEqualTo("first-install");
 ```
 
 Works with any test framework. See `llm.md` in the [repository]({{RepositoryUrl}}) for the full harness surface.

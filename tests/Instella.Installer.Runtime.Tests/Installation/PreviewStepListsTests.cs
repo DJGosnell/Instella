@@ -3,7 +3,7 @@ using System.Linq;
 using Instella.Core.Installation;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -13,7 +13,6 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// the observable surface via <c>--preview-fail=&lt;step-name&gt;</c>, so a
 /// rename here silently breaks CLI help output.
 /// </summary>
-[TestFixture]
 public sealed class PreviewStepListsTests
 {
     private static FrozenConfig Config()
@@ -25,56 +24,57 @@ public sealed class PreviewStepListsTests
     }
 
     [Test]
-    public void Build_install_returnsOfflineInstallSteps()
+    public async Task Build_install_returnsOfflineInstallSteps()
     {
         var steps = PreviewStepLists.Build(Config(), InstallerMode.FirstInstall);
         var names = steps.Select(s => s.Name).ToList();
 
-        Assert.That(names, Contains.Item("prerequisites"));
-        Assert.That(names, Contains.Item("extract-payload"));
-        Assert.That(names, Contains.Item("write-manifest"));
+        await Assert.That(names).Contains("prerequisites");
+        await Assert.That(names).Contains("extract-payload");
+        await Assert.That(names).Contains("write-manifest");
     }
 
-    [TestCase(InstallerMode.FirstInstall)]
-    [TestCase(InstallerMode.Upgrade)]
-    [TestCase(InstallerMode.Repair)]
-    public void Build_installFamily_sameStepList(InstallerMode mode)
+    [Test]
+    [Arguments(InstallerMode.FirstInstall)]
+    [Arguments(InstallerMode.Upgrade)]
+    [Arguments(InstallerMode.Repair)]
+    public async Task Build_installFamily_sameStepList(InstallerMode mode)
     {
         var install = PreviewStepLists.Build(Config(), InstallerMode.FirstInstall).Select(s => s.Name).ToArray();
         var other = PreviewStepLists.Build(Config(), mode).Select(s => s.Name).ToArray();
-        Assert.That(other, Is.EqualTo(install));
+        await Assert.That(other).IsEquivalentTo(install, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void Build_update_returnsSyntheticUpdateSteps()
+    public async Task Build_update_returnsSyntheticUpdateSteps()
     {
         var steps = PreviewStepLists.Build(Config(), InstallerMode.Update);
-        Assert.That(steps.Select(s => s.Name), Is.EqualTo(new[]
+        await Assert.That(steps.Select(s => s.Name)).IsEquivalentTo(new[]
         {
             "download-update", "extract-update", "replace-files", "app-upgrade", "finalize-update",
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void Build_uninstall_returnsSyntheticUninstallSteps()
+    public async Task Build_uninstall_returnsSyntheticUninstallSteps()
     {
         var steps = PreviewStepLists.Build(Config(), InstallerMode.Uninstall);
-        Assert.That(steps.Select(s => s.Name), Is.EqualTo(new[]
+        await Assert.That(steps.Select(s => s.Name)).IsEquivalentTo(new[]
         {
             "remove-shortcuts", "remove-file-associations", "remove-path-entry",
             "remove-auto-start", "unregister-uninstall-entry", "delete-files",
-        }));
+        }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void Build_manageAndCleanup_returnsEmptyList()
+    public async Task Build_manageAndCleanup_returnsEmptyList()
     {
-        Assert.That(PreviewStepLists.Build(Config(), InstallerMode.Manage), Is.Empty);
-        Assert.That(PreviewStepLists.Build(Config(), InstallerMode.Cleanup), Is.Empty);
+        await Assert.That(PreviewStepLists.Build(Config(), InstallerMode.Manage)).IsEmpty();
+        await Assert.That(PreviewStepLists.Build(Config(), InstallerMode.Cleanup)).IsEmpty();
     }
 
     [Test]
-    public void Build_install_mergesUserSteps()
+    public async Task Build_install_mergesUserSteps()
     {
         var b = new InstallerBuilder();
         b.WithApp("Preview Test", "com.example.preview", new Version(1, 0, 0));
@@ -86,6 +86,6 @@ public sealed class PreviewStepListsTests
 
         var steps = PreviewStepLists.Build(installer.ConfigForTests, InstallerMode.FirstInstall);
 
-        Assert.That(steps.Select(s => s.Name), Contains.Item("custom-user-step"));
+        await Assert.That(steps.Select(s => s.Name)).Contains("custom-user-step");
     }
 }

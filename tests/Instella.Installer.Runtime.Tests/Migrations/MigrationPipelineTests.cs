@@ -15,17 +15,16 @@ using Instella.Installer.Runtime.Installation.BuiltIn;
 using Instella.Installer.Runtime.Installation.Builders;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Runtime.Runners;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Migrations;
 
 /// <summary>Migrations inside the real install pipeline: position, run-once, failure rules, manifest.</summary>
-[TestFixture]
 public class MigrationPipelineTests
 {
     private MigrationTestBed _bed = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _bed = new MigrationTestBed();
 
     private static InstallerBuilder App(string version = "2.0") =>
@@ -74,7 +73,7 @@ public class MigrationPipelineTests
     // ---- Position --------------------------------------------------------------------------
 
     [Test]
-    public void BeforeCommit_RunsJustBeforeWriteManifest_AfterCommit_RunsLast()
+    public async Task BeforeCommit_RunsJustBeforeWriteManifest_AfterCommit_RunsLast()
     {
         var config = Config(App()
             .AddStep("user-register", s => s.Execute(Ok).NoRollbackNeeded("t"))
@@ -87,36 +86,35 @@ public class MigrationPipelineTests
         var names = Steps(config).Select(s => s.Name).ToList();
 
         int At(string name) => names.IndexOf(name);
-        Assert.That(At("migration:before"), Is.EqualTo(At("write-manifest") - 1));
-        Assert.That(At("migration:before"), Is.GreaterThan(At("user-register")));
-        Assert.That(At("migration:before"), Is.GreaterThan(At("user-before-manifest")));
-        Assert.That(At("migration:before"), Is.GreaterThan(At("register-uninstall-entry")));
-        Assert.That(names.TakeLast(2), Is.EqualTo(new[] { "migration:after-a", "migration:after-b" }), "sorted by id, after everything");
-        Assert.That(At("user-finalize"), Is.GreaterThan(At(CommitTransactionStep.StepName)));
-        Assert.That(names, Does.Not.Contain("migration:uninstall-only"));
+        await Assert.That(At("migration:before")).IsEqualTo(At("write-manifest") - 1);
+        await Assert.That(At("migration:before")).IsGreaterThan(At("user-register"));
+        await Assert.That(At("migration:before")).IsGreaterThan(At("user-before-manifest"));
+        await Assert.That(At("migration:before")).IsGreaterThan(At("register-uninstall-entry"));
+        await Assert.That(names.TakeLast(2)).IsEquivalentTo(new[] { "migration:after-a", "migration:after-b" }, CollectionOrdering.Matching).Because("sorted by id, after everything");
+        await Assert.That(At("user-finalize")).IsGreaterThan(At(CommitTransactionStep.StepName));
+        await Assert.That(names).DoesNotContain("migration:uninstall-only");
     }
 
     [Test]
-    public void WithoutMigrations_TheStepListIsUnchanged()
+    public async Task WithoutMigrations_TheStepListIsUnchanged()
     {
         var config = Config(App());
-        Assert.That(Steps(config).Select(s => s.Name), Is.EqualTo(StepOrdering.BuildOrderedSteps(OfflineInstallRunner.BuildDefaultSteps(), config.UserSteps).Select(s => s.Name)));
+        await Assert.That(Steps(config).Select(s => s.Name)).IsEquivalentTo(StepOrdering.BuildOrderedSteps(OfflineInstallRunner.BuildDefaultSteps(), config.UserSteps).Select(s => s.Name), CollectionOrdering.Matching);
     }
 
     [Test]
-    public void TheProgressPage_ShowsTheDisplayName()
+    public async Task TheProgressPage_ShowsTheDisplayName()
     {
         var config = Config(App().AddMigration(new TestMigration("replace-old-copy") { DisplayNameValue = "Removing the previous copy" }));
-        Assert.That(StepDisplayNames.Map(Steps(config))["migration:replace-old-copy"], Is.EqualTo("Removing the previous copy"));
+        await Assert.That(StepDisplayNames.Map(Steps(config))["migration:replace-old-copy"]).IsEqualTo("Removing the previous copy");
     }
 
     [Test]
-    public void PreviewLists_IncludeMigrations()
+    public async Task PreviewLists_IncludeMigrations()
     {
         var config = Config(App().AddMigration(new TestMigration("m")));
-        Assert.That(PreviewStepLists.Build(config, InstallerMode.FirstInstall).Select(s => s.Name), Has.Member("migration:m"));
-        Assert.That(new SimulatedStepExecutor(PreviewStepLists.Build(config, InstallerMode.Upgrade), PreviewSpeed.Fast, "migration:m"), Is.Not.Null,
-            "--preview-fail can name a migration step");
+        await Assert.That(PreviewStepLists.Build(config, InstallerMode.FirstInstall).Select(s => s.Name)).Contains("migration:m");
+        await Assert.That(new SimulatedStepExecutor(PreviewStepLists.Build(config, InstallerMode.Upgrade), PreviewSpeed.Fast, "migration:m")).IsNotNull().Because("--preview-fail can name a migration step");
     }
 
     // ---- Run-once and the manifest ---------------------------------------------------------
@@ -130,9 +128,9 @@ public class MigrationPipelineTests
             .AddMigration(new TestMigration("not-applicable") { WhenFactory = t => t.IsUpgrade() })
             .AddMigration(new TestMigration("every-time") { RunOnceValue = false })));
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That((await ManifestAsync())!.CompletedMigrations, Is.EqualTo(new[] { "after", "before" }));
-        Assert.That(_bed.Log.Lines, Has.Some.Contains("migrations: 3 completed (before, after, every-time), 1 skipped (not-applicable)"));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That((await ManifestAsync())!.CompletedMigrations).IsEquivalentTo(new[] { "after", "before" }, CollectionOrdering.Matching);
+        await Assert.That(_bed.Log.Lines).Contains(x => x.Contains("migrations: 3 completed (before, after, every-time), 1 skipped (not-applicable)", StringComparison.Ordinal));
     }
 
     [Test]
@@ -140,19 +138,19 @@ public class MigrationPipelineTests
     {
         var m = new TestMigration("once");
         await InstallAsync(Config(App().AddMigration(m)));
-        Assert.That(m.Executions, Is.EqualTo(1));
+        await Assert.That(m.Executions).IsEqualTo(1);
 
         var (repair, ctx) = await InstallAsync(Config(App().AddMigration(m)));
-        Assert.That(repair.Success, Is.True, repair.Error);
-        Assert.That(ctx.Mode, Is.EqualTo(InstallerMode.Repair));
-        Assert.That(m.Executions, Is.EqualTo(1), "a repair keeps the record");
+        await Assert.That(repair.Success).IsTrue().Because(repair.Error ?? string.Empty);
+        await Assert.That(ctx.Mode).IsEqualTo(InstallerMode.Repair);
+        await Assert.That(m.Executions).IsEqualTo(1).Because("a repair keeps the record");
 
         var added = new TestMigration("added-in-3");
         var (upgrade, _) = await InstallAsync(Config(App("3.0").AddMigration(m).AddMigration(added)));
-        Assert.That(upgrade.Success, Is.True, upgrade.Error);
-        Assert.That(m.Executions, Is.EqualTo(1));
-        Assert.That(added.Executions, Is.EqualTo(1));
-        Assert.That((await ManifestAsync())!.CompletedMigrations, Is.EqualTo(new[] { "added-in-3", "once" }));
+        await Assert.That(upgrade.Success).IsTrue().Because(upgrade.Error ?? string.Empty);
+        await Assert.That(m.Executions).IsEqualTo(1);
+        await Assert.That(added.Executions).IsEqualTo(1);
+        await Assert.That((await ManifestAsync())!.CompletedMigrations).IsEquivalentTo(new[] { "added-in-3", "once" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -160,7 +158,7 @@ public class MigrationPipelineTests
     {
         await InstallAsync(Config(App().AddMigration(new TestMigration("dropped-later"))));
         await InstallAsync(Config(App("3.0")));
-        Assert.That((await ManifestAsync())!.CompletedMigrations, Is.EqualTo(new[] { "dropped-later" }));
+        await Assert.That((await ManifestAsync())!.CompletedMigrations).IsEquivalentTo(new[] { "dropped-later" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -168,12 +166,12 @@ public class MigrationPipelineTests
     {
         var m = new TestMigration("later") { WhenFactory = t => t.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe") };
         await InstallAsync(Config(App().AddMigration(m)));
-        Assert.That((await ManifestAsync())!.CompletedMigrations, Is.Null);
+        await Assert.That((await ManifestAsync())!.CompletedMigrations).IsNull();
 
         _bed.AddFile(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe");
         await InstallAsync(Config(App().AddMigration(m)));
-        Assert.That(m.Executions, Is.EqualTo(1));
-        Assert.That((await ManifestAsync())!.CompletedMigrations, Is.EqualTo(new[] { "later" }));
+        await Assert.That(m.Executions).IsEqualTo(1);
+        await Assert.That((await ManifestAsync())!.CompletedMigrations).IsEquivalentTo(new[] { "later" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -183,15 +181,15 @@ public class MigrationPipelineTests
         var config = Config(App().WithAppManagedAutoStart("ExampleApp")
             .AddMigration(new TestMigration("adopter") { Body = (t, _) => t.AdoptRunValueAsync("Adopted", default) }));
         await InstallAsync(config);
-        Assert.That((await ManifestAsync())!.AdoptedItems, Is.EqualTo(new[]
+        await Assert.That((await ManifestAsync())!.AdoptedItems).IsEquivalentTo(new[]
         {
             new ManifestAdoptedItem("run-value", "ExampleApp", true, "app-managed"),
             new ManifestAdoptedItem("run-value", "Adopted", true, "adopter"),
-        }));
+        }, CollectionOrdering.Matching);
 
         // A later version without either keeps them for uninstall.
         await InstallAsync(Config(App("3.0")));
-        Assert.That((await ManifestAsync())!.AdoptedItems, Has.Count.EqualTo(2));
+        await Assert.That((await ManifestAsync())!.AdoptedItems).Count().IsEqualTo(2);
     }
 
     // ---- Failure rules ---------------------------------------------------------------------
@@ -202,14 +200,14 @@ public class MigrationPipelineTests
         var failing = new TestMigration("fails") { Body = (_, _) => throw new IOException("disk said no") };
         var (result, _) = await InstallAsync(Config(App().AddMigration(failing)));
 
-        Assert.That(result.Success, Is.True, result.Error);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
         var record = result.Steps.Single(s => s.Name == "migration:fails");
-        Assert.That(record.Outcome, Is.EqualTo(StepOutcome.SucceededWithWarnings));
-        Assert.That(record.Warnings!.Single(), Does.Contain("disk said no"));
-        Assert.That(_bed.FileSystem.Exists(Path.Combine(_bed.InstallPath, "ExampleApp.exe")), Is.True, "committed");
+        await Assert.That(record.Outcome).IsEqualTo(StepOutcome.SucceededWithWarnings);
+        await Assert.That(record.Warnings!.Single()).Contains("disk said no");
+        await Assert.That(_bed.FileSystem.Exists(Path.Combine(_bed.InstallPath, "ExampleApp.exe"))).IsTrue().Because("committed");
         var manifest = (await ManifestAsync())!;
-        Assert.That(manifest.CompletedMigrations, Is.Null, "a failure is not recorded; it runs again next time");
-        Assert.That(_bed.Log.Warnings, Has.Some.Contains("migration[fails]: failed: disk said no"));
+        await Assert.That(manifest.CompletedMigrations).IsNull().Because("a failure is not recorded; it runs again next time");
+        await Assert.That(_bed.Log.Warnings).Contains(x => x.Contains("migration[fails]: failed: disk said no", StringComparison.Ordinal));
     }
 
     [Test]
@@ -226,12 +224,12 @@ public class MigrationPipelineTests
         };
         var (result, _) = await InstallAsync(Config(App().AddMigration(failing)));
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Is.EqualTo("migration 'fails' failed: disk said no"));
-        Assert.That(failing.Rollbacks, Is.EqualTo(1));
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")), Is.True, "undone");
-        Assert.That(await ManifestAsync(), Is.Null, "the commit never happened");
-        Assert.That(_bed.FileSystem.Exists(Path.Combine(_bed.InstallPath, "ExampleApp.exe")), Is.False);
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("migration 'fails' failed: disk said no");
+        await Assert.That(failing.Rollbacks).IsEqualTo(1);
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"))).IsTrue().Because("undone");
+        await Assert.That(await ManifestAsync()).IsNull().Because("the commit never happened");
+        await Assert.That(_bed.FileSystem.Exists(Path.Combine(_bed.InstallPath, "ExampleApp.exe"))).IsFalse();
     }
 
     [Test]
@@ -249,10 +247,10 @@ public class MigrationPipelineTests
 
         var (result, _) = await InstallAsync(config);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(m.Rollbacks, Is.EqualTo(1));
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")), Is.True);
-        Assert.That(after.Executions, Is.Zero, "AfterCommit migrations run only once everything else succeeded");
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(m.Rollbacks).IsEqualTo(1);
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"))).IsTrue();
+        await Assert.That(after.Executions).IsEqualTo(0).Because("AfterCommit migrations run only once everything else succeeded");
     }
 
     [Test]
@@ -269,10 +267,10 @@ public class MigrationPipelineTests
 
         var (result, _) = await InstallAsync(config, cts.Token);
 
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(after.Executions, Is.Zero);
-        Assert.That(result.Steps.Single(s => s.Name == "migration:after").Outcome, Is.EqualTo(StepOutcome.Skipped));
-        Assert.That(await ManifestAsync(), Is.Not.Null);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(after.Executions).IsEqualTo(0);
+        await Assert.That(result.Steps.Single(s => s.Name == "migration:after").Outcome).IsEqualTo(StepOutcome.Skipped);
+        await Assert.That(await ManifestAsync()).IsNotNull();
     }
 
     [Test]
@@ -283,8 +281,8 @@ public class MigrationPipelineTests
         var context = InstallContextFactory.Create(Config(App()), InstallerMode.FirstInstall, _bed.InstallPath, options, _bed.Platform,
             _bed.FileSystem, _bed.Log, payload: Payload());
         var result = await new StepExecutor(steps).ExecuteAsync(context, null, CancellationToken.None);
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(result.Steps.Last().Outcome, Is.EqualTo(StepOutcome.SucceededWithWarnings));
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(result.Steps.Last().Outcome).IsEqualTo(StepOutcome.SucceededWithWarnings);
     }
 
     [Test]
@@ -302,10 +300,10 @@ public class MigrationPipelineTests
 
         var (result, _) = await InstallAsync(config);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(m.Rollbacks, Is.Zero, "rollback stops at the point of no return; the migration stands");
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")), Is.False);
-        Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo")), Is.False, "no orphaned undo copies in %TEMP%");
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(m.Rollbacks).IsEqualTo(0).Because("rollback stops at the point of no return; the migration stands");
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"))).IsFalse();
+        await Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo"))).IsFalse().Because("no orphaned undo copies in %TEMP%");
     }
 
     [Test]
@@ -317,9 +315,9 @@ public class MigrationPipelineTests
             Body = (t, _) => t.DeleteFilesAsync(t.Folder(KnownFolder.LocalAppData, "ExampleApp"), ["ExampleApp.exe"], default),
         };
         var (result, _) = await InstallAsync(Config(App().AddMigration(m)));
-        Assert.That(result.Success, Is.True, result.Error);
-        Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")), Is.False);
-        Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo")), Is.False);
+        await Assert.That(result.Success).IsTrue().Because(result.Error ?? string.Empty);
+        await Assert.That(_bed.FileSystem.Exists(_bed.PathOf(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"))).IsFalse();
+        await Assert.That(_bed.FileSystem.DirectoryExists(Path.Combine(_bed.Root, "undo"))).IsFalse();
     }
 
     private sealed class ThrowingBestEffortStep : IInstallStepExecution, IBestEffortStep

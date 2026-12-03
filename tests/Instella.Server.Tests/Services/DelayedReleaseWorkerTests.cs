@@ -4,7 +4,6 @@ using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
@@ -13,15 +12,14 @@ namespace Instella.Server.Tests.Services;
 /// (also right after a restart), never before, never one that was decided, and never one whose key
 /// was removed.
 /// </summary>
-[TestFixture]
 public sealed class DelayedReleaseWorkerTests
 {
     private ReleaseTestBed _bed = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp() => _bed = await ReleaseTestBed.CreateAsync(ReleaseApproval.Delayed);
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => _bed.Dispose();
 
     private DelayedReleaseWorker NewWorker() => new(_bed.Fixture.ScopeFactory, NullLogger<DelayedReleaseWorker>.Instance);
@@ -33,8 +31,8 @@ public sealed class DelayedReleaseWorkerTests
 
         var published = await NewWorker().PublishDueAsync(build.PublishAfter!.Value.AddSeconds(-1), CancellationToken.None);
 
-        Assert.That(published, Is.Zero);
-        Assert.That((await _bed.BuildAsync("1.0.0")).State, Is.EqualTo(BuildState.Pending));
+        await Assert.That(published).IsZero();
+        await Assert.That((await _bed.BuildAsync("1.0.0")).State).IsEqualTo(BuildState.Pending);
     }
 
     [Test]
@@ -44,12 +42,12 @@ public sealed class DelayedReleaseWorkerTests
 
         var published = await NewWorker().PublishDueAsync(build.PublishAfter!.Value, CancellationToken.None);
 
-        Assert.That(published, Is.EqualTo(1));
+        await Assert.That(published).IsEqualTo(1);
         var after = await _bed.BuildAsync("1.0.0");
-        Assert.That((after.State, after.PublishAfter), Is.EqualTo((BuildState.Published, (DateTime?)null)));
-        Assert.That(await _bed.LatestAsync(), Is.EqualTo("1.0.0"));
+        await Assert.That((after.State, after.PublishAfter)).IsEqualTo((BuildState.Published, (DateTime?)null));
+        await Assert.That(await _bed.LatestAsync()).IsEqualTo("1.0.0");
         var entry = (await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublished)).Single();
-        Assert.That((entry.IpAddress, entry.Username, entry.ApiKeyName), Is.EqualTo(("server", (string?)null, (string?)null)));
+        await Assert.That((entry.IpAddress, entry.Username, entry.ApiKeyName)).IsEqualTo(("server", (string?)null, (string?)null));
     }
 
     [Test]
@@ -59,9 +57,9 @@ public sealed class DelayedReleaseWorkerTests
         // The server was down past the release's time: a new worker instance starts much later.
         var restartedAt = build.PublishAfter!.Value.AddDays(3);
 
-        Assert.That(await NewWorker().PublishDueAsync(restartedAt, CancellationToken.None), Is.EqualTo(1));
-        Assert.That(await NewWorker().PublishDueAsync(restartedAt, CancellationToken.None), Is.Zero, "published once");
-        Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublished), Has.Count.EqualTo(1));
+        await Assert.That(await NewWorker().PublishDueAsync(restartedAt, CancellationToken.None)).IsEqualTo(1);
+        await Assert.That(await NewWorker().PublishDueAsync(restartedAt, CancellationToken.None)).IsZero().Because("published once");
+        await Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublished)).Count().IsEqualTo(1);
     }
 
     [Test]
@@ -72,8 +70,8 @@ public sealed class DelayedReleaseWorkerTests
         await _bed.Fixture.ReleaseApprovals.RejectAsync(rejected.Id, null, null, ReleaseActor.Admin("alice"));
         await _bed.Fixture.ReleaseApprovals.ApproveAsync(approved.Id, ReleaseTestBed.Hash(approved), ReleaseActor.Admin("alice"));
 
-        Assert.That(await NewWorker().PublishDueAsync(DateTime.UtcNow.AddDays(30), CancellationToken.None), Is.Zero);
-        Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublished), Is.Empty);
+        await Assert.That(await NewWorker().PublishDueAsync(DateTime.UtcNow.AddDays(30), CancellationToken.None)).IsZero();
+        await Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublished)).IsEmpty();
     }
 
     [Test]
@@ -82,8 +80,8 @@ public sealed class DelayedReleaseWorkerTests
         await _bed.UploadSignedAsync("1.0.0");
         await _bed.Fixture.ReleaseApprovals.SetReleaseApprovalAsync(_bed.Package.Id, ReleaseApproval.Required, 1440, "alice");
 
-        Assert.That(await NewWorker().PublishDueAsync(DateTime.UtcNow.AddDays(30), CancellationToken.None), Is.Zero);
-        Assert.That((await _bed.BuildAsync("1.0.0")).State, Is.EqualTo(BuildState.Pending));
+        await Assert.That(await NewWorker().PublishDueAsync(DateTime.UtcNow.AddDays(30), CancellationToken.None)).IsZero();
+        await Assert.That((await _bed.BuildAsync("1.0.0")).State).IsEqualTo(BuildState.Pending);
     }
 
     [Test]
@@ -97,12 +95,12 @@ public sealed class DelayedReleaseWorkerTests
 
         var published = await NewWorker().PublishDueAsync(build.PublishAfter!.Value.AddMinutes(1), CancellationToken.None);
 
-        Assert.That(published, Is.Zero);
+        await Assert.That(published).IsZero();
         var after = await _bed.BuildAsync("1.0.0");
-        Assert.That((after.State, after.PublishAfter), Is.EqualTo((BuildState.Pending, (DateTime?)null)), "timer cancelled");
-        Assert.That((await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublishBlocked)).Single().Details, Does.Contain("no longer registered"));
-        Assert.That(await NewWorker().PublishDueAsync(DateTime.UtcNow.AddDays(30), CancellationToken.None), Is.Zero);
-        Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublishBlocked), Has.Count.EqualTo(1), "logged once");
+        await Assert.That((after.State, after.PublishAfter)).IsEqualTo((BuildState.Pending, (DateTime?)null)).Because("timer cancelled");
+        await Assert.That((await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublishBlocked)).Single().Details).Contains("no longer registered");
+        await Assert.That(await NewWorker().PublishDueAsync(DateTime.UtcNow.AddDays(30), CancellationToken.None)).IsZero();
+        await Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublishBlocked)).Count().IsEqualTo(1).Because("logged once");
     }
 
     [Test]
@@ -116,7 +114,7 @@ public sealed class DelayedReleaseWorkerTests
         using var scope = _bed.Fixture.ScopeFactory.CreateScope();
         var second = await ((ReleaseApprovalService)scope.ServiceProvider.GetService(typeof(ReleaseApprovalService))!).AutoPublishAsync(build.Id, due);
 
-        Assert.That((first, second), Is.EqualTo((true, false)));
-        Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublished), Has.Count.EqualTo(1));
+        await Assert.That((first, second)).IsEqualTo((true, false));
+        await Assert.That(await _bed.EventsAsync(SecurityEventType.ReleaseAutoPublished)).Count().IsEqualTo(1);
     }
 }

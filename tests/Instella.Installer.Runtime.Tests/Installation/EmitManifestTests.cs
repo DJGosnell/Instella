@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Instella.Core.Installation;
 using Instella.Core.Manifest;
 using Instella.Installer.Runtime.Builders;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
@@ -16,52 +15,52 @@ namespace Instella.Installer.Runtime.Tests.Installation;
 /// <see cref="InstellaInstallerImplTests"/> so the parse / emit shape
 /// is pinned independently of mode-dispatch behaviour.
 /// </summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public sealed class EmitManifestTests
 {
     [Test]
-    public void TryExtract_twoToken_returnsPath()
+    public async Task TryExtract_twoToken_returnsPath()
     {
         var args = new[] { "--emit-manifest", @"C:\out\manifest.json" };
         var ok = InstellaInstallerImpl.TryExtractEmitManifestPath(args, out var path);
-        Assert.That(ok, Is.True);
-        Assert.That(path, Is.EqualTo(@"C:\out\manifest.json"));
+        await Assert.That(ok).IsTrue();
+        await Assert.That(path).IsEqualTo(@"C:\out\manifest.json");
     }
 
     [Test]
-    public void TryExtract_equalsForm_returnsPath()
+    public async Task TryExtract_equalsForm_returnsPath()
     {
         var args = new[] { "--emit-manifest=/tmp/manifest.json" };
         var ok = InstellaInstallerImpl.TryExtractEmitManifestPath(args, out var path);
-        Assert.That(ok, Is.True);
-        Assert.That(path, Is.EqualTo("/tmp/manifest.json"));
+        await Assert.That(ok).IsTrue();
+        await Assert.That(path).IsEqualTo("/tmp/manifest.json");
     }
 
     [Test]
-    public void TryExtract_flagWithoutValue_returnsFalse()
+    public async Task TryExtract_flagWithoutValue_returnsFalse()
     {
         var args = new[] { "--emit-manifest" };
         var ok = InstellaInstallerImpl.TryExtractEmitManifestPath(args, out var path);
-        Assert.That(ok, Is.False);
-        Assert.That(path, Is.Null);
+        await Assert.That(ok).IsFalse();
+        await Assert.That(path).IsNull();
     }
 
     [Test]
-    public void TryExtract_missingFlag_returnsFalse()
+    public async Task TryExtract_missingFlag_returnsFalse()
     {
         var args = new[] { "--install", "--path", @"C:\app" };
         var ok = InstellaInstallerImpl.TryExtractEmitManifestPath(args, out var path);
-        Assert.That(ok, Is.False);
-        Assert.That(path, Is.Null);
+        await Assert.That(ok).IsFalse();
+        await Assert.That(path).IsNull();
     }
 
     [Test]
-    public void TryExtract_isCaseInsensitive()
+    public async Task TryExtract_isCaseInsensitive()
     {
         var args = new[] { "--EMIT-MANIFEST", "x.json" };
         var ok = InstellaInstallerImpl.TryExtractEmitManifestPath(args, out var path);
-        Assert.That(ok, Is.True);
-        Assert.That(path, Is.EqualTo("x.json"));
+        await Assert.That(ok).IsTrue();
+        await Assert.That(path).IsEqualTo("x.json");
     }
 
     [Test]
@@ -78,18 +77,18 @@ public sealed class EmitManifestTests
                 .Build();
 
             var exit = await installer.RunAsync(new[] { "--emit-manifest", tempPath }, CancellationToken.None);
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-            Assert.That(File.Exists(tempPath), Is.True);
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+            await Assert.That(File.Exists(tempPath)).IsTrue();
 
             var json = await File.ReadAllTextAsync(tempPath);
             var roundTrip = JsonSerializer.Deserialize(json, ManifestJsonContext.Default.InstellaManifest);
-            Assert.That(roundTrip, Is.Not.Null);
-            Assert.That(roundTrip!.AppName, Is.EqualTo("EmitApp"));
-            Assert.That(roundTrip.AppId, Is.EqualTo("com.test.emit"));
-            Assert.That(roundTrip.Version, Is.EqualTo(new Version(2, 3, 4)));
-            Assert.That(roundTrip.Publisher, Is.EqualTo("Test Inc."));
-            Assert.That(json, Does.Contain("\"downloadToken\": \"idt_"), "9.1: the token travels in the build manifest");
-            Assert.That(roundTrip.DownloadToken, Is.EqualTo("idt_" + new string('A', 43)));
+            await Assert.That(roundTrip).IsNotNull();
+            await Assert.That(roundTrip!.AppName).IsEqualTo("EmitApp");
+            await Assert.That(roundTrip.AppId).IsEqualTo("com.test.emit");
+            await Assert.That(roundTrip.Version).IsEqualTo(new Version(2, 3, 4));
+            await Assert.That(roundTrip.Publisher).IsEqualTo("Test Inc.");
+            await Assert.That(json).Contains("\"downloadToken\": \"idt_").Because("9.1: the token travels in the build manifest");
+            await Assert.That(roundTrip.DownloadToken).IsEqualTo("idt_" + new string('A', 43));
         }
         finally
         {
@@ -109,8 +108,8 @@ public sealed class EmitManifestTests
                 .Build();
 
             var exit = await installer.RunAsync(new[] { "--emit-manifest", manifestPath }, CancellationToken.None);
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-            Assert.That(File.Exists(manifestPath), Is.True);
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+            await Assert.That(File.Exists(manifestPath)).IsTrue();
         }
         finally
         {
@@ -130,8 +129,8 @@ public sealed class EmitManifestTests
                 .Build();
 
             var exit = await installer.RunAsync(new[] { $"--emit-manifest={tempPath}" }, CancellationToken.None);
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.Success));
-            Assert.That(File.Exists(tempPath), Is.True);
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.Success);
+            await Assert.That(File.Exists(tempPath)).IsTrue();
         }
         finally
         {

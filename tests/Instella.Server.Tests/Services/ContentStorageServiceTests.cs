@@ -2,11 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using Instella.Server.Services;
 using Instella.Server.Tests.Infrastructure;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Server.Tests.Services;
 
-[TestFixture]
 public class ContentStorageServiceTests
 {
     private DatabaseFixture _dbFixture = null!;
@@ -14,7 +13,7 @@ public class ContentStorageServiceTests
     private TestLogger<ContentStorageService> _logger = null!;
     private ContentStorageService _service = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _dbFixture = new DatabaseFixture();
@@ -23,7 +22,7 @@ public class ContentStorageServiceTests
         _service = new ContentStorageService(_dbFixture.Context, _storage, _logger);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _dbFixture.Dispose();
@@ -40,7 +39,7 @@ public class ContentStorageServiceTests
         var result = await _service.GetByHashAsync(hash);
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -54,8 +53,8 @@ public class ContentStorageServiceTests
         var result = await _service.GetByHashAsync(hash);
 
         // Assert
-        Assert.That(result, Is.Not.Null);
-        Assert.That(result!.ContentHash, Is.EqualTo(hash));
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result!.ContentHash).IsEqualTo(hash);
     }
 
     [Test]
@@ -67,16 +66,16 @@ public class ContentStorageServiceTests
 
         var (result, deduplicated) = await _service.StorePendingAsync(hash, stream, content.Length);
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(deduplicated, Is.False);
-            Assert.That(result.ContentHash, Is.EqualTo(hash));
-            Assert.That(result.Size, Is.EqualTo(content.Length));
-            Assert.That(result.ReferenceCount, Is.EqualTo(0), "references are counted when a session completes");
-            Assert.That(result.PendingSince, Is.Not.Null);
-            Assert.That(result.StoragePath, Is.EqualTo($"{hash[..2]}/{hash[2..4]}/{hash}"));
-        });
-        Assert.That(_storage.Files, Contains.Key(result.StoragePath));
+            await Assert.That(deduplicated).IsFalse();
+            await Assert.That(result.ContentHash).IsEqualTo(hash);
+            await Assert.That(result.Size).IsEqualTo(content.Length);
+            await Assert.That(result.ReferenceCount).IsEqualTo(0).Because("references are counted when a session completes");
+            await Assert.That(result.PendingSince).IsNotNull();
+            await Assert.That(result.StoragePath).IsEqualTo($"{hash[..2]}/{hash[2..4]}/{hash}");
+        }
+        await Assert.That(_storage.Files).ContainsKey(result.StoragePath);
     }
 
     [Test]
@@ -91,13 +90,13 @@ public class ContentStorageServiceTests
 
         var (result, deduplicated) = await _service.StorePendingAsync(hash, stream, content.Length);
 
-        Assert.That(deduplicated, Is.True);
-        Assert.That(result.ReferenceCount, Is.EqualTo(1));
-        Assert.That(_storage.Operations.Count(o => o.Method == "UploadAsync"), Is.EqualTo(uploadsBefore));
+        await Assert.That(deduplicated).IsTrue();
+        await Assert.That(result.ReferenceCount).IsEqualTo(1);
+        await Assert.That(_storage.Operations.Count(o => o.Method == "UploadAsync")).IsEqualTo(uploadsBefore);
     }
 
     [Test]
-    public void StorePendingAsync_Throws_WhenUploadFails()
+    public async Task StorePendingAsync_Throws_WhenUploadFails()
     {
         var content = Encoding.UTF8.GetBytes("failing content");
         var hash = ComputeHashFromBytes(content);
@@ -105,9 +104,9 @@ public class ContentStorageServiceTests
         _storage.ShouldFail = true;
         _storage.FailureMessage = "Storage full";
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
             await _service.StorePendingAsync(hash, stream, content.Length));
-        Assert.That(ex!.Message, Does.Contain("Storage full"));
+        await Assert.That(ex!.Message).Contains("Storage full");
     }
 
     [Test]
@@ -119,8 +118,8 @@ public class ContentStorageServiceTests
         await _dbFixture.SeedStoredFileAsync(hash, content.Length, referenceCount: 1);
         _storage.ExistsFailure = new HttpRequestException("503 Service Unavailable");
 
-        Assert.ThrowsAsync<HttpRequestException>(() => _service.StorePendingAsync(hash, new MemoryStream(content), content.Length));
-        Assert.That(_storage.Operations.Count(o => o.Method == "UploadAsync"), Is.Zero);
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => _service.StorePendingAsync(hash, new MemoryStream(content), content.Length));
+        await Assert.That(_storage.Operations.Count(o => o.Method == "UploadAsync")).IsZero();
     }
 
     [Test]
@@ -142,8 +141,8 @@ public class ContentStorageServiceTests
 
         var (result, deduplicated) = await racing.StorePendingAsync(hash, new MemoryStream(content), content.Length);
 
-        Assert.That(deduplicated, Is.True);
-        Assert.That(result.ReferenceCount, Is.EqualTo(1), "the winner's row is used as is");
+        await Assert.That(deduplicated).IsTrue();
+        await Assert.That(result.ReferenceCount).IsEqualTo(1).Because("the winner's row is used as is");
     }
 
     /// <summary>Hides existing rows from the first lookup, so the insert collides.</summary>
@@ -179,11 +178,11 @@ public class ContentStorageServiceTests
         var result = await _service.RetrieveAsync(hash);
 
         // Assert
-        Assert.That(result, Is.Not.Null);
+        await Assert.That(result).IsNotNull();
 
         using var ms = new MemoryStream();
         await result!.CopyToAsync(ms);
-        Assert.That(ms.ToArray(), Is.EqualTo(content));
+        await Assert.That(ms.ToArray()).IsEquivalentTo(content, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -196,7 +195,7 @@ public class ContentStorageServiceTests
         var result = await _service.RetrieveAsync(hash);
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -214,9 +213,9 @@ public class ContentStorageServiceTests
         var result = await _service.GetPresignedUrlAsync(hash, TimeSpan.FromMinutes(5), "download.txt");
 
         // Assert
-        Assert.That(result, Is.Not.Null);
-        Assert.That(result, Does.Contain("presigned"));
-        Assert.That(result, Does.Contain("fileName=download.txt"));
+        await Assert.That(result).IsNotNull();
+        await Assert.That(result).Contains("presigned");
+        await Assert.That(result).Contains("fileName=download.txt");
     }
 
     [Test]
@@ -229,7 +228,7 @@ public class ContentStorageServiceTests
         var result = await _service.GetPresignedUrlAsync(hash, TimeSpan.FromMinutes(5));
 
         // Assert
-        Assert.That(result, Is.Null);
+        await Assert.That(result).IsNull();
     }
 
     [Test]
@@ -244,13 +243,13 @@ public class ContentStorageServiceTests
         var stats = await _service.GetStatsAsync();
 
         // Assert
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(stats.UniqueFiles, Is.EqualTo(3));
-            Assert.That(stats.TotalSize, Is.EqualTo(3500)); // 1000 + 500 + 2000
-            Assert.That(stats.TotalReferences, Is.EqualTo(6)); // 2 + 1 + 3
-            Assert.That(stats.DeduplicationSavings, Is.EqualTo(5000)); // 1000*1 + 500*0 + 2000*2
-        });
+            await Assert.That(stats.UniqueFiles).IsEqualTo(3);
+            await Assert.That(stats.TotalSize).IsEqualTo(3500); // 1000 + 500 + 2000
+            await Assert.That(stats.TotalReferences).IsEqualTo(6); // 2 + 1 + 3
+            await Assert.That(stats.DeduplicationSavings).IsEqualTo(5000); // 1000*1 + 500*0 + 2000*2
+        }
     }
 
     private static string ComputeHash(string content)

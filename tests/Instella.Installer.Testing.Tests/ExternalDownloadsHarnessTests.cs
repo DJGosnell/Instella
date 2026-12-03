@@ -5,12 +5,11 @@ using Instella.Core.Manifest;
 using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Migrations;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Testing.Tests;
 
 /// <summary>The harness answers external-file downloads from memory and fails an unanswered one.</summary>
-[TestFixture]
+[NotInParallel("Statics")]
 public class ExternalDownloadsHarnessTests
 {
     private const string Url = "https://downloads.example.test/llm.gguf";
@@ -38,11 +37,11 @@ public class ExternalDownloadsHarnessTests
         await using var h = Harness(path);
         h.AnswerDownload(Url, DownloadAnswer.Bytes(Model));
 
-        Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", path]), Is.Zero);
+        await Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", path])).IsZero();
 
         var placed = Path.Combine(h.KnownFolderPath(KnownFolder.LocalAppData), "Corp", "llm.gguf");
-        Assert.That(h.FileSystem.Exists(placed), Is.True);
-        Assert.That(h.Downloads.Single().AbsoluteUri, Is.EqualTo(Url));
+        await Assert.That(h.FileSystem.Exists(placed)).IsTrue();
+        await Assert.That(h.Downloads.Single().AbsoluteUri).IsEqualTo(Url);
     }
 
     [Test]
@@ -51,9 +50,8 @@ public class ExternalDownloadsHarnessTests
         var path = NewPath();
         await using var h = Harness(path);
 
-        Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", path]),
-            Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(h.LogSink.Entries.Select(e => e.Message), Has.Some.Contains("no answer for"));
+        await Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", path])).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(h.LogSink.Entries.Select(e => e.Message)).Contains(m => m.Contains("no answer for", StringComparison.Ordinal));
     }
 
     [Test]
@@ -64,8 +62,7 @@ public class ExternalDownloadsHarnessTests
         h.AnswerDownload(Url, DownloadAnswer.Stall());
         h.DownloadStallTimeout = TimeSpan.FromMilliseconds(50);
 
-        Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", path]),
-            Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(h.LogSink.Entries.Select(e => e.Message), Has.Some.Contains("no data arrived"));
+        await Assert.That(await h.RunFullWithArgsAsync(["--install", "--silent", "--path", path])).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(h.LogSink.Entries.Select(e => e.Message)).Contains(m => m.Contains("no data arrived", StringComparison.Ordinal));
     }
 }

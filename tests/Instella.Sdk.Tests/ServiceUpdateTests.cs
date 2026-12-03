@@ -4,7 +4,7 @@ using Instella.Core.Platform;
 using Instella.Core.Update;
 using Instella.Sdk;
 using Instella.Sdk.Internal;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Sdk.Tests;
 
@@ -13,20 +13,19 @@ namespace Instella.Sdk.Tests;
 /// the checks before anything starts, the updater arguments, and the refusal of the desktop calls
 /// inside a service. Everything the OS answers goes through <see cref="IServiceUpdateSystem"/>.
 /// </summary>
-[TestFixture]
 public class ServiceUpdateTests
 {
     private const int UpdaterPid = 9876;
     private string _root = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _root = Directory.CreateTempSubdirectory("instella-sdk-svc-").FullName;
         File.WriteAllBytes(Path.Combine(_root, InstellaOwnedPaths.StubFileName), []);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => Directory.Delete(_root, recursive: true);
 
     [Test]
@@ -38,7 +37,7 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(services: null), system, CancellationToken.None);
 
-        AssertRefused(result, system, "services");
+        await AssertRefused(result, system, "services");
     }
 
     [Test]
@@ -48,7 +47,7 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(services: []), system, CancellationToken.None);
 
-        AssertRefused(result, system, "service");
+        await AssertRefused(result, system, "service");
     }
 
     [Test]
@@ -58,7 +57,7 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(), system, CancellationToken.None);
 
-        AssertRefused(result, system, "elevated");
+        await AssertRefused(result, system, "elevated");
     }
 
     [Test]
@@ -68,9 +67,9 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(), system, CancellationToken.None);
 
-        AssertRefused(result, system, "cannot write");
-        Assert.That(result.RefusalReason, Does.Contain(_root));
-        Assert.That(system.WriteChecks, Does.Contain(_root));
+        await AssertRefused(result, system, "cannot write");
+        await Assert.That(result.RefusalReason).Contains(_root);
+        await Assert.That(system.WriteChecks).Contains(_root);
     }
 
     [Test]
@@ -81,8 +80,8 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(services: ["App.Svc", "App.Worker"]), system, CancellationToken.None);
 
-        AssertRefused(result, system, "App.Worker");
-        Assert.That(system.ServiceChecks, Is.EquivalentTo(new[] { "App.Svc", "App.Worker" }), "every recorded service is checked");
+        await AssertRefused(result, system, "App.Worker");
+        await Assert.That(system.ServiceChecks).IsEquivalentTo(new[] { "App.Svc", "App.Worker" }).Because("every recorded service is checked");
     }
 
     [Test]
@@ -93,7 +92,7 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(), system, CancellationToken.None);
 
-        AssertRefused(result, system, "job");
+        await AssertRefused(result, system, "job");
     }
 
     [Test]
@@ -104,7 +103,7 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(), system, CancellationToken.None);
 
-        AssertRefused(result, system, InstellaOwnedPaths.StubFileName);
+        await AssertRefused(result, system, InstellaOwnedPaths.StubFileName);
     }
 
     [Test]
@@ -115,29 +114,29 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(update, Info(), system, CancellationToken.None);
 
-        Assert.That(result.IsStarted, Is.True, result.RefusalReason);
-        Assert.That(result.ProcessId, Is.EqualTo(UpdaterPid));
-        Assert.That(result.RefusalReason, Is.Null);
+        await Assert.That(result.IsStarted).IsTrue().Because(result.RefusalReason ?? string.Empty);
+        await Assert.That(result.ProcessId).IsEqualTo(UpdaterPid);
+        await Assert.That(result.RefusalReason).IsNull();
         var started = system.Started.Single();
-        Assert.That(started.Executable, Is.EqualTo(Path.Combine(_root, InstellaOwnedPaths.StubFileName)));
-        Assert.That(started.WorkingDirectory, Is.EqualTo(_root));
-        Assert.That(started.Breakaway, Is.False, "not in a job: nothing to break away from");
-        Assert.That(started.Arguments, Does.Contain("--service-update").And.Contain("--silent").And.Not.Contain("--parent-pid"));
+        await Assert.That(started.Executable).IsEqualTo(Path.Combine(_root, InstellaOwnedPaths.StubFileName));
+        await Assert.That(started.WorkingDirectory).IsEqualTo(_root);
+        await Assert.That(started.Breakaway).IsFalse().Because("not in a job: nothing to break away from");
+        await Assert.That(started.Arguments).Contains("--service-update").And.Contains("--silent").And.DoesNotContain("--parent-pid");
 
         var args = UpdaterArgs.Parse(started.Arguments);
-        Assert.That(args, Is.Not.Null);
-        Assert.That(args!.ServiceUpdate, Is.True);
-        Assert.That(args.Silent, Is.True, "session 0 has no desktop");
-        Assert.That(args.ParentPid, Is.Null, "the updater stops the service through the SCM, it does not wait for this process");
-        Assert.That(args.Restart, Is.False, "the updater starts the stopped services again; it never launches the app in session 0");
-        Assert.That(args.AppPath, Is.EqualTo(_root));
-        Assert.That(args.AppExecutable, Is.EqualTo("Svc.exe"));
-        Assert.That(args.FromVersion, Is.EqualTo(new Version(1, 0, 0)));
-        Assert.That(args.ToVersion, Is.EqualTo(new Version(1, 1, 0)));
-        Assert.That(args.Channel, Is.EqualTo("beta"));
-        Assert.That(args.UsePatch, Is.True);
-        Assert.That(args.PatchSha256, Is.EqualTo(update.PatchSha256));
-        Assert.That(ServiceUpdateLauncher.BuildArgs(update, Info()), Is.EqualTo(args), "BuildArgs is what gets started");
+        await Assert.That(args).IsNotNull();
+        await Assert.That(args!.ServiceUpdate).IsTrue();
+        await Assert.That(args.Silent).IsTrue().Because("session 0 has no desktop");
+        await Assert.That(args.ParentPid).IsNull().Because("the updater stops the service through the SCM, it does not wait for this process");
+        await Assert.That(args.Restart).IsFalse().Because("the updater starts the stopped services again; it never launches the app in session 0");
+        await Assert.That(args.AppPath).IsEqualTo(_root);
+        await Assert.That(args.AppExecutable).IsEqualTo("Svc.exe");
+        await Assert.That(args.FromVersion).IsEqualTo(new Version(1, 0, 0));
+        await Assert.That(args.ToVersion).IsEqualTo(new Version(1, 1, 0));
+        await Assert.That(args.Channel).IsEqualTo("beta");
+        await Assert.That(args.UsePatch).IsTrue();
+        await Assert.That(args.PatchSha256).IsEqualTo(update.PatchSha256);
+        await Assert.That(ServiceUpdateLauncher.BuildArgs(update, Info())).IsEqualTo(args).Because("BuildArgs is what gets started");
     }
 
     [Test]
@@ -147,8 +146,8 @@ public class ServiceUpdateTests
 
         var result = await ServiceUpdateLauncher.StartAsync(Update(), Info(), system, CancellationToken.None);
 
-        Assert.That(result.IsStarted, Is.True, result.RefusalReason);
-        Assert.That(system.Started.Single().Breakaway, Is.True);
+        await Assert.That(result.IsStarted).IsTrue().Because(result.RefusalReason ?? string.Empty);
+        await Assert.That(system.Started.Single().Breakaway).IsTrue();
     }
 
     [Test]
@@ -157,32 +156,32 @@ public class ServiceUpdateTests
         var system = new FakeSystem { CurrentProcessId = 100 };
         system.ServicePids["App.Worker"] = 100;
 
-        Assert.That(await ServiceUpdateLauncher.IsRunningAsServiceAsync(Info(services: ["App.Svc", "App.Worker"]), system, CancellationToken.None), Is.True);
-        Assert.That(await ServiceUpdateLauncher.IsRunningAsServiceAsync(Info(services: ["App.Svc"]), system, CancellationToken.None), Is.False);
-        Assert.That(await ServiceUpdateLauncher.IsRunningAsServiceAsync(Info(services: null), system, CancellationToken.None), Is.False);
+        await Assert.That(await ServiceUpdateLauncher.IsRunningAsServiceAsync(Info(services: ["App.Svc", "App.Worker"]), system, CancellationToken.None)).IsTrue();
+        await Assert.That(await ServiceUpdateLauncher.IsRunningAsServiceAsync(Info(services: ["App.Svc"]), system, CancellationToken.None)).IsFalse();
+        await Assert.That(await ServiceUpdateLauncher.IsRunningAsServiceAsync(Info(services: null), system, CancellationToken.None)).IsFalse();
     }
 
     [Test]
-    public void DesktopUpdater_InsideAService_ThrowsPointingToStartServiceUpdateAsync()
+    public async Task DesktopUpdater_InsideAService_ThrowsPointingToStartServiceUpdateAsync()
     {
         var system = new FakeSystem { CurrentProcessId = 100 };
         system.ServicePids["App.Svc"] = 100;
 
-        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             UpdaterLauncher.StartAsync(Update(), new UpdateOptions(), Info(), system, CancellationToken.None));
 
-        Assert.That(ex!.Message, Does.Contain(nameof(InstellaClient.StartServiceUpdateAsync)));
-        Assert.That(system.Started, Is.Empty);
+        await Assert.That(ex!.Message).Contains(nameof(InstellaClient.StartServiceUpdateAsync));
+        await Assert.That(system.Started).IsEmpty();
     }
 
     [Test]
-    public void ManifestLoader_ReadsTheRecordedServiceNames_AndNullWithoutTheField()
+    public async Task ManifestLoader_ReadsTheRecordedServiceNames_AndNullWithoutTheField()
     {
         WriteManifest([new ManifestService("App.Svc", "Svc.exe", null, ManifestService.Automatic, true)]);
-        Assert.That(ManifestLoader.TryLoad(_root, out var reason)!.ServiceNames, Is.EqualTo(new[] { "App.Svc" }), reason);
+        await Assert.That(ManifestLoader.TryLoad(_root, out var reason)!.ServiceNames).IsEquivalentTo(new[] { "App.Svc" }, CollectionOrdering.Matching).Because(reason ?? string.Empty);
 
         WriteManifest(null);
-        Assert.That(ManifestLoader.TryLoad(_root, out reason)!.ServiceNames, Is.Null, reason);
+        await Assert.That(ManifestLoader.TryLoad(_root, out reason)!.ServiceNames).IsNull().Because(reason ?? string.Empty);
     }
 
     [Test]
@@ -193,26 +192,26 @@ public class ServiceUpdateTests
 
         var result = await call(Update(), CancellationToken.None);
 
-        Assert.That(result.IsStarted, Is.False);
-        Assert.That(result.ProcessId, Is.Null);
-        Assert.That(result.RefusalReason, Does.Contain("not installed by Instella"));
-        Assert.ThrowsAsync<ArgumentNullException>(() => InstellaClient.StartServiceUpdateAsync(null!));
+        await Assert.That(result.IsStarted).IsFalse();
+        await Assert.That(result.ProcessId).IsNull();
+        await Assert.That(result.RefusalReason).Contains("not installed by Instella");
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => InstellaClient.StartServiceUpdateAsync(null!));
     }
 
     [Test]
     public void StartUpdaterAsync_NullUpdate_ThrowsSynchronously_AsOnTheBase()
     {
-        Assert.Throws<System.ArgumentNullException>(() => { _ = Instella.Sdk.InstellaClient.StartUpdaterAsync(null!); });
+        Assert.ThrowsExactly<System.ArgumentNullException>(() => { _ = Instella.Sdk.InstellaClient.StartUpdaterAsync(null!); });
     }
 
     // ---- helpers ----
 
-    private static void AssertRefused(ServiceUpdateStartResult result, FakeSystem system, string reasonContains)
+    private static async Task AssertRefused(ServiceUpdateStartResult result, FakeSystem system, string reasonContains)
     {
-        Assert.That(result.IsStarted, Is.False);
-        Assert.That(result.ProcessId, Is.Null);
-        Assert.That(result.RefusalReason, Does.Contain(reasonContains).IgnoreCase);
-        Assert.That(system.Started, Is.Empty, "nothing is started after a refusal");
+        await Assert.That(result.IsStarted).IsFalse();
+        await Assert.That(result.ProcessId).IsNull();
+        await Assert.That(result.RefusalReason).Contains(reasonContains).IgnoringCase();
+        await Assert.That(system.Started).IsEmpty().Because("nothing is started after a refusal");
     }
 
     private static UpdateInfo Update() => new()

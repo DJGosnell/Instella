@@ -84,7 +84,8 @@ src/
                               #   See src/Instella.Server/llm.md
   Instella.CLI/               # `instella init|keys|upload|publish|list|delete|ci` tool
 tests/                        # one *.Tests project per src project, plus Contract.Tests
-                              #   (real server + clients) and E2E.Tests ([Explicit], processes)
+                              #   (real server + clients) and E2E.Tests ([Explicit], processes).
+                              #   TUnit on Microsoft.Testing.Platform: dotnet test --solution Instella.sln
 ```
 
 Note on type homes: `UpdateInfo` / `UpdateCheckResult` / `UpdateCheckStatus` live in **Core.Update**
@@ -986,9 +987,9 @@ await using var harness = InstellaTestHarness.Create()
     .Build();
 
 var result = await harness.RunStepAsync(new MyCustomStep());        // -> ExecutionResult
-Assert.That(result.Success, Is.True);
-Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, "Software\\Example", "Name"), Is.EqualTo("test"));
-Assert.That(harness.LogSink.Entries.Any(e => e.Message.Contains("configured")), Is.True);
+await Assert.That(result.Success).IsTrue();                         // TUnit assertions
+await Assert.That(harness.Registry.Get(RegistryHive.CurrentUser, @"Software\Example", "Name")).IsEqualTo("test");
+await Assert.That(harness.LogSink.Entries.Any(e => e.Message.Contains("configured"))).IsTrue();
 ```
 
 Builder also: `WithAppName/WithVersion/WithMode/WithScope/WithElevation/WithServerUrl/
@@ -1019,7 +1020,7 @@ var result = await MigrationHarness.For<ReplaceOldCopy>()
     .WithFile(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")
     .WithRunningProcess(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")
     .RunAsync();                                        // -> MigrationResult
-Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed));
+await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed);
 ```
 
 Setup: `For<T>()/For(instance)`, `Mode`, `PreviousVersion` (implies Upgrade), `Scope`, `Elevated`

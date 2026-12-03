@@ -8,7 +8,6 @@ using Instella.Installer.Runtime.Builders;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Testing;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Services;
 
@@ -18,7 +17,7 @@ namespace Instella.Installer.Runtime.Tests.Services;
 /// widget whose value never enters <see cref="PageState"/>, when the page is shown, and the check it
 /// runs when the user presses Next.
 /// </summary>
-[TestFixture]
+[NotInParallel("Environment")]
 public class ServiceAccountPageTests
 {
     private const string User = @"CORP\svc-app";
@@ -47,145 +46,148 @@ public class ServiceAccountPageTests
     // ---- ServiceAccount ----
 
     [Test]
-    public void ManagedServiceAccount_KeepsTheName()
+    public async Task ManagedServiceAccount_KeepsTheName()
     {
-        Assert.That(ServiceAccount.ManagedServiceAccount(@"CORP\app$").ToString(), Does.Contain(@"CORP\app$"));
-    }
-
-    [TestCase("")]
-    [TestCase(@"CORP\app")]
-    [TestCase("app$")]
-    public void ManagedServiceAccount_RefusesANameThatIsNotDomainBackslashNameDollar(string name)
-    {
-        Assert.Throws<ArgumentException>(() => ServiceAccount.ManagedServiceAccount(name));
+        await Assert.That(ServiceAccount.ManagedServiceAccount(@"CORP\app$").ToString()).Contains(@"CORP\app$");
     }
 
     [Test]
-    public void FromInstaller_AcceptsNoDefaultOrADefaultUser()
+    [Arguments("")]
+    [Arguments(@"CORP\app")]
+    [Arguments("app$")]
+    public void ManagedServiceAccount_RefusesANameThatIsNotDomainBackslashNameDollar(string name)
     {
-        Assert.That(ServiceAccount.FromInstaller(), Is.Not.Null);
-        Assert.That(ServiceAccount.FromInstaller(User), Is.Not.Null);
+        Assert.ThrowsExactly<ArgumentException>(() => ServiceAccount.ManagedServiceAccount(name));
+    }
+
+    [Test]
+    public async Task FromInstaller_AcceptsNoDefaultOrADefaultUser()
+    {
+        await Assert.That(ServiceAccount.FromInstaller()).IsNotNull();
+        await Assert.That(ServiceAccount.FromInstaller(User)).IsNotNull();
     }
 
     // ---- reserved flags ----
 
-    [TestCase("service-account")]
-    [TestCase("--service-account")]
-    [TestCase("service-password-file")]
-    [TestCase("--service-password-file")]
-    public void TheServiceAccountFlags_AreReserved(string name)
+    [Test]
+    [Arguments("service-account")]
+    [Arguments("--service-account")]
+    [Arguments("service-password-file")]
+    [Arguments("--service-password-file")]
+    public async Task TheServiceAccountFlags_AreReserved(string name)
     {
         var builder = App();
         builder.AddCliFlag<string>(name, defaultValue: "");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("reserved"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("reserved");
     }
 
     [Test]
-    public void APlainServicePasswordFlag_IsNotReserved_ItSimplyDoesNotExist()
+    public async Task APlainServicePasswordFlag_IsNotReserved_ItSimplyDoesNotExist()
     {
-        Assert.That(ReservedCliFlags.All, Does.Contain("--service-account").And.Contain("--service-password-file"));
-        Assert.That(ReservedCliFlags.All, Does.Not.Contain("--service-password"));
+        await Assert.That(ReservedCliFlags.All).Contains("--service-account").And.Contains("--service-password-file");
+        await Assert.That(ReservedCliFlags.All).DoesNotContain("--service-password");
     }
 
     // ---- PasswordInput ----
 
     [Test]
-    public void PageBuilder_PasswordInput_AddsAMaskedWidget()
+    public async Task PageBuilder_PasswordInput_AddsAMaskedWidget()
     {
         var spec = new PageBuilder("p").PasswordInput("pw", "Password:").Build();
 
         var widget = spec.Widgets.OfType<PasswordInput>().Single();
-        Assert.That(widget.Id, Is.EqualTo("pw"));
-        Assert.That(widget.Label, Is.EqualTo("Password:"));
+        await Assert.That(widget.Id).IsEqualTo("pw");
+        await Assert.That(widget.Label).IsEqualTo("Password:");
     }
 
     [Test]
-    public void MapCliFlag_OntoAPasswordInput_IsRefusedByBuild()
+    public async Task MapCliFlag_OntoAPasswordInput_IsRefusedByBuild()
     {
         var builder = App()
             .AddPage("creds", p => p.PasswordInput("pw", "Password:"))
             .AddCliFlag<string>("pw")
             .MapCliFlag("pw", "creds.pw");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain("creds.pw").And.Contain("PasswordInput"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains("creds.pw").And.Contains("PasswordInput");
     }
 
     [Test]
-    public void SeedingAPage_PutsNothingInPageState_ForAPasswordInput()
+    public async Task SeedingAPage_PutsNothingInPageState_ForAPasswordInput()
     {
         var spec = new PageBuilder("p").TextInput("user", "User:", "alice").PasswordInput("pw", "Password:").Build();
         var state = new PageState();
 
         PreviewModeRunner.SeedWidgetDefaults(spec, state);
 
-        Assert.That(state.Snapshot().Keys, Is.EquivalentTo(new[] { "user" }));
+        await Assert.That(state.Snapshot().Keys).IsEquivalentTo(new[] { "user" });
     }
 
     [Test]
-    public void AnEnteredPassword_IsNotReadableThroughPageState_AndIsClearedAfterUse()
+    public async Task AnEnteredPassword_IsNotReadableThroughPageState_AndIsClearedAfterUse()
     {
         var state = new PageState();
         var buffer = Password.ToCharArray();
 
         state.SetSecret("pw", buffer);
 
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That(state.Text("pw"), Is.Empty);
-            Assert.That(state.Get<object?>("pw", null), Is.Null);
-            Assert.That(state.TryGet<object?>("pw", out _), Is.False);
-            Assert.That(state.Snapshot().Keys, Does.Not.Contain("pw"));
-            Assert.That(string.Join("|", state.Snapshot().Values), Does.Not.Contain(Password));
-        });
+            await Assert.That(state.Text("pw")).IsEmpty();
+            await Assert.That(state.Get<object?>("pw", null)).IsNull();
+            await Assert.That(state.TryGet<object?>("pw", out _)).IsFalse();
+            await Assert.That(state.Snapshot().Keys).DoesNotContain("pw");
+            await Assert.That(string.Join("|", state.Snapshot().Values)).DoesNotContain(Password);
+        }
         string? seen = null;
         state.UsePassword("pw", span => seen = new string(span));
-        Assert.That(seen, Is.EqualTo(Password), "the author reads it through UsePassword only");
+        await Assert.That(seen).IsEqualTo(Password).Because("the author reads it through UsePassword only");
 
         state.ClearSecrets();
 
-        Assert.That(buffer, Has.All.EqualTo('\0'), "the buffer is zeroed");
+        await Assert.That(buffer).All(x => Equals(x, '\0')).Because("the buffer is zeroed");
         state.UsePassword("pw", span => seen = new string(span));
-        Assert.That(seen, Is.Empty);
+        await Assert.That(seen).IsEmpty();
     }
 
     // ---- when the built-in page is shown ----
 
     [Test]
-    public void ThePage_IsShownOnAFirstInstall_WhenAServiceUsesFromInstaller()
+    public async Task ThePage_IsShownOnAFirstInstall_WhenAServiceUsesFromInstaller()
     {
         var config = Config(w => w.AddService("App.Svc", s => s.RunAs(ServiceAccount.FromInstaller())));
 
-        Assert.That(ServiceAccountPage.IsShown(config, InstallerMode.FirstInstall, existing: null), Is.True);
+        await Assert.That(ServiceAccountPage.IsShown(config, InstallerMode.FirstInstall, existing: null)).IsTrue();
     }
 
     [Test]
-    public void ThePage_IsNeverShown_WithoutFromInstaller()
+    public async Task ThePage_IsNeverShown_WithoutFromInstaller()
     {
         var config = Config(w => w.AddService("App.Svc", s => s.RunAs(ServiceAccount.ManagedServiceAccount(@"CORP\app$"))));
 
-        Assert.That(ServiceAccountPage.IsShown(config, InstallerMode.FirstInstall, existing: null), Is.False);
+        await Assert.That(ServiceAccountPage.IsShown(config, InstallerMode.FirstInstall, existing: null)).IsFalse();
     }
 
-    [TestCase(InstallerMode.Upgrade)]
-    [TestCase(InstallerMode.Repair)]
-    public void ThePage_IsNotShown_OnUpgradeOrRepair_WhenTheInstallationRecordsACustomAccount(InstallerMode mode)
+    [Test]
+    [Arguments(InstallerMode.Upgrade)]
+    [Arguments(InstallerMode.Repair)]
+    public async Task ThePage_IsNotShown_OnUpgradeOrRepair_WhenTheInstallationRecordsACustomAccount(InstallerMode mode)
     {
         var config = Config(w => w.AddService("App.Svc", s => s.RunAs(ServiceAccount.FromInstaller())));
 
-        Assert.That(ServiceAccountPage.IsShown(config, mode, Existing(User)), Is.False);
+        await Assert.That(ServiceAccountPage.IsShown(config, mode, Existing(User))).IsFalse();
     }
 
-    [TestCase(InstallerMode.Upgrade)]
-    [TestCase(InstallerMode.Repair)]
-    public void ThePage_IsShown_OnUpgradeOrRepair_WhenTheInstallationRecordsAnotherKindOfAccount(InstallerMode mode)
+    [Test]
+    [Arguments(InstallerMode.Upgrade)]
+    [Arguments(InstallerMode.Repair)]
+    public async Task ThePage_IsShown_OnUpgradeOrRepair_WhenTheInstallationRecordsAnotherKindOfAccount(InstallerMode mode)
     {
         var config = Config(w => w.AddService("App.Svc", s => s.RunAs(ServiceAccount.FromInstaller())));
 
-        Assert.That(ServiceAccountPage.IsShown(config, mode, Existing(account: null)), Is.True,
-            "the service ran as LocalSystem before: the installer must ask for the new account");
+        await Assert.That(ServiceAccountPage.IsShown(config, mode, Existing(account: null))).IsTrue().Because("the service ran as LocalSystem before: the installer must ask for the new account");
     }
 
     // ---- the check run on Next ----
@@ -200,10 +202,10 @@ public class ServiceAccountPageTests
         checker.AddUser(User, Password);
         var log = new RecordingLogger(new RecordingSink());
 
-        Assert.That(await Check(checker, log, User, "", ""), Is.Not.Null);
-        Assert.That(await Check(checker, log, User, Password, Password + "x"), Is.Not.Null.And.Contain("match"));
-        Assert.That(await Check(checker, log, "", Password, Password), Is.Not.Null);
-        Assert.That(checker.Checks, Is.EqualTo(0), "no logon is tried until the fields are complete");
+        await Assert.That(await Check(checker, log, User, "", "")).IsNotNull();
+        await Assert.That(await Check(checker, log, User, Password, Password + "x")).IsNotNull().And.Contains("match");
+        await Assert.That(await Check(checker, log, "", Password, Password)).IsNotNull();
+        await Assert.That(checker.Checks).IsEqualTo(0).Because("no logon is tried until the fields are complete");
     }
 
     [Test]
@@ -215,8 +217,8 @@ public class ServiceAccountPageTests
 
         var reason = await Check(checker, log, User, "wrong-one", "wrong-one");
 
-        Assert.That(reason, Is.Not.Null.And.Contain("user name or password").IgnoreCase);
-        Assert.That(checker.Checks, Is.EqualTo(1));
+        await Assert.That(reason).IsNotNull().And.Contains("user name or password").IgnoringCase();
+        await Assert.That(checker.Checks).IsEqualTo(1);
     }
 
     [Test]
@@ -225,7 +227,7 @@ public class ServiceAccountPageTests
         var checker = new FakeCredentialChecker();
         checker.AddUser(User, Password);
 
-        Assert.That(await Check(checker, new RecordingLogger(new RecordingSink()), User, Password, Password), Is.Null);
+        await Assert.That(await Check(checker, new RecordingLogger(new RecordingSink()), User, Password, Password)).IsNull();
     }
 
     [Test]
@@ -238,8 +240,8 @@ public class ServiceAccountPageTests
 
         var reason = await Check(checker, new RecordingLogger(sink), User, Password, Password);
 
-        Assert.That(reason, Is.Null, "a refusal other than a bad user name or password does not block");
-        Assert.That(sink.Entries.Select(e => e.Message), Has.Some.Contain(User));
+        await Assert.That(reason).IsNull().Because("a refusal other than a bad user name or password does not block");
+        await Assert.That(sink.Entries.Select(e => e.Message)).Contains(x => x.Contains(User, StringComparison.Ordinal));
     }
 
     [Test]
@@ -254,6 +256,6 @@ public class ServiceAccountPageTests
         checker.DenyLogonType(User);
         await Check(checker, log, User, Password, Password);
 
-        Assert.That(string.Join("\n", sink.Entries.Select(e => e.Message + " " + e.Exception)), Does.Not.Contain(Password));
+        await Assert.That(string.Join("\n", sink.Entries.Select(e => e.Message + " " + e.Exception))).DoesNotContain(Password);
     }
 }

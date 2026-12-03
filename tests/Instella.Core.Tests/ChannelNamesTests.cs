@@ -1,43 +1,46 @@
 using Instella.Core.Wire;
-using NUnit.Framework;
 
 namespace Instella.Core.Tests;
 
-[TestFixture]
 public class ChannelNamesTests
 {
-    [TestCase("stable", "stable")]
-    [TestCase("Beta", "beta")]
-    [TestCase(" rc-2 ", "rc-2")]
-    [TestCase("a", "a")]
-    [TestCase("abcdefghijklmnopqrstuvwxyz012345", "abcdefghijklmnopqrstuvwxyz012345")]
-    public void Accepted(string input, string expected)
-    {
-        Assert.That(ChannelNames.TryNormalize(input, out var channel), Is.True);
-        Assert.That(channel, Is.EqualTo(expected));
-        Assert.That(ChannelNames.IsValid(input), Is.True);
-    }
+    // Read through a call so the value is checked at run time; asserting a constant directly is refused by the analyzer.
+    private static T Frozen<T>(T value) => value;
 
-    [TestCase("")]
-    [TestCase("   ")]
-    [TestCase("-beta")]
-    [TestCase("beta-")]
-    [TestCase("be_ta")]
-    [TestCase("bêta")]
-    [TestCase("be ta")]
-    [TestCase("abcdefghijklmnopqrstuvwxyz0123456")]
-    [TestCase(null)]
-    public void Rejected(string? input)
+    [Test]
+    [Arguments("stable", "stable")]
+    [Arguments("Beta", "beta")]
+    [Arguments(" rc-2 ", "rc-2")]
+    [Arguments("a", "a")]
+    [Arguments("abcdefghijklmnopqrstuvwxyz012345", "abcdefghijklmnopqrstuvwxyz012345")]
+    public async Task Accepted(string input, string expected)
     {
-        Assert.That(ChannelNames.TryNormalize(input, out var channel), Is.False);
-        Assert.That(channel, Is.Null);
+        await Assert.That(ChannelNames.TryNormalize(input, out var channel)).IsTrue();
+        await Assert.That(channel).IsEqualTo(expected);
+        await Assert.That(ChannelNames.IsValid(input)).IsTrue();
     }
 
     [Test]
-    public void Constants()
+    [Arguments("")]
+    [Arguments("   ")]
+    [Arguments("-beta")]
+    [Arguments("beta-")]
+    [Arguments("be_ta")]
+    [Arguments("bêta")]
+    [Arguments("be ta")]
+    [Arguments("abcdefghijklmnopqrstuvwxyz0123456")]
+    [Arguments(null)]
+    public async Task Rejected(string? input)
     {
-        Assert.That(ChannelNames.Stable, Is.EqualTo("stable"));
-        Assert.That(ChannelNames.IsValid(ChannelNames.Stable), Is.True);
-        Assert.That(ChannelNames.MaxLength, Is.EqualTo(32));
+        await Assert.That(ChannelNames.TryNormalize(input, out var channel)).IsFalse();
+        await Assert.That(channel).IsNull();
+    }
+
+    [Test]
+    public async Task Constants()
+    {
+        await Assert.That(ChannelNames.Stable).IsEqualTo("stable");
+        await Assert.That(ChannelNames.IsValid(ChannelNames.Stable)).IsTrue();
+        await Assert.That(Frozen(ChannelNames.MaxLength)).IsEqualTo(32);
     }
 }

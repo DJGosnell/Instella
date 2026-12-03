@@ -13,12 +13,12 @@ using Instella.Installer.Runtime.Installation.Builders;
 using Instella.Installer.Runtime.Runners;
 using Instella.Installer.Runtime.UI.Widgets;
 using Instella.Installer.Testing;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
 /// <summary>Cancel rollback, CLI plumbing into steps, silent-mode semantics.</summary>
-[TestFixture]
+[NotInParallel(["Statics", "Console"])]
 public class RuntimeCorrectnessTests
 {
     // ---- 6.1 Rollback must not inherit a cancelled token ----
@@ -68,11 +68,11 @@ public class RuntimeCorrectnessTests
 
         var result = await new StepExecutor([register, cancel]).ExecuteAsync(withFake, null, cts.Token);
 
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error, Is.EqualTo("Installation cancelled"));
-        Assert.That(result.Warnings, Is.Empty, "rollback must not fail because the install token was cancelled");
-        Assert.That(platform.ShortcutsRemoved, Does.Contain(shortcut));
-        Assert.That(platform.UninstallEntriesRemoved, Does.Contain(("com.app", true)));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error).IsEqualTo("Installation cancelled");
+        await Assert.That(result.Warnings).IsEmpty().Because("rollback must not fail because the install token was cancelled");
+        await Assert.That(platform.ShortcutsRemoved).Contains(shortcut);
+        await Assert.That(platform.UninstallEntriesRemoved).Contains(("com.app", true));
     }
 
     // ---- 6.2 CLI flags reach steps; MapCliFlag is validated at Build() ----
@@ -82,9 +82,9 @@ public class RuntimeCorrectnessTests
     {
         var installer = InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0)).Build();
         var (exit, output) = await CaptureConsoleAsync(() => installer.RunAsync(["--install", "--definitely-not-a-flag"]));
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
-        Assert.That(output, Does.Contain("--definitely-not-a-flag"), "the error names the flag");
-        Assert.That(output, Does.Contain("Usage:").And.Contain("--silent"), "followed by the help text");
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
+        await Assert.That(output).Contains("--definitely-not-a-flag").Because("the error names the flag");
+        await Assert.That(output).Contains("Usage:").And.Contains("--silent").Because("followed by the help text");
     }
 
     [Test]
@@ -117,8 +117,8 @@ public class RuntimeCorrectnessTests
             var exit = await installer.RunAsync(["--install", "--silent", "--path", Path.Combine(dir, "app")],
                 new InstallerServices(new FakePlatformServices(), new InMemoryFileSystem(), handler), CancellationToken.None);
 
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallIntegrityFailed));
-            Assert.That(handler.Calls, Is.Zero, "no network access was attempted");
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallIntegrityFailed);
+            await Assert.That(handler.Calls).IsZero().Because("no network access was attempted");
         }
         finally
         {
@@ -127,21 +127,12 @@ public class RuntimeCorrectnessTests
         }
     }
 
+    // TUnit captures each test's console output; overwriting Console.Out would break that capture.
     private static async Task<(int Exit, string Output)> CaptureConsoleAsync(Func<Task<int>> run)
     {
-        var (stdout, stderr) = (Console.Out, Console.Error);
-        using var capture = new StringWriter();
-        Console.SetOut(capture);
-        Console.SetError(capture);
-        try
-        {
-            return (await run(), capture.ToString());
-        }
-        finally
-        {
-            Console.SetOut(stdout);
-            Console.SetError(stderr);
-        }
+        var exit = await run();
+        var test = TestContext.Current!;
+        return (exit, test.GetStandardOutput() + test.GetErrorOutput());
     }
 
     private sealed class CountingHandler : HttpMessageHandler
@@ -161,25 +152,26 @@ public class RuntimeCorrectnessTests
         var installer = InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0))
             .AddCliFlag<int>("seats", 1).Build();
         var exit = await installer.RunAsync(["--install", "--seats", "many"]);
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.UsageInvalidArgs));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.UsageInvalidArgs);
     }
 
     [Test]
-    public void StrictParse_AcceptsReservedAndDeclaredFlags_AndStopsAtExtraArgs()
+    public async Task StrictParse_AcceptsReservedAndDeclaredFlags_AndStopsAtExtraArgs()
     {
         var flags = new[] { new CliFlagSpec("seats", typeof(int), 1, null, null) };
         var cli = CliArgParser.Parse(
             ["--update", "--app-path", @"C:\x", "--seats=3", "--silent", "--extra-args", "--anything-goes"], flags, strict: true);
-        Assert.That(cli.Get<int>("seats"), Is.EqualTo(3));
-        Assert.That(cli.IsSilent, Is.True);
+        await Assert.That(cli.Get<int>("seats")).IsEqualTo(3);
+        await Assert.That(cli.IsSilent).IsTrue();
     }
 
-    [TestCase("undeclared", "welcome.agree", "not declared")]
-    [TestCase("accept", "nosuchpage.agree", "no page 'nosuchpage'")]
-    [TestCase("accept", "welcome.nosuchwidget", "has no widget")]
-    [TestCase("accept", "name", "cannot fill a TextInput")]
-    [TestCase("accept", "dup", "ambiguous")]
-    public void MapCliFlag_IsValidatedAtBuild(string mappedFlag, string key, string expected)
+    [Test]
+    [Arguments("undeclared", "welcome.agree", "not declared")]
+    [Arguments("accept", "nosuchpage.agree", "no page 'nosuchpage'")]
+    [Arguments("accept", "welcome.nosuchwidget", "has no widget")]
+    [Arguments("accept", "name", "cannot fill a TextInput")]
+    [Arguments("accept", "dup", "ambiguous")]
+    public async Task MapCliFlag_IsValidatedAtBuild(string mappedFlag, string key, string expected)
     {
         var builder = InstellaInstaller.Create().WithApp("App", "com.app", new Version(1, 0))
             .AddCliFlag<bool>("accept", false)
@@ -187,20 +179,20 @@ public class RuntimeCorrectnessTests
             .AddPage("other", p => p.CheckBox("dup", "d"))
             .MapCliFlag(mappedFlag, key);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => builder.Build());
-        Assert.That(ex!.Message, Does.Contain(expected));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
+        await Assert.That(ex!.Message).Contains(expected);
     }
 
     [Test]
-    public void MapCliFlag_UnqualifiedUniqueKey_ResolvesToPageAndWidget()
+    public async Task MapCliFlag_UnqualifiedUniqueKey_ResolvesToPageAndWidget()
     {
         var config = Config(b => b.AddCliFlag<bool>("accept", false).MapCliFlag("accept", "agree")
             .AddPage("welcome", p => p.CheckBox("agree", "I agree")));
-        Assert.That(config.DeclaredCliFlags.Single().MapsTo, Is.EqualTo("welcome.agree"));
+        await Assert.That(config.DeclaredCliFlags.Single().MapsTo).IsEqualTo("welcome.agree");
     }
 
     [Test]
-    public void MappedFlag_PrefillsPageState()
+    public async Task MappedFlag_PrefillsPageState()
     {
         var config = Config(b => b.AddCliFlag<string>("edition", "").MapCliFlag("edition", "setup.edition")
             .AddPage("setup", p => p.Dropdown("edition", "Edition", "Home", "Pro")));
@@ -209,18 +201,18 @@ public class RuntimeCorrectnessTests
 
         PageFlow.InitializeState(config.Pages.Single(), state, cli, config.DeclaredCliFlags);
 
-        Assert.That(state.Text("edition"), Is.EqualTo("Pro"));
+        await Assert.That(state.Text("edition")).IsEqualTo("Pro");
     }
 
     // ---- 6.3 Silent mode answers pages or exits 14 ----
 
     [Test]
-    public void Silent_LicenceGateWithoutFlag_Throws_NamingPageAndFlag()
+    public async Task Silent_LicenceGateWithoutFlag_Throws_NamingPageAndFlag()
     {
         var config = LicenceConfig();
-        var ex = Assert.ThrowsAsync<SilentMissingStateException>(() => ResolveSilent(config, []));
-        Assert.That(ex!.Message, Does.Contain("page 'license'"));
-        Assert.That(ex.Message, Does.Contain("--accept-license"));
+        var ex = await Assert.ThrowsExactlyAsync<SilentMissingStateException>(() => ResolveSilent(config, []));
+        await Assert.That(ex!.Message).Contains("page 'license'");
+        await Assert.That(ex.Message).Contains("--accept-license");
     }
 
     [Test]
@@ -228,17 +220,17 @@ public class RuntimeCorrectnessTests
     {
         var config = LicenceConfig();
         var pages = await ResolveSilent(config, ["--accept-license"]);
-        Assert.That(pages["license"].Bool("agree"), Is.True);
+        await Assert.That(pages["license"].Bool("agree")).IsTrue();
     }
 
     [Test]
-    public void Silent_OnValidateFailure_Blocks()
+    public async Task Silent_OnValidateFailure_Blocks()
     {
         var config = Config(b => b.AddCliFlag<string>("key", "").MapCliFlag("key", "reg.key")
             .AddPage("reg", p => p.TextInput("key", "Key")
                 .OnValidate(s => s.Text("key").StartsWith("K-") ? ValidationResult.Ok : ValidationResult.Fail("key must start with K-"))));
-        var ex = Assert.ThrowsAsync<SilentMissingStateException>(() => ResolveSilent(config, ["--key", "nope"]));
-        Assert.That(ex!.Message, Does.Contain("key must start with K-"));
+        var ex = await Assert.ThrowsExactlyAsync<SilentMissingStateException>(() => ResolveSilent(config, ["--key", "nope"]));
+        await Assert.That(ex!.Message).Contains("key must start with K-");
     }
 
     [Test]
@@ -253,7 +245,7 @@ public class RuntimeCorrectnessTests
 
         await ResolveSilent(config, []);
 
-        Assert.That(calls, Is.EqualTo(new[] { "enter", "leave" }));
+        await Assert.That(calls).IsEquivalentTo(new[] { "enter", "leave" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -269,7 +261,7 @@ public class RuntimeCorrectnessTests
 
         var exit = await runner.RunAsync(dispatch, CancellationToken.None);
 
-        Assert.That(exit, Is.EqualTo(InstellaExitCode.InstallSilentMissingState));
+        await Assert.That(exit).IsEqualTo(InstellaExitCode.InstallSilentMissingState);
     }
 
     // ---- helpers ----
@@ -307,8 +299,7 @@ public class RuntimeCorrectnessTests
 }
 
 /// <summary>A harness run never reaches the host's platform services.</summary>
-[TestFixture]
-[NonParallelizable]
+[NotInParallel("Statics")]
 public class HarnessIsolationTests
 {
     [Test]
@@ -331,9 +322,9 @@ public class HarnessIsolationTests
 
             var exit = await harness.RunFullAsync();
 
-            Assert.That(realRequests, Is.Zero);
+            await Assert.That(realRequests).IsZero();
             // No embedded payload and no server: the run fails cleanly on the fakes.
-            Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
+            await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
         }
         finally
         {
@@ -358,10 +349,10 @@ public class HarnessIsolationTests
 
             var exit = await harness.RunFullAsync();
 
-            Assert.That(harness.Elevation.RelaunchRequests, Has.Count.EqualTo(1), "one elevated relaunch, recorded by the fake");
-            Assert.That(harness.Elevation.RelaunchRequests[0], Does.Contain("--elevated-child").And.Contain("--scope"));
-            Assert.That(exit, Is.EqualTo(0), "the fake's elevated copy exited 0");
-            Assert.That(harness.ShownMessages, Is.Empty);
+            await Assert.That(harness.Elevation.RelaunchRequests).Count().IsEqualTo(1).Because("one elevated relaunch, recorded by the fake");
+            await Assert.That(harness.Elevation.RelaunchRequests[0]).Contains("--elevated-child").And.Contains("--scope");
+            await Assert.That(exit).IsEqualTo(0).Because("the fake's elevated copy exited 0");
+            await Assert.That(harness.ShownMessages).IsEmpty();
         }
         finally
         {
@@ -382,7 +373,7 @@ public class HarnessIsolationTests
         var exit = await harness.RunFullAsync();
 
         // The wizard's host factory throws: the catch-all reports it, and no window opens.
-        Assert.That(exit, Is.EqualTo((int)InstellaExitCode.InstallGeneralFailure));
-        Assert.That(harness.ShownMessages.Single(), Does.Contain("interactive UI requested in a harness run"));
+        await Assert.That(exit).IsEqualTo((int)InstellaExitCode.InstallGeneralFailure);
+        await Assert.That(harness.ShownMessages.Single()).Contains("interactive UI requested in a harness run");
     }
 }

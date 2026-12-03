@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Instella.Core.FileSystem;
 using Instella.Core.Installation;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Core.Tests.ExternalFiles;
 
@@ -10,15 +10,14 @@ namespace Instella.Core.Tests.ExternalFiles;
 /// there are none, the manifest version stays 4, and a writer that predates it keeps it as an
 /// unknown field.
 /// </summary>
-[TestFixture]
 public class InstalledManifestExternalFilesTests
 {
     private string _dir = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _dir = Directory.CreateTempSubdirectory("instella-manifest-ext-").FullName;
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => Directory.Delete(_dir, recursive: true);
 
     private static InstalledManifest Manifest(IReadOnlyList<ManifestExternalFile>? external) => new()
@@ -48,21 +47,21 @@ public class InstalledManifestExternalFilesTests
         await writer.WriteAsync(_dir, Manifest([Model, SharedData]), CancellationToken.None);
 
         var json = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(_dir, ".instella-manifest.json")))!;
-        Assert.That((int)json["manifestVersion"]!, Is.EqualTo(4));
+        await Assert.That((int)json["manifestVersion"]!).IsEqualTo(4);
         var first = json["externalFiles"]![0]!;
-        Assert.Multiple(() =>
+        using (Assert.Multiple())
         {
-            Assert.That((string?)first["name"], Is.EqualTo("Example LLM"));
-            Assert.That((string?)first["folder"], Is.EqualTo("LocalAppData"));
-            Assert.That((string?)first["path"], Is.EqualTo("ExampleCorp/models/llm.gguf"));
-            Assert.That((string?)first["sha256"], Is.EqualTo(new string('a', 64)));
-            Assert.That((long)first["size"]!, Is.EqualTo(5_000_000_000L));
-            Assert.That((bool)first["shared"]!, Is.False);
-        });
+            await Assert.That((string?)first["name"]).IsEqualTo("Example LLM");
+            await Assert.That((string?)first["folder"]).IsEqualTo("LocalAppData");
+            await Assert.That((string?)first["path"]).IsEqualTo("ExampleCorp/models/llm.gguf");
+            await Assert.That((string?)first["sha256"]).IsEqualTo(new string('a', 64));
+            await Assert.That((long)first["size"]!).IsEqualTo(5_000_000_000L);
+            await Assert.That((bool)first["shared"]!).IsFalse();
+        }
 
         var read = await writer.ReadAsync(_dir, CancellationToken.None);
-        Assert.That(read, Is.Not.Null);
-        Assert.That(read!.ExternalFiles, Is.EqualTo(new[] { Model, SharedData }));
+        await Assert.That(read).IsNotNull();
+        await Assert.That(read!.ExternalFiles).IsEquivalentTo(new[] { Model, SharedData }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -72,8 +71,8 @@ public class InstalledManifestExternalFilesTests
         await writer.WriteAsync(_dir, Manifest(null), CancellationToken.None);
 
         var text = await File.ReadAllTextAsync(Path.Combine(_dir, ".instella-manifest.json"));
-        Assert.That(text, Does.Not.Contain("externalFiles"));
-        Assert.That((await writer.ReadAsync(_dir, CancellationToken.None))!.ExternalFiles, Is.Null);
+        await Assert.That(text).DoesNotContain("externalFiles");
+        await Assert.That((await writer.ReadAsync(_dir, CancellationToken.None))!.ExternalFiles).IsNull();
     }
 
     [Test]
@@ -91,8 +90,8 @@ public class InstalledManifestExternalFilesTests
         await writer.WriteAsync(_dir, read with { Version = new Version(1, 2, 4) }, CancellationToken.None);
 
         var after = JsonNode.Parse(await File.ReadAllTextAsync(path))!;
-        Assert.That(after["laterField"]!.ToJsonString(), Is.EqualTo("[1,2]"));
-        Assert.That((await writer.ReadAsync(_dir, CancellationToken.None))!.ExternalFiles, Is.EqualTo(new[] { Model }));
+        await Assert.That(after["laterField"]!.ToJsonString()).IsEqualTo("[1,2]");
+        await Assert.That((await writer.ReadAsync(_dir, CancellationToken.None))!.ExternalFiles).IsEquivalentTo(new[] { Model }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -103,11 +102,11 @@ public class InstalledManifestExternalFilesTests
         await writer.WriteAsync(_dir, Manifest([Model]), CancellationToken.None);
         var path = Path.Combine(_dir, ".instella-manifest.json");
         var node = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
-        Assert.That(node.Remove("externalFiles"), Is.True);
+        await Assert.That(node.Remove("externalFiles")).IsTrue();
         await File.WriteAllTextAsync(path, node.ToJsonString());
 
         var read = await new InstallManifestWriter(RealFileSystem.Instance).ReadAsync(_dir, CancellationToken.None);
-        Assert.That(read, Is.Not.Null);
-        Assert.That(read!.ExternalFiles, Is.Null);
+        await Assert.That(read).IsNotNull();
+        await Assert.That(read!.ExternalFiles).IsNull();
     }
 }

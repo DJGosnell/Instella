@@ -3,12 +3,10 @@ using Instella.Core.Wire;
 using Instella.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Contract.Tests;
 
 /// <summary>An IPv4 client seen as IPv4-mapped IPv6 is the same client for bans.</summary>
-[TestFixture]
 public sealed class IpAddressContractTests
 {
     [Test]
@@ -19,7 +17,7 @@ public sealed class IpAddressContractTests
 
         using var response = await server.CreateClient().GetAsync($"{ApiRoutes.Prefix}/{ApiRoutes.Packages}");
 
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Forbidden);
     }
 
     [Test]
@@ -29,19 +27,19 @@ public sealed class IpAddressContractTests
 
         await BanAsync(server, "::ffff:198.51.100.7");
 
-        Assert.That(await server.QueryAsync(db => db.IpBans.Select(b => b.IpAddress).SingleAsync()), Is.EqualTo("198.51.100.7"));
+        await Assert.That(await server.QueryAsync(db => db.IpBans.Select(b => b.IpAddress).SingleAsync())).IsEqualTo("198.51.100.7");
         using var response = await server.CreateClient().GetAsync($"{ApiRoutes.Prefix}/{ApiRoutes.Packages}");
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "and it bans the IPv4 client");
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Forbidden).Because("and it bans the IPv4 client");
     }
 
     [Test]
-    public void ABanOnSomethingThatIsNotAnAddress_IsRefused()
+    public async Task ABanOnSomethingThatIsNotAnAddress_IsRefused()
     {
         using var server = new ContractServer();
 
-        var ex = Assert.ThrowsAsync<ArgumentException>(() => BanAsync(server, "abc"));
+        var ex = await Assert.ThrowsExactlyAsync<ArgumentException>(() => BanAsync(server, "abc"));
 
-        Assert.That(ex!.Message, Does.StartWith("'abc' is not an IP address"));
+        await Assert.That(ex!.Message).StartsWith("'abc' is not an IP address");
     }
 
     private static async Task BanAsync(ContractServer server, string address)

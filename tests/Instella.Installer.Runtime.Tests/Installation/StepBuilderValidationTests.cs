@@ -2,43 +2,41 @@ using System;
 using System.Threading.Tasks;
 using Instella.Core.Installation;
 using Instella.Installer.Runtime.Installation.Builders;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
-[TestFixture]
 public class StepBuilderValidationTests
 {
     [Test]
-    public void Build_Throws_When_Execute_Not_Set()
+    public async Task Build_Throws_When_Execute_Not_Set()
     {
         var sb = StepBuilder.Create("step-a")
             .UseTrackedRollback();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => sb.Build());
-        Assert.That(ex!.Message, Does.Contain("Execute"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => sb.Build());
+        await Assert.That(ex!.Message).Contains("Execute");
     }
 
     [Test]
-    public void Build_Throws_When_No_Rollback_Mode_Chosen()
+    public async Task Build_Throws_When_No_Rollback_Mode_Chosen()
     {
         var sb = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => sb.Build());
-        Assert.That(ex!.Message, Does.Contain("exactly one"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => sb.Build());
+        await Assert.That(ex!.Message).Contains("exactly one");
     }
 
     [Test]
-    public void Build_Throws_When_Rollback_And_UseTrackedRollback_Both_Chosen()
+    public async Task Build_Throws_When_Rollback_And_UseTrackedRollback_Both_Chosen()
     {
         var sb = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
             .Rollback((ctx, ct) => Task.CompletedTask)
             .UseTrackedRollback();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => sb.Build());
-        Assert.That(ex!.Message, Does.Contain("mutually exclusive"));
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(() => sb.Build());
+        await Assert.That(ex!.Message).Contains("mutually exclusive");
     }
 
     [Test]
@@ -49,7 +47,7 @@ public class StepBuilderValidationTests
             .Rollback((ctx, ct) => Task.CompletedTask)
             .NoRollbackNeeded("safe");
 
-        Assert.Throws<InvalidOperationException>(() => sb.Build());
+        Assert.ThrowsExactly<InvalidOperationException>(() => sb.Build());
     }
 
     [Test]
@@ -61,41 +59,41 @@ public class StepBuilderValidationTests
             .UseTrackedRollback()
             .NoRollbackNeeded("safe");
 
-        Assert.Throws<InvalidOperationException>(() => sb.Build());
+        Assert.ThrowsExactly<InvalidOperationException>(() => sb.Build());
     }
 
     [Test]
-    public void Build_Succeeds_With_Explicit_Rollback()
+    public async Task Build_Succeeds_With_Explicit_Rollback()
     {
         var sb = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
             .Rollback((ctx, ct) => Task.CompletedTask);
 
         var spec = sb.Build();
-        Assert.That(spec.Name, Is.EqualTo("step-a"));
-        Assert.That(spec.RollbackMode, Is.EqualTo(RollbackMode.Explicit));
+        await Assert.That(spec.Name).IsEqualTo("step-a");
+        await Assert.That(spec.RollbackMode).IsEqualTo(RollbackMode.Explicit);
     }
 
     [Test]
-    public void Build_Succeeds_With_UseTrackedRollback()
+    public async Task Build_Succeeds_With_UseTrackedRollback()
     {
         var spec = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
             .UseTrackedRollback()
             .Build();
 
-        Assert.That(spec.RollbackMode, Is.EqualTo(RollbackMode.Tracked));
+        await Assert.That(spec.RollbackMode).IsEqualTo(RollbackMode.Tracked);
     }
 
     [Test]
-    public void Build_Succeeds_With_NoRollbackNeeded()
+    public async Task Build_Succeeds_With_NoRollbackNeeded()
     {
         var spec = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
             .NoRollbackNeeded("idempotent log line");
 
         var built = spec.Build();
-        Assert.That(built.RollbackMode, Is.EqualTo(RollbackMode.None));
+        await Assert.That(built.RollbackMode).IsEqualTo(RollbackMode.None);
     }
 
     [Test]
@@ -104,7 +102,7 @@ public class StepBuilderValidationTests
         var sb = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok));
 
-        Assert.Throws<ArgumentException>(() => sb.NoRollbackNeeded(""));
+        Assert.ThrowsExactly<ArgumentException>(() => sb.NoRollbackNeeded(""));
     }
 
     [Test]
@@ -113,11 +111,11 @@ public class StepBuilderValidationTests
         var sb = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok));
 
-        Assert.Throws<ArgumentException>(() => sb.PointOfNoReturn(""));
+        Assert.ThrowsExactly<ArgumentException>(() => sb.PointOfNoReturn(""));
     }
 
     [Test]
-    public void PointOfNoReturn_Surfaces_On_Spec()
+    public async Task PointOfNoReturn_Surfaces_On_Spec()
     {
         var spec = StepBuilder.Create("step-a")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
@@ -125,28 +123,28 @@ public class StepBuilderValidationTests
             .PointOfNoReturn("payload extracted")
             .Build();
 
-        Assert.That(spec.IsPointOfNoReturn, Is.True);
-        Assert.That(spec.PointOfNoReturnReason, Is.EqualTo("payload extracted"));
+        await Assert.That(spec.IsPointOfNoReturn).IsTrue();
+        await Assert.That(spec.PointOfNoReturnReason).IsEqualTo("payload extracted");
     }
 
     [Test]
     public void Constructor_Rejects_Empty_Name()
     {
-        Assert.Throws<ArgumentException>(() => StepBuilder.Create(""));
+        Assert.ThrowsExactly<ArgumentException>(() => StepBuilder.Create(""));
     }
 
     [Test]
-    public void Stage_And_Weight_Defaults_And_Overrides()
+    public async Task Stage_And_Weight_Defaults_And_Overrides()
     {
         var defaultSpec = StepBuilder.Create("default")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
             .NoRollbackNeeded("n/a")
             .Build();
-        Assert.Multiple(() =>
-        {
-            Assert.That(defaultSpec.Stage, Is.EqualTo(InstallStage.Register));
-            Assert.That(defaultSpec.Weight, Is.EqualTo(1));
-        });
+        using (Assert.Multiple())
+{
+            await Assert.That(defaultSpec.Stage).IsEqualTo(InstallStage.Register);
+            await Assert.That(defaultSpec.Weight).IsEqualTo(1);
+        }
 
         var overridden = StepBuilder.Create("override")
             .InStage(InstallStage.Finalize)
@@ -154,15 +152,15 @@ public class StepBuilderValidationTests
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
             .NoRollbackNeeded("n/a")
             .Build();
-        Assert.Multiple(() =>
-        {
-            Assert.That(overridden.Stage, Is.EqualTo(InstallStage.Finalize));
-            Assert.That(overridden.Weight, Is.EqualTo(7));
-        });
+        using (Assert.Multiple())
+{
+            await Assert.That(overridden.Stage).IsEqualTo(InstallStage.Finalize);
+            await Assert.That(overridden.Weight).IsEqualTo(7);
+        }
     }
 
     [Test]
-    public void When_Predicate_Defaults_To_Always_Run()
+    public async Task When_Predicate_Defaults_To_Always_Run()
     {
         var spec = StepBuilder.Create("step")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
@@ -171,11 +169,11 @@ public class StepBuilderValidationTests
         // We don't have an InstallContext here — verify by checking that with no When predicate,
         // ShouldRun returns true even with a null-ish context. Use a real one via TestContextBuilder.
         var ctx = new TestContextBuilder().Build();
-        Assert.That(spec.ShouldRun(ctx), Is.True);
+        await Assert.That(spec.ShouldRun(ctx)).IsTrue();
     }
 
     [Test]
-    public void When_Predicate_Skips_Step()
+    public async Task When_Predicate_Skips_Step()
     {
         var spec = StepBuilder.Create("step")
             .Execute((ctx, p, ct) => Task.FromResult(StepResult.Ok))
@@ -184,6 +182,6 @@ public class StepBuilderValidationTests
             .Build();
 
         var ctx = new TestContextBuilder().Build();
-        Assert.That(spec.ShouldRun(ctx), Is.False);
+        await Assert.That(spec.ShouldRun(ctx)).IsFalse();
     }
 }

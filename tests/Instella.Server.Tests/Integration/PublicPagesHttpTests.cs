@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Integration;
 
@@ -19,13 +18,12 @@ namespace Instella.Server.Tests.Integration;
 /// The public pages over HTTP against the real app: plain Razor Pages with no script tags, 404s
 /// (also script-free) for private and unknown packages, and the index behind its setting.
 /// </summary>
-[TestFixture]
 public sealed class PublicPagesHttpTests
 {
     private PublicPagesServer _server = null!;
     private HttpClient _client = null!;
 
-    [SetUp]
+    [Before(Test)]
     public async Task SetUp()
     {
         _server = new PublicPagesServer();
@@ -36,7 +34,7 @@ public sealed class PublicPagesHttpTests
         await _server.PublishAsync("com.test.private", "1.0.0", "Secret-1.0.0.exe");
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         _client.Dispose();
@@ -48,27 +46,28 @@ public sealed class PublicPagesHttpTests
     {
         var (status, html) = await Get("/download/com.test.app");
 
-        Assert.That(status, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(html, Does.Contain("<h1>Quick Notes</h1>"));
-        Assert.That(html, Does.Contain("href=\"/api/v1/installer/com.test.app/latest/windows/x64/online\""));
-        Assert.That(html, Does.Contain("download=\"Web-1.0.0.exe\""));
-        Assert.That(html, Does.Contain("/css/public.css"));
-        AssertNoScripts(html);
+        await Assert.That(status).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(html).Contains("<h1>Quick Notes</h1>");
+        await Assert.That(html).Contains("href=\"/api/v1/installer/com.test.app/latest/windows/x64/online\"");
+        await Assert.That(html).Contains("download=\"Web-1.0.0.exe\"");
+        await Assert.That(html).Contains("/css/public.css");
+        await AssertNoScripts(html);
     }
 
-    [TestCase("/download/com.test.private")]
-    [TestCase("/download/com.unknown")]
-    [TestCase("/download/com.test.app?channel=nope")]
-    [TestCase("/download/com.test.app/extra")]
-    [TestCase("/download")]   // the index is off by default
+    [Test]
+    [Arguments("/download/com.test.private")]
+    [Arguments("/download/com.unknown")]
+    [Arguments("/download/com.test.app?channel=nope")]
+    [Arguments("/download/com.test.app/extra")]
+    [Arguments("/download")]   // the index is off by default
     public async Task PrivateUnknownOrOff_Is404_WithAScriptFreePage(string path)
     {
         var (status, html) = await Get(path);
 
-        Assert.That(status, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That(html, Does.Contain("Not found"));
-        Assert.That(html, Does.Not.Contain("Secret Tool"));
-        AssertNoScripts(html);
+        await Assert.That(status).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(html).Contains("Not found");
+        await Assert.That(html).DoesNotContain("Secret Tool");
+        await AssertNoScripts(html);
     }
 
     [Test]
@@ -76,8 +75,8 @@ public sealed class PublicPagesHttpTests
     {
         var (status, html) = await Get("/public-status");
 
-        Assert.That(status, Is.EqualTo(HttpStatusCode.NotFound));
-        AssertNoScripts(html);
+        await Assert.That(status).IsEqualTo(HttpStatusCode.NotFound);
+        await AssertNoScripts(html);
     }
 
     [Test]
@@ -87,15 +86,15 @@ public sealed class PublicPagesHttpTests
 
         var (status, html) = await Get("/download");
 
-        Assert.That(status, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(html, Does.Contain("href=\"/download/com.test.app\""));
-        Assert.That(html, Does.Contain("Quick Notes"));
-        Assert.That(html, Does.Not.Contain("com.test.private"));
-        Assert.That(html, Does.Not.Contain("Secret Tool"));
-        AssertNoScripts(html);
+        await Assert.That(status).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(html).Contains("href=\"/download/com.test.app\"");
+        await Assert.That(html).Contains("Quick Notes");
+        await Assert.That(html).DoesNotContain("com.test.private");
+        await Assert.That(html).DoesNotContain("Secret Tool");
+        await AssertNoScripts(html);
 
         await _server.SetIndexAsync(false);
-        Assert.That((await Get("/download")).Status, Is.EqualTo(HttpStatusCode.NotFound));
+        await Assert.That((await Get("/download")).Status).IsEqualTo(HttpStatusCode.NotFound);
     }
 
     [Test]
@@ -103,8 +102,8 @@ public sealed class PublicPagesHttpTests
     {
         var (status, html) = await Get("/no-such-admin-page");
 
-        Assert.That(status, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That(html, Does.Contain("Page not found"));
+        await Assert.That(status).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(html).Contains("Page not found");
     }
 
     private async Task<(HttpStatusCode Status, string Html)> Get(string path)
@@ -113,10 +112,10 @@ public sealed class PublicPagesHttpTests
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private static void AssertNoScripts(string html)
+    private static async Task AssertNoScripts(string html)
     {
-        Assert.That(html, Does.Not.Contain("<script").IgnoreCase);
-        Assert.That(html, Does.Not.Contain("blazor").IgnoreCase);
+        await Assert.That(html).DoesNotContain("<script").IgnoringCase();
+        await Assert.That(html).DoesNotContain("blazor").IgnoringCase();
     }
 }
 
@@ -171,7 +170,7 @@ internal sealed class PublicPagesServer(string environment = "Development", IRea
             db.ServerSettings.Add(new ServerSettings { LocalBasePath = StoragePath });
             await db.SaveChangesAsync();
         }
-        Assert.That(await scope.ServiceProvider.GetRequiredService<StorageSettingsService>().SetPublicDownloadIndexAsync(enabled), Is.True);
+        await Assert.That(await scope.ServiceProvider.GetRequiredService<StorageSettingsService>().SetPublicDownloadIndexAsync(enabled)).IsTrue();
     }
 
     private static MemoryStream Stream(string s) => new(Encoding.UTF8.GetBytes(s));

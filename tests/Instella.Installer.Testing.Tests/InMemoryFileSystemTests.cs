@@ -1,22 +1,21 @@
 using System.Text;
 using Instella.Core.FileSystem;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Testing.Tests;
 
-[TestFixture]
 public class InMemoryFileSystemTests
 {
     private static readonly string Root = OperatingSystem.IsWindows() ? "C:\\fake\\root" : "/fake/root";
 
     [Test]
-    public void AddFile_then_Exists_roundtrips()
+    public async Task AddFile_then_Exists_roundtrips()
     {
         var fs = new InMemoryFileSystem();
         fs.AddFile(Path.Combine(Root, "a.txt"), "hello"u8.ToArray());
 
-        Assert.That(fs.Exists(Path.Combine(Root, "a.txt")), Is.True);
-        Assert.That(fs.Exists(Path.Combine(Root, "missing.txt")), Is.False);
+        await Assert.That(fs.Exists(Path.Combine(Root, "a.txt"))).IsTrue();
+        await Assert.That(fs.Exists(Path.Combine(Root, "missing.txt"))).IsFalse();
     }
 
     [Test]
@@ -27,11 +26,11 @@ public class InMemoryFileSystemTests
         var payload = new byte[] { 1, 2, 3, 4 };
 
         var write = await fs.WriteAllBytesAsync(path, payload, default);
-        Assert.That(write.Success, Is.True);
+        await Assert.That(write.Success).IsTrue();
 
         var read = await fs.ReadAllBytesAsync(path, default);
-        Assert.That(read.Success, Is.True);
-        Assert.That(read.Value, Is.EqualTo(payload));
+        await Assert.That(read.Success).IsTrue();
+        await Assert.That(read.Value).IsEquivalentTo(payload, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -45,18 +44,18 @@ public class InMemoryFileSystemTests
         payload[0] = 99;
 
         var read = await fs.ReadAllBytesAsync(path, default);
-        Assert.That(read.Value![0], Is.EqualTo(10));
+        await Assert.That(read.Value![0]).IsEqualTo(10);
     }
 
     [Test]
-    public void DirectoryExists_true_for_implied_parents()
+    public async Task DirectoryExists_true_for_implied_parents()
     {
         var fs = new InMemoryFileSystem();
         fs.AddFile(Path.Combine(Root, "nested", "deep", "file.txt"), "x"u8.ToArray());
 
-        Assert.That(fs.DirectoryExists(Path.Combine(Root, "nested")), Is.True);
-        Assert.That(fs.DirectoryExists(Path.Combine(Root, "nested", "deep")), Is.True);
-        Assert.That(fs.DirectoryExists(Path.Combine(Root, "sibling")), Is.False);
+        await Assert.That(fs.DirectoryExists(Path.Combine(Root, "nested"))).IsTrue();
+        await Assert.That(fs.DirectoryExists(Path.Combine(Root, "nested", "deep"))).IsTrue();
+        await Assert.That(fs.DirectoryExists(Path.Combine(Root, "sibling"))).IsFalse();
     }
 
     [Test]
@@ -68,10 +67,10 @@ public class InMemoryFileSystemTests
         fs.AddFile(Path.Combine(Root, "other.txt"), "o"u8.ToArray());
 
         var result = await fs.DeleteDirectoryAsync(Path.Combine(Root, "tree"), recursive: true, default);
-        Assert.That(result.Success, Is.True);
-        Assert.That(fs.Exists(Path.Combine(Root, "tree", "a.txt")), Is.False);
-        Assert.That(fs.Exists(Path.Combine(Root, "tree", "sub", "b.txt")), Is.False);
-        Assert.That(fs.Exists(Path.Combine(Root, "other.txt")), Is.True);
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(fs.Exists(Path.Combine(Root, "tree", "a.txt"))).IsFalse();
+        await Assert.That(fs.Exists(Path.Combine(Root, "tree", "sub", "b.txt"))).IsFalse();
+        await Assert.That(fs.Exists(Path.Combine(Root, "other.txt"))).IsTrue();
     }
 
     [Test]
@@ -84,13 +83,13 @@ public class InMemoryFileSystemTests
         fs.AddFile(dst, "existing"u8.ToArray());
 
         var noOverwrite = await fs.CopyFileAsync(src, dst, overwrite: false, default);
-        Assert.That(noOverwrite.Success, Is.False);
+        await Assert.That(noOverwrite.Success).IsFalse();
 
         var withOverwrite = await fs.CopyFileAsync(src, dst, overwrite: true, default);
-        Assert.That(withOverwrite.Success, Is.True);
+        await Assert.That(withOverwrite.Success).IsTrue();
 
         var read = await fs.ReadAllBytesAsync(dst, default);
-        Assert.That(Encoding.UTF8.GetString(read.Value!), Is.EqualTo("source"));
+        await Assert.That(Encoding.UTF8.GetString(read.Value!)).IsEqualTo("source");
     }
 
     [Test]
@@ -102,9 +101,9 @@ public class InMemoryFileSystemTests
         fs.AddFile(src, "payload"u8.ToArray());
 
         var result = await fs.MoveFileAsync(src, dst, overwrite: false, default);
-        Assert.That(result.Success, Is.True);
-        Assert.That(fs.Exists(src), Is.False);
-        Assert.That(fs.Exists(dst), Is.True);
+        await Assert.That(result.Success).IsTrue();
+        await Assert.That(fs.Exists(src)).IsFalse();
+        await Assert.That(fs.Exists(dst)).IsTrue();
     }
 
     [Test]
@@ -112,8 +111,8 @@ public class InMemoryFileSystemTests
     {
         var fs = new InMemoryFileSystem();
         var result = await fs.ReadAllBytesAsync(Path.Combine(Root, "missing"), default);
-        Assert.That(result.Success, Is.False);
-        Assert.That(result.Error!.Type, Is.EqualTo(FileSystemErrorType.NotFound));
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Error!.Type).IsEqualTo(FileSystemErrorType.NotFound);
     }
 
     [Test]
@@ -123,18 +122,18 @@ public class InMemoryFileSystemTests
         var path = Path.Combine(Root, "stream.bin");
 
         var streamResult = await fs.OpenWriteAsync(path, default);
-        Assert.That(streamResult.Success, Is.True);
+        await Assert.That(streamResult.Success).IsTrue();
         await using (var stream = streamResult.Value!)
         {
             await stream.WriteAsync(new byte[] { 7, 8, 9 }, default);
         }
 
         var read = await fs.ReadAllBytesAsync(path, default);
-        Assert.That(read.Value, Is.EqualTo(new byte[] { 7, 8, 9 }));
+        await Assert.That(read.Value).IsEquivalentTo(new byte[] { 7, 8, 9 }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void EnumerateFiles_nonRecursive_filters_nested_paths()
+    public async Task EnumerateFiles_nonRecursive_filters_nested_paths()
     {
         var fs = new InMemoryFileSystem();
         fs.AddFile(Path.Combine(Root, "a.txt"), "a"u8.ToArray());
@@ -142,14 +141,14 @@ public class InMemoryFileSystemTests
         fs.AddFile(Path.Combine(Root, "nested", "c.txt"), "c"u8.ToArray());
 
         var top = fs.EnumerateFiles(Root, "*", recursive: false).ToList();
-        Assert.That(top.Count, Is.EqualTo(2));
+        await Assert.That(top.Count).IsEqualTo(2);
 
         var all = fs.EnumerateFiles(Root, "*", recursive: true).ToList();
-        Assert.That(all.Count, Is.EqualTo(3));
+        await Assert.That(all.Count).IsEqualTo(3);
     }
 
     [Test]
-    public void EnumerateFiles_honors_glob_pattern()
+    public async Task EnumerateFiles_honors_glob_pattern()
     {
         var fs = new InMemoryFileSystem();
         fs.AddFile(Path.Combine(Root, "a.txt"), "a"u8.ToArray());
@@ -158,9 +157,9 @@ public class InMemoryFileSystemTests
 
         var matches = fs.EnumerateFiles(Root, "*.txt", recursive: false).ToList();
         if (OperatingSystem.IsWindows())
-            Assert.That(matches.Count, Is.EqualTo(2));
+            await Assert.That(matches.Count).IsEqualTo(2);
         else
-            Assert.That(matches.Count, Is.EqualTo(1));
+            await Assert.That(matches.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -170,11 +169,11 @@ public class InMemoryFileSystemTests
         var path = Path.Combine(Root, "hash.bin");
         fs.AddFile(path, "hello"u8.ToArray());
         var hash = await fs.ComputeSha256Async(path, default);
-        Assert.That(hash, Is.EqualTo("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"));
+        await Assert.That(hash).IsEqualTo("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
     }
 
     [Test]
-    public void Snapshot_returns_independent_copy()
+    public async Task Snapshot_returns_independent_copy()
     {
         var fs = new InMemoryFileSystem();
         var path = Path.Combine(Root, "snap.txt");
@@ -183,17 +182,17 @@ public class InMemoryFileSystemTests
         var first = fs.Snapshot();
         fs.AddFile(path, "two"u8.ToArray());
 
-        Assert.That(first.ContainsKey(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))), Is.True);
-        Assert.That(first.Count, Is.EqualTo(1));
-        Assert.That(Encoding.UTF8.GetString(first.Values.First()), Is.EqualTo("one"));
+        await Assert.That(first.ContainsKey(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)))).IsTrue();
+        await Assert.That(first.Count).IsEqualTo(1);
+        await Assert.That(Encoding.UTF8.GetString(first.Values.First())).IsEqualTo("one");
     }
 
     [Test]
-    public void GetFileSize_returns_minus_one_for_missing()
+    public async Task GetFileSize_returns_minus_one_for_missing()
     {
         var fs = new InMemoryFileSystem();
-        Assert.That(fs.GetFileSize(Path.Combine(Root, "none")), Is.EqualTo(-1));
+        await Assert.That(fs.GetFileSize(Path.Combine(Root, "none"))).IsEqualTo(-1);
         fs.AddFile(Path.Combine(Root, "x"), new byte[] { 0, 0, 0 });
-        Assert.That(fs.GetFileSize(Path.Combine(Root, "x")), Is.EqualTo(3));
+        await Assert.That(fs.GetFileSize(Path.Combine(Root, "x"))).IsEqualTo(3);
     }
 }

@@ -1,6 +1,5 @@
 using Instella.Installer.Runtime.UI.MacOS.Widgets;
 using Instella.Installer.Runtime.UI.Widgets;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.UI.MacOS.Widgets;
 
@@ -10,11 +9,10 @@ namespace Instella.Installer.Runtime.Tests.UI.MacOS.Widgets;
 /// target/action wiring and ObjC-runtime class registration are
 /// covered on Apple CI only.
 /// </summary>
-[TestFixture]
 public sealed class CocoaEventPumpTests
 {
     [Test]
-    public void WriteCheckBox_writesBoolToState()
+    public async Task WriteCheckBox_writesBoolToState()
     {
         var state = new PageState();
         var pump = new CocoaEventPump(state);
@@ -22,11 +20,11 @@ public sealed class CocoaEventPumpTests
         var instance = new CocoaWidgetInstance(widget, primaryView: 0, rootView: 0);
 
         pump.WriteCheckBox(instance, isChecked: true);
-        Assert.That(state.Bool("accept"), Is.True);
+        await Assert.That(state.Bool("accept")).IsTrue();
     }
 
     [Test]
-    public void WriteEditText_writesTextForTextInput()
+    public async Task WriteEditText_writesTextForTextInput()
     {
         var state = new PageState();
         var pump = new CocoaEventPump(state);
@@ -34,11 +32,11 @@ public sealed class CocoaEventPumpTests
         var instance = new CocoaWidgetInstance(widget, 0, 0);
 
         pump.WriteEditText(instance, "Ada");
-        Assert.That(state.Text("name"), Is.EqualTo("Ada"));
+        await Assert.That(state.Text("name")).IsEqualTo("Ada");
     }
 
     [Test]
-    public void WriteEditText_writesTextForFolderPicker()
+    public async Task WriteEditText_writesTextForFolderPicker()
     {
         var state = new PageState();
         var pump = new CocoaEventPump(state);
@@ -46,11 +44,11 @@ public sealed class CocoaEventPumpTests
         var instance = new CocoaWidgetInstance(widget, 0, 0);
 
         pump.WriteEditText(instance, "/Applications");
-        Assert.That(state.Text("path"), Is.EqualTo("/Applications"));
+        await Assert.That(state.Text("path")).IsEqualTo("/Applications");
     }
 
     [Test]
-    public void WriteDropdownSelection_writesSelectedOption()
+    public async Task WriteDropdownSelection_writesSelectedOption()
     {
         var state = new PageState();
         var pump = new CocoaEventPump(state);
@@ -58,11 +56,11 @@ public sealed class CocoaEventPumpTests
         var instance = new CocoaWidgetInstance(widget, 0, 0);
 
         pump.WriteDropdownSelection(instance, selectedIndex: 2);
-        Assert.That(state.Text("lang"), Is.EqualTo("de"));
+        await Assert.That(state.Text("lang")).IsEqualTo("de");
     }
 
     [Test]
-    public void WriteDropdownSelection_outOfRange_writesNull()
+    public async Task WriteDropdownSelection_outOfRange_writesNull()
     {
         var state = new PageState();
         var pump = new CocoaEventPump(state);
@@ -70,12 +68,12 @@ public sealed class CocoaEventPumpTests
         var instance = new CocoaWidgetInstance(widget, 0, 0);
 
         pump.WriteDropdownSelection(instance, -1);
-        Assert.That(state.TryGet<string>("lang", out var value), Is.True);
-        Assert.That(value, Is.Null);
+        await Assert.That(state.TryGet<string>("lang", out var value)).IsTrue();
+        await Assert.That(value).IsNull();
     }
 
     [Test]
-    public void WriteRadioSelection_writesOptionValue()
+    public async Task WriteRadioSelection_writesOptionValue()
     {
         var state = new PageState();
         var pump = new CocoaEventPump(state);
@@ -85,11 +83,11 @@ public sealed class CocoaEventPumpTests
         var instance = new CocoaWidgetInstance(widget, 0, 0, radioOptions: bindings);
 
         pump.WriteRadioSelection(instance, optionIndex: 1);
-        Assert.That(state.Text("pick"), Is.EqualTo("b"));
+        await Assert.That(state.Text("pick")).IsEqualTo("b");
     }
 
     [Test]
-    public void RaiseBrowseRequested_invokesSubscribers()
+    public async Task RaiseBrowseRequested_invokesSubscribers()
     {
         var state = new PageState();
         var pump = new CocoaEventPump(state);
@@ -100,13 +98,13 @@ public sealed class CocoaEventPumpTests
         pump.BrowseRequested += inst => raised = inst;
         pump.RaiseBrowseRequested(instance);
 
-        Assert.That(raised, Is.SameAs(instance));
+        await Assert.That(raised).IsSameReferenceAs(instance);
     }
 
     [Test]
-    public void UnregisterControl_isSafeForZeroPointer()
+    public async Task UnregisterControl_isSafeForZeroPointer()
     {
         var pump = new CocoaEventPump(new PageState());
-        Assert.DoesNotThrow(() => pump.UnregisterControl(0));
+        await Assert.That(() => pump.UnregisterControl(0)).ThrowsNothing();
     }
 }

@@ -5,7 +5,6 @@ using Instella.Server.Services;
 using Instella.Server.Tests.Integration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
-using NUnit.Framework;
 
 namespace Instella.Server.Tests.Services;
 
@@ -14,15 +13,14 @@ namespace Instella.Server.Tests.Services;
 /// keys between builds, files and content): deleting a version with files works, reference counts
 /// follow, and blobs go after the commit.
 /// </summary>
-[TestFixture]
 public sealed class VersionDeletionTests
 {
     private ServerTestFixture _fixture = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp() => _fixture = new ServerTestFixture();
 
-    [TearDown]
+    [After(Test)]
     public void TearDown() => _fixture.Dispose();
 
     [Test]
@@ -31,12 +29,12 @@ public sealed class VersionDeletionTests
         await _fixture.SeedPackageAsync();
         var versionId = await UploadAsync("1.0.0", ("app.exe", "app"), ("lib.dll", "lib"));
 
-        Assert.That(await _fixture.PackageService.DeleteVersionAsync(versionId), Is.True);
+        await Assert.That(await _fixture.PackageService.DeleteVersionAsync(versionId)).IsTrue();
 
-        Assert.That(await _fixture.Db.PackageVersions.CountAsync(), Is.Zero);
-        Assert.That(await _fixture.Db.BuildFiles.CountAsync(), Is.Zero);
-        Assert.That(await _fixture.Db.StoredFiles.CountAsync(), Is.Zero, "content no build references is removed");
-        Assert.That(_fixture.Storage.Files, Is.Empty, "and so are its blobs, after the commit");
+        await Assert.That(await _fixture.Db.PackageVersions.CountAsync()).IsZero();
+        await Assert.That(await _fixture.Db.BuildFiles.CountAsync()).IsZero();
+        await Assert.That(await _fixture.Db.StoredFiles.CountAsync()).IsZero().Because("content no build references is removed");
+        await Assert.That(_fixture.Storage.Files).IsEmpty().Because("and so are its blobs, after the commit");
     }
 
     [Test]
@@ -49,9 +47,9 @@ public sealed class VersionDeletionTests
         await _fixture.PackageService.DeleteVersionAsync(v1);
 
         var shared = await _fixture.Db.StoredFiles.SingleAsync(f => f.ContentHash == Sha("shared"));
-        Assert.That(shared.ReferenceCount, Is.EqualTo(1));
-        Assert.That(await _fixture.Db.StoredFiles.AnyAsync(f => f.ContentHash == Sha("v1")), Is.False);
-        Assert.That(_fixture.Storage.Files.Keys, Does.Contain(shared.StoragePath));
+        await Assert.That(shared.ReferenceCount).IsEqualTo(1);
+        await Assert.That(await _fixture.Db.StoredFiles.AnyAsync(f => f.ContentHash == Sha("v1"))).IsFalse();
+        await Assert.That(_fixture.Storage.Files.Keys).Contains(shared.StoragePath);
     }
 
     [Test]
@@ -61,15 +59,15 @@ public sealed class VersionDeletionTests
         var versionId = await UploadAsync("1.0.0", ("app.exe", "app"));
         _fixture.Storage.ShouldFail = true;
 
-        Assert.That(await _fixture.PackageService.DeleteVersionAsync(versionId), Is.True);
-        Assert.That(await _fixture.Db.StoredFiles.CountAsync(), Is.Zero, "the database is consistent even though storage failed");
-        Assert.That(_fixture.Storage.Files, Is.Not.Empty, "the blob is orphaned");
+        await Assert.That(await _fixture.PackageService.DeleteVersionAsync(versionId)).IsTrue();
+        await Assert.That(await _fixture.Db.StoredFiles.CountAsync()).IsZero().Because("the database is consistent even though storage failed");
+        await Assert.That(_fixture.Storage.Files).IsNotEmpty().Because("the blob is orphaned");
 
         _fixture.Storage.ShouldFail = false;
         var removed = await OrphanSweeper.SweepOnceAsync(_fixture.Db, _fixture.Storage,
             DateTime.UtcNow + OrphanSweeper.Grace + TimeSpan.FromMinutes(1), NullLogger.Instance, CancellationToken.None);
-        Assert.That(removed, Is.EqualTo(1));
-        Assert.That(_fixture.Storage.Files, Is.Empty);
+        await Assert.That(removed).IsEqualTo(1);
+        await Assert.That(_fixture.Storage.Files).IsEmpty();
     }
 
     [Test]
@@ -83,10 +81,10 @@ public sealed class VersionDeletionTests
 
         await _fixture.UploadService.CompleteSessionAsync(session.Id, null);
 
-        Assert.That((await _fixture.Db.StoredFiles.SingleAsync(f => f.ContentHash == Sha("second"))).ReferenceCount, Is.EqualTo(2));
+        await Assert.That((await _fixture.Db.StoredFiles.SingleAsync(f => f.ContentHash == Sha("second"))).ReferenceCount).IsEqualTo(2);
         var first = await _fixture.Db.StoredFiles.SingleAsync(f => f.ContentHash == Sha("first"));
-        Assert.That(first.ReferenceCount, Is.Zero, "the replaced upload is never counted");
-        Assert.That(first.PendingSince, Is.Not.Null, "and stays pending until the sweeper removes it");
+        await Assert.That(first.ReferenceCount).IsZero().Because("the replaced upload is never counted");
+        await Assert.That(first.PendingSince).IsNotNull().Because("and stays pending until the sweeper removes it");
     }
 
     private async Task<long> UploadAsync(string version, params (string Path, string Content)[] files)

@@ -3,11 +3,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Installation;
-using NUnit.Framework;
 
 namespace Instella.Installer.Runtime.Tests.Installation;
 
-[TestFixture]
 public class TrackedRollbackTests
 {
     [Test]
@@ -24,8 +22,8 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(b.FileSystem.Files, Is.Empty);
-        Assert.That(warnings, Is.Empty);
+        await Assert.That(b.FileSystem.Files).IsEmpty();
+        await Assert.That(warnings).IsEmpty();
     }
 
     [Test]
@@ -42,7 +40,7 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(b.FileSystem.Directories, Is.Empty);
+        await Assert.That(b.FileSystem.Directories).IsEmpty();
     }
 
     [Test]
@@ -56,8 +54,8 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(b.Platform.Calls, Has.Some.Contains("DeleteRegistryValue:CurrentUser:Software\\MyApp:InstallPath"));
-        Assert.That(warnings, Is.Empty);
+        await Assert.That(b.Platform.Calls).Contains(x => x.Contains("DeleteRegistryValue:CurrentUser:Software\\MyApp:InstallPath"));
+        await Assert.That(warnings).IsEmpty();
     }
 
     [Test]
@@ -71,7 +69,7 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(b.Platform.Calls, Has.Some.Contains("DeleteRegistryKey:LocalMachine:Software\\MyApp"));
+        await Assert.That(b.Platform.Calls).Contains(x => x.Contains("DeleteRegistryKey:LocalMachine:Software\\MyApp"));
     }
 
     [Test]
@@ -85,7 +83,7 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(b.Platform.Calls, Has.Some.Contains("RemoveFromPath:C:\\install\\bin"));
+        await Assert.That(b.Platform.Calls).Contains(x => x.Contains("RemoveFromPath:C:\\install\\bin"));
     }
 
     [Test]
@@ -108,17 +106,13 @@ public class TrackedRollbackTests
         // Calls list is appended in unwind order: directory first (last tracked),
         // then registry-key, path-entry, registry-value, file (file is FS-side
         // so doesn't appear in Platform.Calls — verify FS state instead).
-        Assert.Multiple(() =>
-        {
-            Assert.That(b.Platform.Calls.IndexOf("DeleteRegistryKey:CurrentUser:Software\\MyApp"),
-                Is.LessThan(b.Platform.Calls.IndexOf("RemoveFromPath:C:\\install\\bin")),
-                "registry-key (tracked 4th) should unwind before path-entry (tracked 3rd)");
-            Assert.That(b.Platform.Calls.IndexOf("RemoveFromPath:C:\\install\\bin"),
-                Is.LessThan(b.Platform.Calls.IndexOf("DeleteRegistryValue:CurrentUser:Software\\MyApp:Version")),
-                "path-entry (3rd) before registry-value (2nd)");
-            Assert.That(b.FileSystem.Files, Is.Empty);
-            Assert.That(b.FileSystem.Directories, Is.Empty);
-        });
+        using (Assert.Multiple())
+{
+            await Assert.That(b.Platform.Calls.IndexOf("DeleteRegistryKey:CurrentUser:Software\\MyApp")).IsLessThan(b.Platform.Calls.IndexOf("RemoveFromPath:C:\\install\\bin")).Because("registry-key (tracked 4th) should unwind before path-entry (tracked 3rd)");
+            await Assert.That(b.Platform.Calls.IndexOf("RemoveFromPath:C:\\install\\bin")).IsLessThan(b.Platform.Calls.IndexOf("DeleteRegistryValue:CurrentUser:Software\\MyApp:Version")).Because("path-entry (3rd) before registry-value (2nd)");
+            await Assert.That(b.FileSystem.Files).IsEmpty();
+            await Assert.That(b.FileSystem.Directories).IsEmpty();
+        }
     }
 
     [Test]
@@ -133,7 +127,7 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(warnings, Has.Some.Contains("InstallPath"));
+        await Assert.That(warnings).Contains(x => x.Contains("InstallPath"));
     }
 
     [Test]
@@ -148,7 +142,7 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 0, CancellationToken.None);
 
-        Assert.That(warnings, Has.Some.Contains("C:\\install\\bin"));
+        await Assert.That(warnings).Contains(x => x.Contains("C:\\install\\bin"));
     }
 
     [Test]
@@ -165,23 +159,23 @@ public class TrackedRollbackTests
         var warnings = new List<string>();
         await ctx.Ledger.UnwindAsync(ctx, warnings, fromIndex: 1, CancellationToken.None);
 
-        Assert.Multiple(() =>
-        {
-            Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\a.exe"), Is.True);
-            Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\b.dll"), Is.False);
-        });
+        using (Assert.Multiple())
+{
+            await Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\a.exe")).IsTrue();
+            await Assert.That(b.FileSystem.Files.ContainsKey(@"C:\install\b.dll")).IsFalse();
+        }
     }
 
     [Test]
     public void Track_Methods_Reject_Empty_Args()
     {
         var ledger = new TrackingLedger();
-        Assert.Multiple(() =>
-        {
-            Assert.Throws<System.ArgumentException>(() => ledger.TrackRegistryValue(RegistryHive.CurrentUser, "", "name"));
-            Assert.Throws<System.ArgumentException>(() => ledger.TrackRegistryValue(RegistryHive.CurrentUser, "key", ""));
-            Assert.Throws<System.ArgumentException>(() => ledger.TrackRegistryKey(RegistryHive.CurrentUser, ""));
-            Assert.Throws<System.ArgumentException>(() => ledger.TrackPathEntry(""));
-        });
+        using (Assert.Multiple())
+{
+            Assert.ThrowsExactly<System.ArgumentException>(() => ledger.TrackRegistryValue(RegistryHive.CurrentUser, "", "name"));
+            Assert.ThrowsExactly<System.ArgumentException>(() => ledger.TrackRegistryValue(RegistryHive.CurrentUser, "key", ""));
+            Assert.ThrowsExactly<System.ArgumentException>(() => ledger.TrackRegistryKey(RegistryHive.CurrentUser, ""));
+            Assert.ThrowsExactly<System.ArgumentException>(() => ledger.TrackPathEntry(""));
+        }
     }
 }

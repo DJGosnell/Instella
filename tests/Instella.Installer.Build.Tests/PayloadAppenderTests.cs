@@ -1,21 +1,20 @@
 using Instella.Installer.Build.Tasks;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Build.Tests;
 
-[TestFixture]
 public sealed class PayloadAppenderTests
 {
     private string _tempDir = null!;
 
-    [SetUp]
+    [Before(Test)]
     public void SetUp()
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"instella-test-{Guid.NewGuid()}");
         Directory.CreateDirectory(_tempDir);
     }
 
-    [TearDown]
+    [After(Test)]
     public void TearDown()
     {
         if (Directory.Exists(_tempDir))
@@ -25,7 +24,7 @@ public sealed class PayloadAppenderTests
     }
 
     [Test]
-    public void AppendOfflinePayload_AppendsDataCorrectly()
+    public async Task AppendOfflinePayload_AppendsDataCorrectly()
     {
         // Arrange
         var exePath = Path.Combine(_tempDir, "test.exe");
@@ -44,20 +43,20 @@ public sealed class PayloadAppenderTests
         PayloadAppender.AppendOfflinePayload(exePath, manifestPath, archivePath);
 
         // Assert
-        Assert.That(PayloadAppender.HasPayload(exePath), Is.True);
+        await Assert.That(PayloadAppender.HasPayload(exePath)).IsTrue();
 
         // Verify the file structure
         var finalContent = File.ReadAllBytes(exePath);
         var manifestBytes = System.Text.Encoding.UTF8.GetBytes(manifestContent);
         var unpadded = originalExeContent.Length + manifestBytes.Length + archiveContent.Length + PayloadAppender.FooterSize;
-        Assert.That(finalContent.Length, Is.EqualTo(RoundUpTo8(unpadded)), "padded so signtool adds no padding (11.1)");
+        await Assert.That(finalContent.Length).IsEqualTo(RoundUpTo8(unpadded)).Because("padded so signtool adds no padding (11.1)");
 
         // Verify original exe content is preserved
-        Assert.That(finalContent.Take(originalExeContent.Length).ToArray(), Is.EqualTo(originalExeContent));
+        await Assert.That(finalContent.Take(originalExeContent.Length).ToArray()).IsEquivalentTo(originalExeContent, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void AppendLitePayload_AppendsDataCorrectly()
+    public async Task AppendLitePayload_AppendsDataCorrectly()
     {
         // Arrange
         var exePath = Path.Combine(_tempDir, "test.exe");
@@ -76,38 +75,38 @@ public sealed class PayloadAppenderTests
         PayloadAppender.AppendLitePayload(exePath, manifestPath, configPath);
 
         // Assert
-        Assert.That(PayloadAppender.HasPayload(exePath), Is.True);
+        await Assert.That(PayloadAppender.HasPayload(exePath)).IsTrue();
 
         var finalContent = File.ReadAllBytes(exePath);
         var manifestBytes = System.Text.Encoding.UTF8.GetBytes(manifestContent);
         var configBytes = System.Text.Encoding.UTF8.GetBytes(configContent);
         var unpadded = originalExeContent.Length + manifestBytes.Length + configBytes.Length + PayloadAppender.FooterSize;
-        Assert.That(finalContent.Length, Is.EqualTo(RoundUpTo8(unpadded)));
+        await Assert.That(finalContent.Length).IsEqualTo(RoundUpTo8(unpadded));
     }
 
     [Test]
-    public void HasPayload_ReturnsFalse_ForFileWithoutPayload()
+    public async Task HasPayload_ReturnsFalse_ForFileWithoutPayload()
     {
         // Arrange
         var exePath = Path.Combine(_tempDir, "plain.exe");
         File.WriteAllBytes(exePath, new byte[] { 0x4D, 0x5A, 0x90, 0x00 });
 
         // Act & Assert
-        Assert.That(PayloadAppender.HasPayload(exePath), Is.False);
+        await Assert.That(PayloadAppender.HasPayload(exePath)).IsFalse();
     }
 
     [Test]
-    public void HasPayload_ReturnsFalse_ForNonexistentFile()
+    public async Task HasPayload_ReturnsFalse_ForNonexistentFile()
     {
         // Arrange
         var nonexistent = Path.Combine(_tempDir, "nonexistent.exe");
 
         // Act & Assert
-        Assert.That(PayloadAppender.HasPayload(nonexistent), Is.False);
+        await Assert.That(PayloadAppender.HasPayload(nonexistent)).IsFalse();
     }
 
     [Test]
-    public void RemovePayload_RemovesAppendedData()
+    public async Task RemovePayload_RemovesAppendedData()
     {
         // Arrange
         var exePath = Path.Combine(_tempDir, "test.exe");
@@ -125,22 +124,22 @@ public sealed class PayloadAppenderTests
         var result = PayloadAppender.RemovePayload(exePath);
 
         // Assert
-        Assert.That(result, Is.True);
-        Assert.That(PayloadAppender.HasPayload(exePath), Is.False);
+        await Assert.That(result).IsTrue();
+        await Assert.That(PayloadAppender.HasPayload(exePath)).IsFalse();
 
         var restoredContent = File.ReadAllBytes(exePath);
-        Assert.That(restoredContent, Is.EqualTo(originalContent));
+        await Assert.That(restoredContent).IsEquivalentTo(originalContent, CollectionOrdering.Matching);
     }
 
     [Test]
-    public void RemovePayload_ReturnsFalse_WhenNoPayload()
+    public async Task RemovePayload_ReturnsFalse_WhenNoPayload()
     {
         // Arrange
         var exePath = Path.Combine(_tempDir, "plain.exe");
         File.WriteAllBytes(exePath, new byte[] { 0x4D, 0x5A, 0x90, 0x00 });
 
         // Act & Assert
-        Assert.That(PayloadAppender.RemovePayload(exePath), Is.False);
+        await Assert.That(PayloadAppender.RemovePayload(exePath)).IsFalse();
     }
 
     [Test]
@@ -154,7 +153,7 @@ public sealed class PayloadAppenderTests
         File.WriteAllBytes(archivePath, new byte[] { 0x50, 0x4B });
 
         // Act & Assert
-        Assert.Throws<FileNotFoundException>(() =>
+        Assert.ThrowsExactly<FileNotFoundException>(() =>
             PayloadAppender.AppendOfflinePayload(nonexistent, manifestPath, archivePath));
     }
 
@@ -169,7 +168,7 @@ public sealed class PayloadAppenderTests
         File.WriteAllBytes(archivePath, new byte[] { 0x50, 0x4B });
 
         // Act & Assert
-        Assert.Throws<FileNotFoundException>(() =>
+        Assert.ThrowsExactly<FileNotFoundException>(() =>
             PayloadAppender.AppendOfflinePayload(exePath, nonexistent, archivePath));
     }
 
@@ -184,12 +183,12 @@ public sealed class PayloadAppenderTests
         File.WriteAllText(manifestPath, "{}");
 
         // Act & Assert
-        Assert.Throws<FileNotFoundException>(() =>
+        Assert.ThrowsExactly<FileNotFoundException>(() =>
             PayloadAppender.AppendOfflinePayload(exePath, manifestPath, nonexistent));
     }
 
     [Test]
-    public void FooterRoundTrip_VerifiesV3Layout()
+    public async Task FooterRoundTrip_VerifiesV3Layout()
     {
         // Arrange
         var exePath = Path.Combine(_tempDir, "test.exe");
@@ -222,18 +221,18 @@ public sealed class PayloadAppenderTests
         var flags = BitConverter.ToInt32(footer[68..72]);
         var magic = System.Text.Encoding.ASCII.GetString(footer[72..80]);
 
-        Assert.That(manifestOffset, Is.EqualTo(exeContent.Length));
-        Assert.That(manifestLength, Is.EqualTo(System.Text.Encoding.UTF8.GetBytes(manifestContent).Length));
-        Assert.That(configLength, Is.EqualTo(0));
-        Assert.That(archiveOffset, Is.EqualTo(exeContent.Length + manifestLength));
-        Assert.That(archiveLength, Is.EqualTo(archiveContent.Length));
-        Assert.That(formatVersion, Is.EqualTo(3));
-        Assert.That(flags, Is.EqualTo(1), "has archive, no config");
-        Assert.That(magic, Is.EqualTo("INSTELLA"));
-        Assert.That(allBytes.Length % 8, Is.Zero);
+        await Assert.That(manifestOffset).IsEqualTo(exeContent.Length);
+        await Assert.That(manifestLength).IsEqualTo(System.Text.Encoding.UTF8.GetBytes(manifestContent).Length);
+        await Assert.That(configLength).IsEqualTo(0);
+        await Assert.That(archiveOffset).IsEqualTo(exeContent.Length + manifestLength);
+        await Assert.That(archiveLength).IsEqualTo(archiveContent.Length);
+        await Assert.That(formatVersion).IsEqualTo(3);
+        await Assert.That(flags).IsEqualTo(1).Because("has archive, no config");
+        await Assert.That(magic).IsEqualTo("INSTELLA");
+        await Assert.That(allBytes.Length % 8).IsEqualTo(0);
 
         // SHA256 hash should be non-zero (actually computed)
-        Assert.That(payloadHash, Is.Not.All.EqualTo((byte)0));
+        await Assert.That(payloadHash).Contains(b => b != 0);
     }
 
     private static int RoundUpTo8(int length) => (length + 7) / 8 * 8;

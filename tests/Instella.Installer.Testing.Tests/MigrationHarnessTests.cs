@@ -1,12 +1,11 @@
 using Instella.Core.Installation;
 using Instella.Core.Platform;
 using Instella.Installer.Runtime.Migrations;
-using NUnit.Framework;
+using TUnit.Assertions.Enums;
 
 namespace Instella.Installer.Testing.Tests;
 
 /// <summary>The public <see cref="MigrationHarness"/>, driven the way an app's tests would use it.</summary>
-[TestFixture]
 public class MigrationHarnessTests
 {
     /// <summary>The anonymized case from the docs: a copy of ExampleApp installed without Instella.</summary>
@@ -68,57 +67,57 @@ public class MigrationHarnessTests
     {
         var result = await OldCopyScenario().RunAsync();
 
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed), result.Error ?? result.SkipReason);
-        Assert.That(result.Ran, Is.True);
-        Assert.That(result.RecordedAsCompleted, Is.True);
-        Assert.That(result.StoppedProcesses.Single(), Does.Contain("ExampleApp.exe"));
-        Assert.That(result.DeletedFiles.Select(Path.GetFileName), Is.EqualTo(new[] { "ExampleApp.exe", "ExampleApp.pdb" }));
-        Assert.That(result.FolderExists(KnownFolder.LocalAppData, "ExampleApp"), Is.False);
-        Assert.That(result.FileExists(KnownFolder.RoamingAppData, "ExampleApp/settings.json"), Is.True, "user data is never touched");
-        Assert.That(result.RunValue("ExampleApp"), Is.EqualTo($"\"{result.PathOf(KnownFolder.InstallFolder, "ExampleApp.exe")}\""));
-        Assert.That(result.RegistryChanges.Single().Name, Is.EqualTo("ExampleApp"));
-        Assert.That(result.LogLines, Has.Some.Contains("migration[replace-pre-instella-copy]: completed"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed).Because(result.Error ?? result.SkipReason ?? "");
+        await Assert.That(result.Ran).IsTrue();
+        await Assert.That(result.RecordedAsCompleted).IsTrue();
+        await Assert.That(result.StoppedProcesses.Single()).Contains("ExampleApp.exe");
+        await Assert.That(result.DeletedFiles.Select(Path.GetFileName)).IsEquivalentTo(new string?[] { "ExampleApp.exe", "ExampleApp.pdb" }, CollectionOrdering.Matching);
+        await Assert.That(result.FolderExists(KnownFolder.LocalAppData, "ExampleApp")).IsFalse();
+        await Assert.That(result.FileExists(KnownFolder.RoamingAppData, "ExampleApp/settings.json")).IsTrue().Because("user data is never touched");
+        await Assert.That(result.RunValue("ExampleApp")).IsEqualTo($"\"{result.PathOf(KnownFolder.InstallFolder, "ExampleApp.exe")}\"");
+        await Assert.That(result.RegistryChanges.Single().Name).IsEqualTo("ExampleApp");
+        await Assert.That(result.LogLines).Contains(m => m.Contains("migration[replace-pre-instella-copy]: completed", StringComparison.Ordinal));
     }
 
     [Test]
     public async Task WithoutTheOldCopy_ItIsSkipped_WithTheReason()
     {
         var result = await MigrationHarness.For<ReplaceLegacyCopy>().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Skipped));
-        Assert.That(result.Ran, Is.False);
-        Assert.That(result.SkipReason, Is.EqualTo("FileExists(LocalAppData/ExampleApp/ExampleApp.exe) is false"));
-        Assert.That(result.RecordedAsCompleted, Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Skipped);
+        await Assert.That(result.Ran).IsFalse();
+        await Assert.That(result.SkipReason).IsEqualTo("FileExists(LocalAppData/ExampleApp/ExampleApp.exe) is false");
+        await Assert.That(result.RecordedAsCompleted).IsFalse();
     }
 
     [Test]
     public async Task AnOldCopyThatIsAnInstellaInstallation_IsLeftAlone()
     {
         var result = await OldCopyScenario().WithInstellaInstallation(KnownFolder.LocalAppData, "ExampleApp").RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Skipped));
-        Assert.That(result.SkipReason, Does.Contain("InstellaInstallationAt"));
-        Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Skipped);
+        await Assert.That(result.SkipReason).Contains("InstellaInstallationAt");
+        await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")).IsTrue();
     }
 
     [Test]
     public async Task AlreadyCompleted_IsSkipped()
     {
         var result = await OldCopyScenario().Mode(InstallerMode.Repair).AlreadyCompleted().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.AlreadyCompleted));
-        Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.AlreadyCompleted);
+        await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")).IsTrue();
     }
 
     [Test]
     public async Task Preview_PlansEverything_AndChangesNothing()
     {
         var result = await OldCopyScenario().Preview().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed));
-        Assert.That(result.PlannedActions, Has.Count.EqualTo(5));
-        Assert.That(result.PlannedActions, Has.All.StartWith("would "));
-        Assert.That(result.DeletedFiles, Is.Empty);
-        Assert.That(result.StoppedProcesses, Is.Empty);
-        Assert.That(result.RegistryChanges, Is.Empty);
-        Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"), Is.True);
-        Assert.That(result.RecordedAsCompleted, Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed);
+        await Assert.That(result.PlannedActions).Count().IsEqualTo(5);
+        await Assert.That(result.PlannedActions).All(a => a.StartsWith("would ", StringComparison.Ordinal));
+        await Assert.That(result.DeletedFiles).IsEmpty();
+        await Assert.That(result.StoppedProcesses).IsEmpty();
+        await Assert.That(result.RegistryChanges).IsEmpty();
+        await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")).IsTrue();
+        await Assert.That(result.RecordedAsCompleted).IsFalse();
     }
 
     [Test]
@@ -127,26 +126,26 @@ public class MigrationHarnessTests
         var harness = MigrationHarness.For<ReplaceLegacyCopy>()
             .WithRunningProcess(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe", closes: false);
         var result = await harness.RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Failed));
-        Assert.That(result.Error, Does.Contain("still running"));
-        Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"), Is.True);
-        Assert.That(result.RecordedAsCompleted, Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Failed);
+        await Assert.That(result.Error).Contains("still running");
+        await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")).IsTrue();
+        await Assert.That(result.RecordedAsCompleted).IsFalse();
     }
 
     [Test]
     public async Task WithoutForceClose_ASilentInstallClosesNothing()
     {
         var result = await OldCopyScenario().ForceClose(false).RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Failed));
-        Assert.That(result.Error, Does.Contain("--force-close"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Failed);
+        await Assert.That(result.Error).Contains("--force-close");
     }
 
     [Test]
     public async Task Elevated_MeansAMachineInstall_WherePerUserFoldersAreOffLimits()
     {
         var result = await OldCopyScenario().Elevated().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Skipped));
-        Assert.That(result.SkipReason, Does.Contain("per-user folder"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Skipped);
+        await Assert.That(result.SkipReason).Contains("per-user folder");
     }
 
     [Test]
@@ -156,11 +155,11 @@ public class MigrationHarnessTests
         m = new Delegated("before", MigrationTiming.BeforeCommit, _ => Condition.Always,
             (t, _) => t.Delete(t.F(KnownFolder.ProgramData, "OldVendor"), "old.dll"));
         var result = await MigrationHarness.For(m).WithFile(KnownFolder.ProgramData, "OldVendor/old.dll").FailLaterStep().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.RolledBack));
-        Assert.That(result.Error, Is.EqualTo("a later step failed"));
-        Assert.That(result.FileExists(KnownFolder.ProgramData, "OldVendor/old.dll"), Is.True, "restored");
-        Assert.That(m.Rollbacks, Is.EqualTo(1));
-        Assert.That(result.RecordedAsCompleted, Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.RolledBack);
+        await Assert.That(result.Error).IsEqualTo("a later step failed");
+        await Assert.That(result.FileExists(KnownFolder.ProgramData, "OldVendor/old.dll")).IsTrue().Because("restored");
+        await Assert.That(m.Rollbacks).IsEqualTo(1);
+        await Assert.That(result.RecordedAsCompleted).IsFalse();
     }
 
     [Test]
@@ -172,18 +171,18 @@ public class MigrationHarnessTests
             throw new IOException("nope");
         });
         var result = await MigrationHarness.For(m).WithFile(KnownFolder.ProgramData, "OldVendor/old.dll").RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.RolledBack));
-        Assert.That(result.Error, Is.EqualTo("nope"));
-        Assert.That(result.FileExists(KnownFolder.ProgramData, "OldVendor/old.dll"), Is.True);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.RolledBack);
+        await Assert.That(result.Error).IsEqualTo("nope");
+        await Assert.That(result.FileExists(KnownFolder.ProgramData, "OldVendor/old.dll")).IsTrue();
     }
 
     [Test]
     public async Task PreviousVersion_MakesAnUpgrade()
     {
         var m = new Delegated("settings-v1", MigrationTiming.AfterCommit, t => t.Upgrading("<2.0"), (_, _) => Task.CompletedTask);
-        Assert.That((await MigrationHarness.For(m).PreviousVersion("1.4").RunAsync()).Outcome, Is.EqualTo(MigrationOutcome.Completed));
-        Assert.That((await MigrationHarness.For(m).PreviousVersion("2.0").RunAsync()).Outcome, Is.EqualTo(MigrationOutcome.Skipped));
-        Assert.That((await MigrationHarness.For(m).RunAsync()).SkipReason, Does.Contain("not an upgrade"));
+        await Assert.That((await MigrationHarness.For(m).PreviousVersion("1.4").RunAsync()).Outcome).IsEqualTo(MigrationOutcome.Completed);
+        await Assert.That((await MigrationHarness.For(m).PreviousVersion("2.0").RunAsync()).Outcome).IsEqualTo(MigrationOutcome.Skipped);
+        await Assert.That((await MigrationHarness.For(m).RunAsync()).SkipReason).Contains("not an upgrade");
     }
 
     [Test]
@@ -194,10 +193,10 @@ public class MigrationHarnessTests
         var harness = MigrationHarness.For(m).WithFile(KnownFolder.LocalAppData, "ExampleAppHelper/helper.exe");
         harness.WithRunValue("Helper", $"\"{harness.PathOf(KnownFolder.LocalAppData, "ExampleAppHelper/helper.exe")}\"");
         var result = await harness.RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed));
-        Assert.That(result.RunValue("Helper"), Is.Null);
-        Assert.That(result.RecordedAsCompleted, Is.False, "uninstall migrations are not run-once");
-        Assert.That(result.RegistryChanges.Single().After, Is.Null);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed);
+        await Assert.That(result.RunValue("Helper")).IsNull();
+        await Assert.That(result.RecordedAsCompleted).IsFalse().Because("uninstall migrations are not run-once");
+        await Assert.That(result.RegistryChanges.Single().After).IsNull();
     }
 
     [Test]
@@ -207,12 +206,12 @@ public class MigrationHarnessTests
             async (t, _) => await t.Run(Path.Combine(t.Ctx().GetFolderPath(KnownFolder.ProgramFiles)!, "OldVendor", "uninstall.exe"))));
         harness.WithFile(KnownFolder.ProgramFiles, "OldVendor/uninstall.exe");
         var ok = await harness.RunAsync();
-        Assert.That(ok.Outcome, Is.EqualTo(MigrationOutcome.Completed));
-        Assert.That(ok.ProgramsRun.Single(), Does.EndWith("uninstall.exe /S"));
+        await Assert.That(ok.Outcome).IsEqualTo(MigrationOutcome.Completed);
+        await Assert.That(ok.ProgramsRun.Single()).EndsWith("uninstall.exe /S");
 
         var failed = await harness.ProgramExitCode(5).RunAsync();
-        Assert.That(failed.Outcome, Is.EqualTo(MigrationOutcome.Failed));
-        Assert.That(failed.Error, Does.Contain("exited with 5"));
+        await Assert.That(failed.Outcome).IsEqualTo(MigrationOutcome.Failed);
+        await Assert.That(failed.Error).Contains("exited with 5");
     }
 
     [Test]
@@ -225,9 +224,9 @@ public class MigrationHarnessTests
             .WithRegistryValue(RegistryHive.CurrentUser, @"Software\ExampleApp", "Theme", "dark")
             .WithRunValue("ExampleApp", "\"C:\\x\\ExampleApp.exe\"")
             .RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Completed));
-        Assert.That(result.AdoptedItems.Single(), Is.EqualTo(new ManifestAdoptedItem("run-value", "ExampleApp", true, "adopt")));
-        Assert.That(result.RegistryChanges, Is.Empty, "adoption writes nothing");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Completed);
+        await Assert.That(result.AdoptedItems.Single()).IsEqualTo(new ManifestAdoptedItem("run-value", "ExampleApp", true, "adopt"));
+        await Assert.That(result.RegistryChanges).IsEmpty().Because("adoption writes nothing");
     }
 
     [Test]
@@ -236,42 +235,42 @@ public class MigrationHarnessTests
         var m = new Delegated("folder", MigrationTiming.AfterCommit, _ => Condition.Always, (_, _) => Task.CompletedTask);
         var harness = MigrationHarness.For(m).WithApp("Other", "com.other", "Other.exe").WithFolder(KnownFolder.ProgramData, "Other/cache");
         var result = await harness.RunAsync();
-        Assert.That(result.FolderExists(KnownFolder.ProgramData, "Other/cache"), Is.True);
-        Assert.That(result.PathOf(KnownFolder.InstallFolder, ""), Does.EndWith(Path.Combine("Programs", "Other")));
+        await Assert.That(result.FolderExists(KnownFolder.ProgramData, "Other/cache")).IsTrue();
+        await Assert.That(result.PathOf(KnownFolder.InstallFolder, "")).EndsWith(Path.Combine("Programs", "Other"));
     }
 
     [Test]
-    public void AMigrationBuildWouldRefuse_IsRefusedHereToo()
+    public async Task AMigrationBuildWouldRefuse_IsRefusedHereToo()
     {
         var bad = new Delegated("Not Valid", MigrationTiming.AfterCommit, _ => Condition.Always, (_, _) => Task.CompletedTask);
-        Assert.ThrowsAsync<InvalidOperationException>(() => MigrationHarness.For(bad).RunAsync());
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => MigrationHarness.For(bad).RunAsync());
     }
 
     [Test]
     public async Task DenyWrites_OnTheOldCopy_FailsTheMigration_AndKeepsIt()
     {
         var result = await OldCopyScenario().DenyWrites(KnownFolder.LocalAppData, "ExampleApp").RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Failed));
-        Assert.That(result.Error, Does.Contain("denied"));
-        Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.pdb"), Is.True);
-        Assert.That(result.RecordedAsCompleted, Is.False);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Failed);
+        await Assert.That(result.Error).Contains("denied");
+        await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.pdb")).IsTrue();
+        await Assert.That(result.RecordedAsCompleted).IsFalse();
     }
 
     [Test]
     public async Task DenyReads_MakesTheOldCopyLookAbsent()
     {
         var result = await OldCopyScenario().DenyReads(KnownFolder.LocalAppData, "ExampleApp").RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Skipped));
-        Assert.That(result.SkipReason, Does.Contain("FileExists"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Skipped);
+        await Assert.That(result.SkipReason).Contains("FileExists");
     }
 
     [Test]
     public async Task DenyRunKeyWrites_FailsTheRepoint()
     {
         var result = await OldCopyScenario().DenyRunKeyWrites().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Failed));
-        Assert.That(result.Error, Does.Contain("could not write Run value"));
-        Assert.That(result.RunValue("ExampleApp"), Does.Contain(@"ExampleApp\ExampleApp.exe").Or.Contain("ExampleApp/ExampleApp.exe"));
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Failed);
+        await Assert.That(result.Error).Contains("could not write Run value");
+        await Assert.That(result.RunValue("ExampleApp")).Contains(@"ExampleApp\ExampleApp.exe").Or.Contains("ExampleApp/ExampleApp.exe");
     }
 
     [Test]
@@ -279,9 +278,9 @@ public class MigrationHarnessTests
     {
         var m = new Delegated("adopt", MigrationTiming.AfterCommit, _ => Condition.Always, async (t, _) => await t.Adopt("ExampleApp"));
         var result = await MigrationHarness.For(m).WithRunValue("ExampleApp", "\"C:\\x\\a.exe\"").DenyRunKeyReads().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Failed));
-        Assert.That(result.Error, Does.Contain("could not read Run value"));
-        Assert.That(result.AdoptedItems, Is.Empty);
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Failed);
+        await Assert.That(result.Error).Contains("could not read Run value");
+        await Assert.That(result.AdoptedItems).IsEmpty();
     }
 
     [Test]
@@ -289,14 +288,14 @@ public class MigrationHarnessTests
     {
         // The ExampleApp migration repoints the Run value; it is never done on a guess.
         var result = await OldCopyScenario().DenyRunKeyReads().RunAsync();
-        Assert.That(result.Outcome, Is.EqualTo(MigrationOutcome.Failed));
-        Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe"), Is.True, "stopped before deleting");
+        await Assert.That(result.Outcome).IsEqualTo(MigrationOutcome.Failed);
+        await Assert.That(result.FileExists(KnownFolder.LocalAppData, "ExampleApp/ExampleApp.exe")).IsTrue().Because("stopped before deleting");
     }
 
     [Test]
     public void For_RefusesNull()
     {
-        Assert.Throws<ArgumentNullException>(() => MigrationHarness.For(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => MigrationHarness.For(null!));
     }
 }
 
