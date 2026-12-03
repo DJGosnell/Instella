@@ -12,6 +12,8 @@ sections, and add a new unreleased.md (the template is in docs/releases/README.m
 
 ## Changed
 
+- The automatic upgrade cron entry checks for a new release every 10 minutes instead of 15.
+
 ## Fixed
 
 ## Breaking
