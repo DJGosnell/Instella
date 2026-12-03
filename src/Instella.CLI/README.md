@@ -23,7 +23,7 @@ instella upload --server https://updates.example.com --package com.example.quick
 # /api/v1/installer/<package>/<version|latest>/<os>/<arch>/<online|offline>).
 instella upload ... --installer ./QuickNotes-WebSetup-1.2.0.exe --offline-installer ./QuickNotes-Setup-1.2.0.exe
 
-# Sign with a key that stays in a KMS (here AWS KMS; see {{DocsUrl}}/signing-and-keys.md for Azure/GCP).
+# Sign with a key that stays in a KMS (here AWS KMS; see {{DocsUrl}}/signing-and-keys.html for Azure/GCP).
 instella upload ... --signing-public-key <base64 public key> \
     --sign-command "aws kms sign --key-id alias/instella-publisher --message-type DIGEST --signing-algorithm ECDSA_SHA_256 --message fileb://{digest-file} --query Signature --output text"
 
@@ -43,7 +43,7 @@ instella approve --server https://updates.example.com --package com.example.quic
 instella reject --server https://updates.example.com --package com.example.quicknotes --version 1.2.0 \
     --os windows --arch x64 --reason "unexpected tag"
 
-# A release workflow for GitHub or Gitea Actions (see {{DocsUrl}}/publishing.md): --signing secret,
+# A release workflow for GitHub or Gitea Actions (see {{DocsUrl}}/publishing.html): --signing secret,
 # kms-azure, kms-aws, kms-gcp or manual; --no-environment for GitHub repositories without environments.
 instella ci init --host github --signing kms-aws --app-project src/QuickNotes/QuickNotes.csproj \
     --installer-project QuickNotes.Installer/QuickNotes.Installer.csproj \
@@ -56,7 +56,7 @@ instella delete --server https://updates.example.com --package com.example.quick
 
 Server URLs must be HTTPS (plain HTTP is accepted for loopback, or anywhere with `--allow-insecure`). Keep the
 private key out of the repository and generate an offline backup key: see
-[signing and keys]({{DocsUrl}}/signing-and-keys.md).
+[signing and keys]({{DocsUrl}}/signing-and-keys.html).
 
 ## Exit codes
 
