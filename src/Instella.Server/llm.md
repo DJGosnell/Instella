@@ -10,7 +10,7 @@ Components (admin) + Razor Pages (public, script-free). SQLite via EF Core migra
 
 ```
 Api/*Controller → Services → Data (AppDbContext, SQLite) → Storage (IStorageProviderAccessor → IStorageProvider)
-Auth: cookie "AdminCookie" (UI) + "ApiKey" bearer scheme (API)     Hosted: PatchJobWorker, OrphanSweeper
+Auth: cookie "AdminCookie" (UI) + "ApiKey" bearer scheme (API)     Hosted: PatchJobWorker, DelayedReleaseWorker, OrphanSweeper
 Components/ (Blazor admin UI, interactive server)                    Wire contract: Instella.Core.Wire (ApiRoutes, DTOs)
 Pages/ (public Razor Pages: no Blazor, no scripts)
 ```
@@ -22,7 +22,7 @@ DI (`Program.cs`):
 | Singleton | `SecretProtector`, `PendingSecondFactorStore`, `SetupTokenService(configDir)`, `ServerConfigDirectory(configDir)`, `IStorageProviderAccessor→StorageProviderAccessor`, `IRateLimitService→RateLimitService`, `SecurityEventThrottle`, `IpBanCache` |
 | Transient | `IStorageProvider` = `accessor.Current` (rebuilt after settings change, no restart) |
 | Scoped | `PackageService, DownloadPageService, PackageTagService, DownloadLinkService, AuthService, DownloadAccess, DownloadTokenService, DiffService, StorageSettingsService, ContentStorageService, BuildArchiveService, UploadService, ISecurityLogService→SecurityLogService, IIpBanService→IpBanService` |
-| Hosted | `PatchJobWorker`, `OrphanSweeper` |
+| Hosted | `PatchJobWorker`, `DelayedReleaseWorker`, `OrphanSweeper` |
 | Other | `AddRazorPages`, `AddProblemDetails`, `AddMemoryCache`, `AddCascadingAuthenticationState`, health check `DatabaseHealthCheck` ("database"), rate limiter policies `downloads` / `api` / `auth` / `links`, `Configure<UploadLimits>("Upload")`, Data Protection, controllers with `WireJsonContext` first in the JSON resolver chain |
 
 No `ManifestService`/`DownloadService`: download logic is in `DownloadController` + `PackageService`/`ContentStorageService`; the full-build ZIP stream is `BuildArchiveService.WriteZipAsync` (shared with `AdminFilesController`).

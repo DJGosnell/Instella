@@ -1,0 +1,8 @@
+# DocFX output
+_site/
+api/*.yml
+api/.manifest
+obj/
+
+# Written by scripts/Write-ReleaseNotesToc.ps1 before each build
+releases/toc.yml

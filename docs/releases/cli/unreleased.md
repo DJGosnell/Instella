@@ -12,6 +12,8 @@ sections, and add a new unreleased.md (the template is in docs/releases/README.m
 
 ## Changed
 
+- `instella --help`, and the files `instella init` and `instella ci init` write, link to pages on the documentation site.
+
 ## Fixed
 
 ## Breaking

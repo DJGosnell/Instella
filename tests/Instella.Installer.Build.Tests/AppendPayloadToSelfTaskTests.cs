@@ -567,6 +567,10 @@ public sealed partial class AppendPayloadToSelfTaskTests
 
         Assert.That(NewTask(exe, manifest, archive, engine, names: []).Execute(), Is.False);
         Assert.That(engine.Errors.Select(e => e.Code), Does.Contain("INSTELLA0201"));
+        Assert.That(engine.Errors.Single(e => e.Code == "INSTELLA0201").Message,
+            Does.Contain(PayloadAppender.SigningDocs), "the error links the signing page");
+        Assert.That(PayloadAppender.SigningDocs,
+            Does.StartWith("https://").And.EndWith("/distribution-and-signing.html"), "InstellaDocsUrl assembly metadata");
         Assert.That(File.ReadAllBytes(exe), Is.EqualTo(PeFixtures.SignedPe()), "the signed exe is left untouched");
     }
 
