@@ -1,0 +1,22 @@
+# API reference filter. Rules apply in order; the first matching rule decides.
+apiRules:
+  # Hidden: implementation namespaces, the server/CLI wire contract and the runtime's internal options.
+  - exclude:
+      uidRegex: \.Internal(\.|$)
+      type: Namespace
+  - exclude:
+      uidRegex: ^Instella\.Core\.Wire$
+      type: Namespace
+  - exclude:
+      uidRegex: ^Instella\.Installer\.Runtime\.Core$
+      type: Namespace
+  # Everything else under Instella.
+  - include:
+      uidRegex: ^Instella
+      type: Namespace
+  - include:
+      uidRegex: ^Instella\.
+      type: Type
+      hasAttribute:
+        not: true
+        uid: System.ComponentModel.EditorBrowsableAttribute
