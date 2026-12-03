@@ -1,0 +1,32 @@
+- name: Getting started
+  href: getting-started.md
+- name: Installer builder
+  href: builder.md
+- name: Installer command line
+  href: command-line.md
+- name: Install migrations
+  href: ../migrations.md
+- name: App upgrade programs
+  href: ../app-upgrade.md
+- name: Windows services
+  href: ../windows-services.md
+- name: External files
+  href: ../external-files.md
+- name: Publishing releases
+  href: ../publishing.md
+- name: Signing and keys
+  href: ../signing-and-keys.md
+- name: Distribution and signing
+  href: ../distribution-and-signing.md
+- name: Server
+  href: server.md
+- name: Server deployment
+  href: ../server-deployment.md
+- name: CLI
+  href: cli.md
+- name: "In-app updates: SDK"
+  href: sdk.md
+- name: Testing installers
+  href: testing.md
+- name: Roadmap
+  href: ../roadmap.md

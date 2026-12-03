@@ -43,128 +43,30 @@ guarantees; the [roadmap](docs/roadmap.md) lists what is planned for them. Any R
 published from any build host.
 
 Instella needs the .NET 10 SDK. A NativeAOT installer (recommended: one small native exe) also
-needs the MSVC build tools on Windows, see [below](#aot-prerequisite-windows).
+needs the MSVC build tools on Windows, see
+[AOT prerequisite](docs/guides/getting-started.md#aot-prerequisite-windows).
 
 ## Quick start
 
-This walks through the whole lifecycle: create an installer, sign a release, run a server,
-publish, and update. It assumes an app project `QuickNotes/QuickNotes.csproj`.
-
-**1. Install the CLI and create a publisher key.** Keep the private key out of the repository
-(a password manager or your CI secret store), and make a second, offline backup key now:
+Install the CLI and create a publisher key (keep the private key out of the repository):
 
 ```bash
 dotnet tool install --global instella-cli
 instella keys generate --out ~/keys/quicknotes.key.pem --password-env QN_KEY_PASSWORD
-instella keys generate --out ~/keys/quicknotes-backup.key.pem --password-env QN_KEY_PASSWORD
 ```
 
-Each command prints the public key. Both go into the installer; see
-[signing-and-keys.md](docs/signing-and-keys.md).
-
-**2. Create the installer project** next to the app:
+Create the installer project next to the app, then build the installer:
 
 ```bash
 instella init --name QuickNotes --server https://updates.example.com --publisher-key <public key>
-```
-
-`QuickNotes.Installer/Program.cs` is where the installer is described:
-
-```csharp
-using Instella.Core.Manifest;                 // ElevationMode
-using Instella.Installer.Runtime.Builders;
-using Instella.Installer.Runtime.UI.Widgets;  // ImageSource
-
-return await InstellaInstaller.Create()
-    .WithApp("QuickNotes", "com.example.quicknotes", new Version(1, 0, 0))
-    .WithServer("https://updates.example.com")
-    .WithPublisherKey("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE...")   // primary key
-    .WithPublisherKey("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE...")   // offline backup key
-    .WithPublisher("Example Corp")
-    .WithIcon(ImageSource.FromFile("../QuickNotes/Assets/icon.ico"))
-    .WithShortcuts(s => s.Desktop().StartMenu())
-    .WithElevation(ElevationMode.UserChoice)
-    .AddPage("license", p => p
-        .Heading("Licence")
-        .ScrollableText("...")
-        .CheckBox("agree", "I accept the licence")
-        .ContinueWhen(s => s.Bool("agree")))
-    .AddCliFlag<bool>("accept-license")
-    .MapCliFlag("accept-license", "license.agree")   // silent installs pass --accept-license
-    .Build()
-    .RunAsync(args);
-```
-
-The app is attached as the payload by a project reference in `QuickNotes.Installer.csproj`
-(`instella init` writes it):
-
-```xml
-<ProjectReference Include="..\QuickNotes\QuickNotes.csproj">
-  <InstellaPayload>true</InstellaPayload>
-  <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
-  <Private>false</Private>
-</ProjectReference>
-```
-
-**3. Let the app update itself.** Reference `Instella.Sdk` from the app:
-
-```csharp
-using Instella.Sdk;
-
-// At startup.
-if (InstellaClient.GetInstallationHealth() == InstallationHealth.InterruptedUpdate)
-{
-    await InstellaClient.StartRecoveryAsync();   // puts the previous version back
-    return;
-}
-if (InstellaClient.PostUpdate is { } update)     // the first start after an update, once per user
-    MigrateUserData(update.FromVersion);
-
-// From a "Check for updates" command.
-var result = await InstellaClient.CheckForUpdateAsync();
-if (result.UpdateAvailable)
-    await InstellaClient.LaunchUpdaterAndExitAsync(result.Update!);
-```
-
-**4. Build the installer.**
-
-```bash
 cd QuickNotes.Installer
 dotnet publish -r win-x64 -c Release
 # -> bin/Release/net10.0/win-x64/publish/QuickNotes.Installer.exe
 ```
 
-Set `InstellaSignCommand` to Authenticode-sign the installer and the stub it installs
-([distribution-and-signing.md](docs/distribution-and-signing.md)). `dotnet run` gives a quick
-JIT build of the installer without payload work, for iterating on pages and steps.
-
-**5. Run the server.** Build the image (`scripts/build.ps1`) and start it with the repository's
-`deploy/docker-compose.yml`, behind a reverse proxy that terminates TLS:
-
-```bash
-docker compose up -d
-cat config/setup-token        # enter it at https://updates.example.com/setup
-```
-
-In the admin UI, create the package `com.example.quicknotes`, create an API key for it, and
-register both publisher public keys on the package. See
-[server-deployment.md](docs/server-deployment.md) for TLS, `KnownProxies`, backups and upgrades.
-
-**6. Publish a release.** Upload the app's publish output, signed with the publisher key:
-
-```bash
-dotnet publish QuickNotes -c Release -r win-x64 -o out/1.0.0
-export INSTELLA_API_KEY=...  INSTELLA_SIGNING_KEY_PASSWORD=...
-instella upload --server https://updates.example.com --package com.example.quicknotes \
-    --version 1.0.0 --path out/1.0.0 --os windows --arch x64 \
-    --signing-key ~/keys/quicknotes.key.pem
-```
-
-Ship `QuickNotes.Installer.exe` to users. For an update, bump the app version, publish, and
-upload 1.1.0 the same way. The server builds a binary patch in the background; installed copies
-find the update on their next check, verify it, and apply it.
-
-A complete, buildable example is in [`samples/`](samples/).
+[Getting started](docs/guides/getting-started.md) covers the whole lifecycle: the installer's
+`Program.cs`, in-app updates, the server, publishing a release and updating. A complete,
+buildable example is in [`samples/`](samples/).
 
 ## Security model in brief
 
@@ -193,23 +95,10 @@ Details, including what is out of scope, are in [security-model.md](docs/securit
 
 ## Documentation
 
-| Document | What it covers |
-|---|---|
-| [`llm.md`](llm.md) | Full reference: builder API, CLI flags, exit codes, modes, SDK, file formats |
-| [`src/Instella.Server/llm.md`](src/Instella.Server/llm.md) | Server reference: API, auth, configuration, storage |
-| [security-model.md](docs/security-model.md) | Trust chain, what the server can and cannot do, elevation |
-| [publishing.md](docs/publishing.md) | Publishing releases and installers by hand or from GitHub/Gitea Actions (`instella ci init`) |
-| [migrations.md](docs/migrations.md) | Install migrations, and replacing an existing (pre-Instella) installation |
-| [app-upgrade.md](docs/app-upgrade.md) | App upgrade programs: the app's own data upgrades, run by the installer and the updater |
-| [windows-services.md](docs/windows-services.md) | Windows services: declaring them, the install steps, rollback, exit 16, security |
-| [signing-and-keys.md](docs/signing-and-keys.md) | Publisher keys: generation, storage, rotation, loss, KMS signing |
-| [distribution-and-signing.md](docs/distribution-and-signing.md) | Authenticode signing of installers and the stub |
-| [server-deployment.md](docs/server-deployment.md) | Docker, reverse proxy and TLS, backups, upgrades |
-| [compatibility.md](docs/compatibility.md) | Format versions and the public API policy |
-| [footer-format.md](docs/footer-format.md) | The installer payload footer |
-| [verification.md](docs/verification.md) | Running `scripts/verify.ps1` and its stages |
-| [roadmap.md](docs/roadmap.md) | What is not in Instella yet |
-| [releases/](docs/releases/) | Release notes of the packages, the CLI and the server, and how to write them |
+The documentation site is at **https://djgosnell.github.io/Instella**: guides, internals, the API
+reference and release notes. Start with [getting started](docs/guides/getting-started.md).
+[`llm.md`](llm.md) and [`src/Instella.Server/llm.md`](src/Instella.Server/llm.md) are the full
+reference for the runtime and the server.
 
 ## Building from source
 
@@ -226,20 +115,6 @@ same session fails with MSB3027/MSB3021. If you hit that, run `dotnet build-serv
 
 `scripts/verify.ps1` is the full local gate (build, tests, migrations, audit, packaging, AOT,
 signing, end-to-end, Docker); `-Stage` runs a subset. See [verification.md](docs/verification.md).
-
-### AOT prerequisite (Windows)
-
-Publishing an installer with `PublishAot` needs the **MSVC toolchain**, which the .NET SDK does
-not install. Without it `dotnet publish -r win-x64 -c Release` fails with
-`MSB3073 ... link.exe ... exited with code 123`.
-
-Install "Desktop development with C++" (or the standalone C++ Build Tools) from the Visual
-Studio Installer. If `vswhere.exe` is not on `PATH`, add it; it usually lives in
-`C:\Program Files (x86)\Microsoft Visual Studio\Installer\`.
-
-> Switching `PublishAot` on or off **without wiping `bin/` and `obj/` first** silently reuses
-> the previous publish directory, producing an apphost plus loose DLLs instead of a single
-> native binary. Always clean when you change it.
 
 ## License
 
