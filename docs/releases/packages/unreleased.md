@@ -12,6 +12,8 @@ sections, and add a new unreleased.md (the template is in docs/releases/README.m
 
 ## Changed
 
+- Package READMEs and the payload build error link to the documentation site, https://djgosnell.github.io/Instella.
+
 ## Fixed
 
 ## Breaking

@@ -38,11 +38,13 @@
   </PropertyGroup>
 
   <!-- Where the source, docs and issues live. Changing these lines is the whole repository move:
-       package READMEs ({{DocsUrl}}, {{RepositoryUrl}}), the CLI's links and the package metadata
-       all derive from them. -->
+       package READMEs ({{DocsUrl}}, {{RepositoryUrl}}), the CLI's links, the build error links and
+       the package metadata all derive from them. InstellaDocsUrl is the documentation site (GitHub
+       Pages, built from docs/ by the docs workflow); a page docs/<page>.md is <page>.html under it.
+       A fork sets its own, for example -p:InstellaDocsUrl=https://<owner>.github.io/<repo>. -->
   <PropertyGroup>
     <InstellaRepositoryUrl Condition="'$(InstellaRepositoryUrl)' == ''">https://github.com/DJGosnell/Instella</InstellaRepositoryUrl>
-    <InstellaDocsUrl Condition="'$(InstellaDocsUrl)' == ''">$(InstellaRepositoryUrl)/blob/master/docs</InstellaDocsUrl>
+    <InstellaDocsUrl Condition="'$(InstellaDocsUrl)' == ''">https://djgosnell.github.io/Instella</InstellaDocsUrl>
     <!-- Gitea or GitHub. GitHub's SourceLink is part of the SDK; Gitea's needs a package. -->
     <InstellaRepositoryHost Condition="'$(InstellaRepositoryHost)' == ''">GitHub</InstellaRepositoryHost>
   </PropertyGroup>

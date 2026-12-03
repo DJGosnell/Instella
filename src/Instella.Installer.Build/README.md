@@ -32,4 +32,4 @@ dotnet publish -r win-x64 -c Release
 
 Do not sign the exe yourself before the payload is appended (`INSTELLA0201`); use
 `InstellaSignCommand` or sign the finished installer. Publishing for a non-Windows RID warns
-with `INSTELLA0001` (experimental platform). See [distribution and signing]({{DocsUrl}}/distribution-and-signing.md).
+with `INSTELLA0001` (experimental platform). See [distribution and signing]({{DocsUrl}}/distribution-and-signing.html).

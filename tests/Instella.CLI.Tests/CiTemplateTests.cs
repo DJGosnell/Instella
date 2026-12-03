@@ -215,7 +215,7 @@ public class CiTemplateTests
     {
         var yaml = CiTemplate.Generate(Options(CiHost.GitHub, CiSigning.Manual));
 
-        Assert.That(Services.InstellaDocs.Url, Does.StartWith("https://").And.EndWith("/docs"), "InstellaDocsUrl assembly metadata");
+        Assert.That(Services.InstellaDocs.Url, Does.StartWith("https://").And.Not.EndWith("/"), "InstellaDocsUrl assembly metadata");
         Assert.That(yaml, Does.Contain(Services.InstellaDocs.Page("publishing.md")));
         Assert.That(yaml, Does.Not.Contain("in the Instella repository"));
     }
