@@ -1,6 +1,9 @@
 # Instella Server Docker Compose Configuration
-# Copy this file (and config/ next to it) to your deployment directory.
-# INSTELLA_IMAGE names a registry image instead of the locally built one.
+# Copy this file (and config/ next to it) to your deployment directory. Put settings of your own in
+# docker-compose.override.yml (docker-compose.override.example.yml): automatic upgrades replace this
+# file with the new release's copy.
+# INSTELLA_IMAGE names a registry image instead of the locally built one. INSTELLA_PORT is the host
+# port, or address:port to listen on one address only (10.0.0.5:8580).
 
 services:
   instella-server:

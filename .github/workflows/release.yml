@@ -11,7 +11,7 @@
 #   verify-packages  Windows: verify.ps1 Build,Test,Audit,Pack (plus Signing,Aot,E2E when the packages
 #                    are released), then the packages component's .nupkg files
 #   verify-cli       the CLI tests, then the instella-cli .nupkg
-#   verify-server    Linux: the server tests, Migrations and the Docker stage
+#   verify-server    Linux: the server tests, Migrations, the Docker stage and tests/deploy/test-deploy.sh
 #   contract         the client/server contract tests (tests/Instella.Contract.Tests)
 #   release          push to master (or a manual run on master) only, when any component is pending,
 #                    after one approval in the `release` environment. Steps per pending component in the
@@ -173,6 +173,8 @@ jobs:
       - name: Migrations and Docker image
         shell: pwsh
         run: ./scripts/verify.ps1 -Stage Migrations,Docker -NoSkip
+      - name: Deployment script
+        run: bash tests/deploy/test-deploy.sh
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -310,9 +312,14 @@ jobs:
       - name: Push :latest
         if: env.SERVER == 'true' && needs.plan.outputs.server_prerelease == 'false'
         run: docker tag $IMAGE:$VERSION $IMAGE:latest && docker push $IMAGE:latest
+      # The deploy/ directory as a release asset: automatic upgrades (deploy/deploy.sh auto) download
+      # it from the release page; docs/server-upgrades.md.
+      - name: Pack deployment files
+        if: env.SERVER == 'true'
+        run: tar -czf "$RUNNER_TEMP/instella-deploy-$VERSION.tar.gz" -C deploy .
       - name: Release server
         if: env.SERVER == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/Publish-GitHubRelease.ps1 -Component server -Target $env:GITHUB_SHA
+        run: ./scripts/Publish-GitHubRelease.ps1 -Component server -Target $env:GITHUB_SHA -Assets "$env:RUNNER_TEMP/instella-deploy-$env:VERSION.tar.gz"

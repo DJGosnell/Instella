@@ -89,7 +89,8 @@ Renaming the workflow file or the environment breaks publishing until the policy
 The server steps publish the server (`dotnet publish`, version from `InstellaServerVersion`), builds the
 image from `src/Instella.Server/Dockerfile` and pushes `ghcr.io/djgosnell/instella-server:<version>`,
 plus `:latest` for a version without a pre-release suffix, with the workflow's `GITHUB_TOKEN`
-(`packages: write`). Only then does it create the `server-v<version>` tag and release page.
+(`packages: write`). Only then does it create the `server-v<version>` tag and release page, with the
+`deploy/` directory attached as `instella-deploy-<version>.tar.gz` for [automatic upgrades](server-upgrades.md).
 
 `.github/workflows/server-image.yml`, run by hand on any branch, builds a one-off `:edge` image of an
 unreleased commit with the assembly version `<InstellaServerVersion>-edge.<run number>`. It creates no tag.

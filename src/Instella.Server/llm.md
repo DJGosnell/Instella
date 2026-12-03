@@ -465,8 +465,13 @@ keeps the developer exception page. EF command logging is `Warning` in `appsetti
   `EXPOSE 8080`, `HEALTHCHECK wget -qO- http://localhost:8080/healthz`.
 - `deploy/docker-compose.yml` (with `deploy/config/appsettings.json`): image `${INSTELLA_IMAGE:-instella-server}:${VERSION:-latest}`, `${INSTELLA_PORT:-8580}:8080`,
   bind mounts `./config:/config` + `./packages:/packages`, same health check, commented
-  `ReverseProxy__KnownProxies__0`. `scripts/deploy.sh` loads the tar, stops the container, backs up `config/` +
-  `packages/` + compose + `.env`, prepares volume ownership, restarts and waits for `/healthz`.
+  `ReverseProxy__KnownProxies__0`; local settings go in `docker-compose.override.yml` (example in `deploy/`). `deploy/deploy.sh`
+  (entry point of `deploy/`; `scripts/deploy.sh` forwards to it; `<version> [--pull|--load]`, `backup`, `restore`, `pull`, `upgrade`,
+  `stage`, `auto`) stops the container, backs up `config/` + `packages/` + compose files + `.env`, prepares volume ownership,
+  restarts, waits for `/healthz`, then keeps only the newest backup. Each server release ships `deploy/` as the asset
+  `instella-deploy-<version>.tar.gz`; `auto` (cron, `deploy/instella-deploy.cron`) installs new `server-v*` releases: the installed
+  version's script backs up and restores on failure, the release's own `deploy.sh` pulls and upgrades. `docs/server-upgrades.md`;
+  tests: `tests/deploy/test-deploy.sh` (run by the Server job).
 - One server instance per database: `ContentLocks` and the rate-limit/backoff state are in-process.
 
 ## Tests
