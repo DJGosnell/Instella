@@ -16,4 +16,6 @@ sections, and add a new unreleased.md (the template is in docs/releases/README.m
 
 ## Fixed
 
+- `InstellaTestHarness.Builder.WithPageState` values now reach `InstallContext.Pages`, so a step run by the harness can read them.
+
 ## Breaking
