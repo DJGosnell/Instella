@@ -408,7 +408,10 @@ public sealed class InstellaTestHarness : IAsyncDisposable
             return this;
         }
 
-        /// <summary>Seeds the state of page <paramref name="pageId"/>, as if the user had filled it in.</summary>
+        /// <summary>
+        /// Seeds the state of page <paramref name="pageId"/>, as if the user had filled it in. A step run by
+        /// the harness reads it from <see cref="InstallContext.Pages"/>.
+        /// </summary>
         public Builder WithPageState(string pageId, Action<PageState> configure)
         {
             ArgumentException.ThrowIfNullOrEmpty(pageId);
@@ -518,6 +521,9 @@ public sealed class InstellaTestHarness : IAsyncDisposable
                 Elevation = _elevation,
             };
 
+            // One bag for PageStates and Context.Pages, so a step run by the harness reads the seeded values.
+            var pages = new Dictionary<string, PageState>(_pageStates, StringComparer.Ordinal);
+
             var context = new InstallContext
             {
                 AppName = _appName,
@@ -531,6 +537,7 @@ public sealed class InstellaTestHarness : IAsyncDisposable
                 Platform = platform,
                 FileSystem = fs,
                 Log = logger,
+                Pages = pages,
             };
 
             var harness = new InstellaTestHarness(
@@ -539,7 +546,7 @@ public sealed class InstellaTestHarness : IAsyncDisposable
                 platform,
                 logger,
                 sink,
-                _pageStates,
+                pages,
                 _installer,
                 _cliArgs,
                 _elevationService);

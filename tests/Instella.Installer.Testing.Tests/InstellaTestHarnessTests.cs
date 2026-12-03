@@ -81,6 +81,23 @@ public class InstellaTestHarnessTests
     }
 
     [Test]
+    public async Task RunStepAsync_step_reads_seeded_page_state()
+    {
+        var harness = InstellaTestHarness.Create()
+            .WithPageState("welcome", s => s.Set("agree", true))
+            .WithPageState("options", s => s.Set("name", "test"))
+            .Build();
+        var step = new PageReadingStep();
+
+        var result = await harness.RunStepAsync(step);
+
+        Assert.That(result.Success, Is.True, result.Error);
+        Assert.That(step.Agree, Is.True);
+        Assert.That(step.EnteredName, Is.EqualTo("test"));
+        Assert.That(harness.Context.Pages["welcome"], Is.SameAs(harness.PageStates["welcome"]));
+    }
+
+    [Test]
     public async Task RunStepAsync_failing_step_returns_failed_result_with_error()
     {
         var harness = InstellaTestHarness.Create().Build();
@@ -190,6 +207,20 @@ public class InstellaTestHarnessTests
         public Task<StepResult> ExecuteAsync(InstallContext context, IStepProgress progress, CancellationToken cancellationToken)
         {
             context.Log.Info("inside step");
+            return Task.FromResult(StepResult.Ok);
+        }
+    }
+
+    private sealed class PageReadingStep : IInstallStepExecution
+    {
+        public string Name => "page-reading";
+        public InstallStage Stage => InstallStage.Register;
+        public bool Agree { get; private set; }
+        public string? EnteredName { get; private set; }
+        public Task<StepResult> ExecuteAsync(InstallContext context, IStepProgress progress, CancellationToken cancellationToken)
+        {
+            Agree = context.Pages["welcome"].Bool("agree");
+            EnteredName = context.Pages["options"].Text("name");
             return Task.FromResult(StepResult.Ok);
         }
     }
